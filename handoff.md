@@ -46,9 +46,19 @@ Extracted Firefox CSS and SVGs are MPL-2.0. Commit them with an MPL-2.0 `LICENSE
 9. **Platforms:** Linux, Windows, and macOS are all in scope from the first release.
 10. **Name:** Yesterfox. Keep "Firefox" out of the project name and describe it as "for Firefox", as other projects in the ecosystem do; this is intended to reduce trademark risk.
 11. **Licence (owner decided 2026-11-28):** the project's own code is AGPL-3.0-only, as in the owner's other public projects. Extracted Firefox files and the shipped `chrome/` folder as a whole are MPL-2.0. MPL 2.0 lists AGPL 3.0 as a Secondary License, and no file in the unpacked 161.0b2 archives carries the "Incompatible With Secondary Licenses" notice (observed).
-12. **Stack (owner decided 2026-11-28):** TypeScript run directly by the current Node LTS with no build step, for the harness, extractor, generator, comparator, and site build. `postcss` for CSS, `fflate` for `omni.ja`, and a small in-repo Marionette client; add each dependency when code first uses it. Vitest, Biome, and `tsc --noEmit` form the gate (`npm run check`). The site is built by a small script with no framework.
+12. **Stack (owner decided 2026-11-28):** TypeScript run directly by the current Node LTS with no build step, for the harness, extractor, generator, comparator, and site build. `postcss` for CSS, `fflate` for `omni.ja`, and a small in-repo Marionette client; add each dependency when code first uses it. Vitest, Biome, and `tsc --noEmit` form the gate (`npm run check`). Dependencies are locked: `package-lock.json` is committed and CI installs with `npm ci`, so a scheduled failure means Firefox changed, not a dependency. The site is built by a small script with no framework.
 13. **Hosting (owner decided 2026-11-28):** GitHub Pages.
 14. **Repository workflow (owner decided 2026-11-28):** the project will adopt the owner's `awf` workflow tool, but only after changes the owner is planning to it have landed. Until then there is no `docs/` directory and decisions are recorded here.
+15. **Verification workflow (owner agreed in outline 2026-11-28):**
+    - Three building blocks. *Generate* reads the unpacked builds and the project's rule files and writes the restore. *Capture* starts one Firefox in one configuration and writes its measurements to a file. *Compare* is a pure function from two captures to a list of differences.
+    - Token overrides and Proton-only rules are read from the build's files as written, so they keep their theme and density conditions. A running Firefox finds what still differs and always verifies.
+    - Five comparisons: *Noise* (Proton against Proton, must be empty), *Scope* (target without the restore against Proton), *Remaining* (target with the restore against Proton), *Gate* (Remaining minus accepted differences, must be empty), and *No-op* (Proton with the restore against Proton, must be empty).
+    - Discovery is the Scope and Remaining reports as a CI artifact and never fails a build. Verification is Noise, Gate, and No-op, on pull requests, on a schedule against Beta and Nightly, and before publishing.
+    - The reference is captured live from the hash-pinned 161.0 build in the same job as the target, not read from committed fixtures.
+    - One accepted-differences file lets the gate pass and is published as the "not restorable" list. The gate also fails when a listed entry no longer differs.
+    - The first target is Firefox 161 with Nova on.
+
+    An independent check then tested this design and proposed revisions. They are listed under [Open questions](#open-questions) until the owner confirms them.
 
 ## State what cannot be restored
 
@@ -109,6 +119,41 @@ Three levels of confidence are used in this document. "Observed" was seen direct
 - GitHub disables scheduled workflows in a public repository after 60 days without repository activity, so the scheduled Beta and Nightly runs need a keepalive.
 - Mozilla's product-details data listed the next release date as 2026-12-04, with Beta at 162.0b3 and Nightly at 163.0a1.
 
+### Reported by a third independent check (Linux, headless idle window; 161.0 release, 162.0b3, 163.0a1)
+
+Not re-run, except the first item.
+
+- **Mozilla can change the pinned build's UI remotely (re-run and confirmed on 161.0).** With Nova off, 161.0 fetches a `nova-pref-removal` notice bar from Remote Settings a few seconds after start. It moved the content area from y=86 to y=192. Setting `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` lets a release build use the dummy settings server that Marionette configures, and the bar no longer appears; `src/firefox/launch.ts` sets it. The 161.0b2 developer edition never showed the bar. Unknown: whether the 161 UI also changes with the calendar date, and whether this variable closes every remote input.
+- **The pref** is unlocked on 161.0. On 162.0b3 and 163.0a1 it is locked on and a user value is ignored.
+- **Engine changes swamp a direct comparison against 161.** Between 161 and 162.0b3, both with Nova, 1,538 of 2,213 matched elements differ, all because one computed keyword was renamed (`position-visibility: anchors-visible` became `anchor-visible`). 163.0a1 also adds 13 computed properties. Real UI drift is small: 4 elements in 162.0b3 and 13 in 163.0a1 beyond that keyword, plus 29 to 40 added and 37 to 38 removed elements.
+- **A capture of 161 with Nova separates the cases.** With a 161-derived token restore applied to 162.0b3, 96 elements were Nova differences the restore had not undone (106 on 161 itself), 1,538 were drift, and 0 were side effects of the restore. 163.0a1 gave the same three numbers.
+- **Scope is smaller than first reported.** Counting standard properties only and leaving out inherited custom properties, Nova differs from Proton on 314 elements in the default configuration and 349 in compact density, not 2,215.
+- **Element keys.** A key made of the nearest ancestor with a unique id plus a tag and nth-of-type path was unique for all 2,250 elements and matched 98% of them from 161 to 163. A `tag#id` path was unique for only 1,849.
+- **Noise is achievable.** 11 of 11 repeat comparisons were empty, including six browsers running at once, with Remote Settings cut off and a wait of at least 1.5 seconds after start. Without the wait, the account button's badge differed.
+- **Prototype restores on 161.0**, as elements still differing from Proton, with the No-op count after the slash:
+
+  | Restore | Default | Compact |
+  |---|---|---|
+  | None (Scope) | 314 | 349 |
+  | Computed `:root` tokens (321 rules, 49 unset) | 120 / 0 | 255 / 169 |
+  | Static, from every toolkit and browser file | 1,561 / 1,561 | not run |
+  | Static, only the sheets the window loads, in load order | 122 / 41 | 122 / 41 |
+
+  Computed token values break Proton's own compact mode; values read from the files keep the density conditions. The 41 No-op failures of the last row are defects of the prototype, of which only an `env(hairline)` one was traced. Dark scheme gave 7 No-op differences for the computed route.
+- **Which sheets apply is not in the CSS.** The window loads 87 distinct document stylesheets and 46 more in shadow roots. Copying rules from every file breaks Proton itself; `ai-window-shared.css`, for example, redefines shared tokens on `:root`. The list of loaded sheets has to come from a running 161.
+- **How `userChrome.css` behaves:**
+  - `:host` rules do nothing there (0 of 147 shadow hosts matched). 63 Nova-on token declarations and 76 Proton-side ones sit on `:host`-only selectors, and 292 more Nova-on token declarations are on elements other than the root.
+  - Selectors match inside a shadow tree but never across its boundary, so a rule copied from a component sheet applies in every tree.
+  - `!important` declarations in cascade layers are not reversed there as the CSS specification requires and as author sheets do, on 161.0 and 163.0a1 alike. 335 of 650 tokens are declared in more than one layer. Pin this behaviour with a test.
+  - `env(hairline)` is empty there and `1.0px` in an author sheet.
+  - `@media -moz-pref("browser.nova.enabled")` works there, so a rule wrapped in it is invisible to the No-op comparison.
+  - An `!important` token on `:root` beats the inline value that theme code sets, and 21 of the 43 variables themes set are Nova tokens. Installed themes would lose those colours.
+- **Mozilla is already removing the pref's code paths.** In 163.0a1, 149 of 161's 2,020 Nova-on declarations are no longer inside a Nova-on block (108 are unconditional) and 56 of the 253 Proton-only declarations are deleted. 162.0b3 shows 45 and 6. Token names are stable so far: 2 of 696 are gone. The static counts in the setup section reproduce exactly on the 161.0 release.
+- **The three systems' CSS is nearly the same.** Only 10 (Windows) and 12 (macOS) of 784 CSS files differ from Linux, and one of each mentions the pref.
+- **Automation indicator.** Automation adds `#remote-control-box` inside `#urlbar`, and Nova resizes it from 28 to 24 px, so it appears in Scope.
+- **Headless against a real window.** A headed run under Xvfb differs from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element.
+- No difference lived only in `::before` or `::after`.
+
 ### Reported by third-party coverage (not confirmed against Mozilla sources)
 
 - Firefox 161 went to release on 2026-11-24 and is the last release honouring the pref. The pref is locked in 162 Nightly, and 162 is due 2026-12-08.
@@ -121,7 +166,7 @@ Launch the Firefox binary under test with a fresh profile and these settings:
 
 ```sh
 MOZ_HEADLESS=1 MOZ_HEADLESS_WIDTH=1280 MOZ_HEADLESS_HEIGHT=800 \
-MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 \
+MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1 MOZ_REMOTE_SETTINGS_DEVTOOLS=1 \
 /path/to/firefox --marionette --no-remote --profile "$PROFILE"
 ```
 
@@ -135,7 +180,7 @@ user_pref("browser.nova.enabled", false); // true for the Nova-on run
 
 The stylesheet under test goes in `$PROFILE/chrome/userChrome.css`.
 
-Without `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, switching to chrome context fails with "System access is required".
+Without `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, switching to chrome context fails with "System access is required". `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` keeps Remote Settings from changing the UI (see the third independent check). The recipe as implemented, for all three systems and with a port Firefox chooses, is in `src/firefox/launch.ts`.
 
 Marionette speaks length-prefixed JSON over TCP: each message is `<byte length>:<json>`. The server sends a greeting on connect. A request is `[0, id, name, params]` and a response is `[1, id, error, result]`. The commands used were:
 
@@ -168,9 +213,16 @@ None of these were decided. Each says who decides.
 - **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. The owner agreed on 2026-11-28 that an agent will be woken, and will decide the specifics of the agent loops: what starts the agent, with which credentials, and at whose cost. Build the detection half without waiting for the answer.
 - **Guards on unattended merges (agent decides).** Recommended: treat the 161 reference fixtures as immutable once settled (CI fails if a change touches them), and require before/after screenshots in every fix so a passing diff reached by over-fitting rules is visible.
 - **Windows and macOS fidelity (agent investigates).** Hosted runners can launch the pinned build headless and measure it on both systems (observed, see above). Still unknown: whether the headless UI there matches what real users see (title bar, window controls, native menus). Compare a headless capture with a capture from a real window once per system.
-- **Dependency pinning (owner may overrule).** The scaffold commits `package-lock.json` and CI installs with `npm ci`, so that a scheduled regression means Firefox changed, not a dependency. The owner's other TypeScript repositories install without a lockfile.
 - **Linux packaging variants (agent decides).** Flatpak and Snap keep profiles in different locations; install instructions need to cover them.
 - **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown.
-- **What 162 removes (agent investigates).** Whether 162 only locks the pref or already deletes Proton code, and why the on/off difference grew between 160 and 161, both affect how fast the residual rule list will need to grow.
+- **Why the on/off difference grew between 160 and 161 (agent investigates).** Not investigated. What 162 and 163 remove is now measured; see the third independent check.
+- **Revisions to the verification workflow (owner to confirm).** Proposed by the third independent check:
+  1. Use four captures once the target is not 161: Proton, 161 with Nova, the target, and the target with the restore. The gate fails where Nova changed something in 161 and it still differs, and where the restore changed something Nova had not. Differences between 161 with Nova and the target are drift, reported separately as the list on which the reference is silent.
+  2. Compare standard properties that both builds have, not custom properties.
+  3. Run the Gate and No-op comparisons in compact density and dark scheme from the first generator milestone, and run No-op for every target's restore.
+  4. Guard against an instrument that measures nothing: each capture proves the restore loaded through a marker property; Scope on 161 must contain known differences; generator output may not contain `-moz-pref`; and a small committed list of the reference's element keys keeps the capture from shrinking unnoticed.
+  5. Generate from 161's Nova and Proton structure, never the target's, and take the list of loaded stylesheets from a running 161.
+  6. Give accepted differences an operating system and version range, and let the public list also hold behaviours the gate cannot measure.
+  7. Decide how installed themes keep their colours.
 
 Record each decision in the project's docs when it is made.

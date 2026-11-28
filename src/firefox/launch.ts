@@ -25,12 +25,16 @@ export interface RunningFirefox {
   stop(): Promise<void>;
 }
 
-const HEADLESS_ENV = {
+const LAUNCH_ENV = {
   MOZ_HEADLESS: "1",
   MOZ_HEADLESS_WIDTH: "1280",
   MOZ_HEADLESS_HEIGHT: "800",
   // Without this, switching Marionette to chrome context is refused.
   MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1",
+  // Lets release builds use the dummy Remote Settings server that Marionette
+  // configures. Otherwise Mozilla can change the UI of a pinned build: 161.0
+  // with Nova off fetches a notice bar that moves the content area down.
+  MOZ_REMOTE_SETTINGS_DEVTOOLS: "1",
 };
 
 const PLATFORM_ARGS: Readonly<Record<Platform, readonly string[]>> = {
@@ -58,7 +62,7 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
   const child = spawn(
     options.binary,
     ["--marionette", "--no-remote", "--profile", profile, ...PLATFORM_ARGS[options.platform]],
-    { env: { ...process.env, ...HEADLESS_ENV }, stdio: ["ignore", "pipe", "pipe"] },
+    { env: { ...process.env, ...LAUNCH_ENV }, stdio: ["ignore", "pipe", "pipe"] },
   );
   let output = "";
   const keep = (chunk: Buffer) => {

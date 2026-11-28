@@ -1,0 +1,16 @@
+# Dependencies and tool output
+node_modules/
+coverage/
+*.tsbuildinfo
+
+# Logs and local environment
+*.log
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

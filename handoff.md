@@ -2,9 +2,9 @@
 
 Yesterfox gives people the previous Firefox look on current Firefox without writing CSS themselves. The first target is the pre-redesign "Proton" look on top of the "Nova" redesign that shipped in Firefox 157.
 
-This file is the starting brief for the agent that builds the project. Nothing is implemented yet: the repository contains only this file. Once the project has its own README and docs, move what is still true into them and delete this file.
+This file is the starting brief for the agent that builds the project. Nothing is implemented yet: the repository holds this file and the project scaffold (licence, README, agent guide, TypeScript tooling, CI gate). Once the project has its own README and docs, move what is still true into them and delete this file.
 
-Written 2026-11-28. Dates and version numbers below are as of that day. Each claim about Firefox is labelled by how it is known; the [Evidence](#evidence) section explains the labels.
+Written 2026-11-28 and updated the same day with the setup session's decisions and findings. Dates and version numbers below are as of that day. Each claim about Firefox is labelled by how it is known; the [Evidence](#evidence) section explains the labels.
 
 ## Do this first: pin Firefox 161 and capture the Proton reference
 
@@ -12,7 +12,7 @@ This project defines "Proton" as Firefox 161 with `browser.nova.enabled = false`
 
 The capture does not expire as long as the pinned build stays obtainable, so secure the build before anything else:
 
-1. Pin an exact 161.x release build per OS (Linux, Windows, macOS). Record its download URL and SHA-256 in the repository. `https://archive.mozilla.org/pub/firefox/releases/161.0/` served Linux builds on 2026-11-28 (observed), and the same archive still served 160.0 and 153.0esr.
+1. Pin an exact 161.x release build per OS (Linux, Windows, macOS). Record its download URL and SHA-256 in the repository. `https://archive.mozilla.org/pub/firefox/releases/161.0/` served builds for all three systems on 2026-11-28 (observed): `linux-x86_64/en-US/firefox-161.0.tar.xz`, `win64/en-US/Firefox Setup 161.0.exe` and `.msi`, and `mac/en-US/Firefox 161.0.dmg` and `.pkg`, with `SHA256SUMS` at the release root. No 161.0.1 existed that day. The same archive still served 160.0 and 153.0esr.
 2. Confirm on that build that the pref still switches designs. This was observed on 160.0 and 161.0b2; the 161.0 release itself was not tested.
 3. Capture on Linux first, idle main window, default theme. Then add interactive states, then the other themes and densities, then Windows and macOS. Settle the fixture format on the first capture before widening it.
 
@@ -20,7 +20,7 @@ Capture these from the pinned build, running its binary rather than any system F
 
 - **Styles:** computed styles, geometry, and custom-property (design token) values for the browser UI, with the pref off and with it on.
 - **Icons:** the Proton glyphs. Many SVGs are reported to hold both designs in one file (for example `<g class="proton">` and `<g class="nova">` switched by an in-file `@media -moz-pref(...)`), so extract the Proton variant into standalone files.
-- **CSS:** the Proton rules, reported to sit in blocks under `@media not -moz-pref("browser.nova.enabled")` and in Proton-only files such as `urlbar/view-proton.css`, inside the build's `omni.ja` archives.
+- **CSS:** the Proton rules, reported to sit in blocks under `@media not -moz-pref("browser.nova.enabled")` and in Proton-only files such as `urlbar/view-proton.css`, inside the build's `omni.ja` archives. Those blocks are the smaller part: most Nova styling sits in `@media -moz-pref("browser.nova.enabled")` blocks that override unconditional base rules, so the Proton value of a property is often the base rule, not a rule in a `not` block (see [Observed during setup](#observed-during-setup-linux-1610b2-developer-edition)).
 
 The reference eventually needs more than the idle window: hover and active states, open menus, panels, context menus, the customise view, vertical tabs, dark theme, and compact density.
 
@@ -38,13 +38,17 @@ Extracted Firefox CSS and SVGs are MPL-2.0. Commit them with an MPL-2.0 `LICENSE
 1. **Scope:** restore Proton on Nova. Restoring older designs is a possible later ambition, not a current goal.
 2. **One preset first:** ship a single "full Proton" restore. Per-component toggles wait until issues ask for them, because the reference only defines full Proton and partial combinations cannot be verified against it.
 3. **Derive, don't hand-write:** generate the restore mechanically from the Firefox 161 reference: token overrides first, then a short list of residual rules for what tokens do not cover, then icon remaps to bundled Proton SVGs.
-4. **Output is a folder, not one file:** icons cannot be restyled from CSS, so the download is a `chrome/` folder (`userChrome.css` plus assets) for the Firefox profile. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
+4. **Output is a folder, not one file:** icons cannot be restyled from CSS, so the download is a `chrome/` folder (`userChrome.css` plus assets) for the Firefox profile. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`. A second pref, `svg.context-properties.content.enabled = true`, is reported to be needed for the bundled icons to take the toolbar colour; confirm on the pinned release build when icons are built.
 5. **Generation runs in CI:** the restore is built by the pipeline, not in the user's browser. Build it separately for each supported Firefox version, at least the current release and the current beta.
 6. **Distribution is a static site:** no backend. It offers the downloads with install instructions per OS.
 7. **Verification is the core:** a harness drives headless Firefox, measures the UI, and asserts that Nova plus the generated restore matches the pinned 161 Proton reference within tolerance. Compare measurements, not pixels; "tab height expected 36, got 32" is actionable, a pixel diff between two Firefox versions never is.
 8. **Maintenance loop:** scheduled CI runs the harness against Beta and Nightly. A regression opens an issue with the measurement diff; an agent fixes the generator or residual rules and merges.
 9. **Platforms:** Linux, Windows, and macOS are all in scope from the first release.
 10. **Name:** Yesterfox. Keep "Firefox" out of the project name and describe it as "for Firefox", as other projects in the ecosystem do; this is intended to reduce trademark risk.
+11. **Licence (owner decided 2026-11-28):** the project's own code is AGPL-3.0-only, as in the owner's other public projects. Extracted Firefox files and the shipped `chrome/` folder as a whole are MPL-2.0. MPL 2.0 lists AGPL 3.0 as a Secondary License, and no file in the unpacked 161.0b2 archives carries the "Incompatible With Secondary Licenses" notice (observed).
+12. **Stack (owner decided 2026-11-28):** TypeScript run directly by the current Node LTS with no build step, for the harness, extractor, generator, comparator, and site build. `postcss` for CSS, `fflate` for `omni.ja`, and a small in-repo Marionette client; add each dependency when code first uses it. Vitest, Biome, and `tsc --noEmit` form the gate (`npm run check`). The site is built by a small script with no framework.
+13. **Hosting (owner decided 2026-11-28):** GitHub Pages.
+14. **Repository workflow (owner decided 2026-11-28):** the project will adopt the owner's `awf` workflow tool, but only after changes the owner is planning to it have landed. Until then there is no `docs/` directory and decisions are recorded here.
 
 ## State what cannot be restored
 
@@ -79,6 +83,28 @@ Three levels of confidence are used in this document. "Observed" was seen direct
 - The unpacked `omni.ja` files carry 111 `@nova-cleanup(...)` markers on Proton code paths, and hold the Proton CSS as described in the first section.
 - About 40 JS modules branch on the pref.
 - The on/off difference was 548 elements in 160 and 2,215 in 161. The cause was not investigated.
+
+### Observed during setup (Linux, 161.0b2 developer edition)
+
+- The two `omni.ja` archives hold 784 CSS files and 1,154 SVGs. 99 CSS files, 208 SVGs, and 42 JS modules mention the Nova pref, and there are 111 `@nova-cleanup` markers. This matches the independent check above.
+- `postcss` parsed all 784 CSS files and wrote all of them back byte-identically. It found 391 `@media` blocks keyed on the pref, holding 2,273 declarations. `lightningcss` failed on all 99 files that mention the pref, and `css-tree` reported recoverable parse errors in 285 files.
+- The most common forms are 194 `@media -moz-pref("browser.nova.enabled")` and 80 that also require `pdfjs.enableNova`, against 72 `@media not -moz-pref("browser.nova.enabled")`. The rest are compound forms.
+- Python's `zipfile` cannot open `omni.ja` ("Bad magic number for central directory"); `unzip` extracts it with warnings.
+- 682 of the CSS files and 1,050 of the SVGs carry an MPL 2.0 header. The remainder have none, and a few mention CC0 or Apache; check each such file's licence before committing it.
+- Node 24.20 and 26.8 both run the scaffold's gate.
+
+### Reported by a second independent check during setup (Linux, 161.0b2; not re-run)
+
+- An SVG served from the profile's `chrome/` folder rendered black as a toolbar icon unless `svg.context-properties.content.enabled` was true. The computed `list-style-image` was identical in both cases, so measurement alone would pass a broken icon restore; the comparator needs a pixel probe for icons. A canvas `drawWindow` probe worked headless in chrome context.
+- A full capture of computed styles for every element was 94 MB per configuration (15 MB gzipped), about 874 properties per element, dominated by inherited custom properties. Storing tokens once, plus only the standard properties that differ per element, came to about 1.2 MB. A `tag#id` path identified only 1,589 of 2,253 walked elements uniquely, so the fixture format needs a stable element key.
+- A 40-line TypeScript Marionette client over a raw socket ran a full capture in about 14 s. With `marionette.port` set to 0, Firefox writes the chosen port to `$PROFILE/MarionetteActivePort`, so no fixed port is needed. Firefox applies its own automation prefs (updates off and similar) when Marionette is enabled.
+- A typed capture function can be sent to Firefox as `fn.toString()` under Node's type stripping, provided it is self-contained.
+- `fflate`, `adm-zip`, and `yauzl` all read both `omni.ja` archives. The archive's end-of-central-directory record is valid; the first four bytes of the file are not the directory size.
+- All 208 pref-switching SVGs carry the same `<style>` block. Deleting the `@media -moz-pref` block inside it leaves the Proton glyph visible without editing the XML; nine files nest the groups differently.
+- Mozilla's Python `marionette_driver` 3.8.0 also drove the build and returned the Nova-off tab values in the table above. Its source encodes platform quirks the harness must copy: on Windows pass `--wait-for-browser` and unpack the installer with `/extractdir=<dir>`; on macOS pass `-foreground` and mount the `.dmg` with `hdiutil attach`. A Python harness on these packages is the fallback if launching from Node fails on Windows or macOS.
+- Biome cannot parse `@media -moz-pref(...)`, so it must exclude Firefox CSS, and it skips JSON files over 1 MiB.
+- GitHub disables scheduled workflows in a public repository after 60 days without repository activity, so the scheduled Beta and Nightly runs need a keepalive.
+- Mozilla's product-details data listed the next release date as 2026-12-04, with Beta at 162.0b3 and Nightly at 163.0a1.
 
 ### Reported by third-party coverage (not confirmed against Mozilla sources)
 
@@ -136,11 +162,10 @@ A static theme already serves "give me Proton back". Yesterfox is worth building
 
 None of these were decided. Each says who decides.
 
-- **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. What starts an agent on that issue, with which credentials, and at whose cost is not chosen, and it involves secrets and spend. Build the detection half without waiting for the answer.
-- **Licence for the project's own code (agent decides).** Recommended: MPL-2.0 throughout, matching the extracted assets.
+- **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. The owner agreed on 2026-11-28 that an agent will be woken, and will decide the specifics of the agent loops: what starts the agent, with which credentials, and at whose cost. Build the detection half without waiting for the answer.
 - **Guards on unattended merges (agent decides).** Recommended: treat the 161 reference fixtures as immutable once settled (CI fails if a change touches them), and require before/after screenshots in every fix so a passing diff reached by over-fitting rules is visible.
-- **Implementation stack and site hosting (agent decides).** Not discussed. GitHub Pages is the obvious default for a static site in a public repository.
-- **Windows and macOS feasibility (agent investigates).** Nothing was run on either. Check that hosted CI runners can run the harness and that the UI renders there as it does for real users (title bar, window controls, native menus).
+- **Windows and macOS feasibility (agent investigates).** Nothing was run on either. Check that hosted CI runners can run the harness and that the UI renders there as it does for real users (title bar, window controls, native menus). Do this first, as a CI job that launches the pinned build headless on all three systems and returns one measurement.
+- **Dependency pinning (owner may overrule).** The scaffold commits `package-lock.json` and CI installs with `npm ci`, so that a scheduled regression means Firefox changed, not a dependency. The owner's other TypeScript repositories install without a lockfile.
 - **Linux packaging variants (agent decides).** Flatpak and Snap keep profiles in different locations; install instructions need to cover them.
 - **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown.
 - **What 162 removes (agent investigates).** Whether 162 only locks the pref or already deletes Proton code, and why the on/off difference grew between 160 and 161, both affect how fast the residual rule list will need to grow.

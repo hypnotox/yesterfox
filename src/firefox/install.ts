@@ -10,9 +10,10 @@ import type { BuildPin, Platform } from "./pins.ts";
 const run = promisify(execFile);
 
 const LAYOUT: Readonly<Record<Platform, { archive: string; binary: readonly string[] }>> = {
-  linux: { archive: "firefox.tar.xz", binary: ["firefox", "firefox"] },
-  win32: { archive: "setup.exe", binary: ["core", "firefox.exe"] },
-  darwin: { archive: "firefox.dmg", binary: ["Firefox.app", "Contents", "MacOS", "firefox"] },
+  linux: { archive: "download.tar.xz", binary: ["firefox", "firefox"] },
+  // Not "setup.exe": the installer contains a file of that name and would overwrite itself.
+  win32: { archive: "download.exe", binary: ["core", "firefox.exe"] },
+  darwin: { archive: "download.dmg", binary: ["Firefox.app", "Contents", "MacOS", "firefox"] },
 };
 
 const UNPACK: Readonly<Record<Platform, (archive: string, dir: string) => Promise<void>>> = {

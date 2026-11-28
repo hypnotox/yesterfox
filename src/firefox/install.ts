@@ -4,10 +4,14 @@ import { createReadStream } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { BuildPin, Platform } from "./pins.ts";
 
 const run = promisify(execFile);
+
+const DOWNLOAD_ATTEMPTS = 3;
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 
 const LAYOUT: Readonly<Record<Platform, { archive: string; binary: readonly string[] }>> = {
   linux: { archive: "download.tar.xz", binary: ["firefox", "firefox"] },
@@ -66,11 +70,21 @@ export async function installBuild(
 }
 
 async function download(url: string, file: string): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok || !response.body) {
-    throw new Error(`Download failed for ${url}: HTTP ${response.status}`);
+  let failure: unknown;
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      await writeFile(file, response.body);
+      return;
+    } catch (error) {
+      failure = error;
+      if (attempt < DOWNLOAD_ATTEMPTS) await delay(attempt * 2000);
+    }
   }
-  await writeFile(file, response.body);
+  throw new Error(`Download failed for ${url} after ${DOWNLOAD_ATTEMPTS} attempts.`, {
+    cause: failure,
+  });
 }
 
 async function sha256(file: string): Promise<string> {

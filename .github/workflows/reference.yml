@@ -2,7 +2,8 @@ name: Reference
 
 # Checks the measuring instrument against the pinned Firefox reference build
 # on each supported system: repeat captures must agree, Nova must differ from
-# Proton in known places, and Proton must contain the recorded elements.
+# Proton in known places, and Proton's elements and properties must be exactly
+# the recorded ones.
 
 on:
   push:
@@ -33,6 +34,11 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Restore the pinned Firefox build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: firefox-${{ runner.os }}-${{ hashFiles('src/firefox/pins.ts') }}
       - name: Verify the reference build
         run: npm run verify:reference
       - name: Upload the comparison reports

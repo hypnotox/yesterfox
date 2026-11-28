@@ -1,54 +1,32 @@
 // The part of a capture that runs inside Firefox, in the browser window.
 
-/** Geometry and computed style of every element of the browser UI, in one state. */
-export interface Capture {
-  readonly firefox: { readonly version: string; readonly buildId: string; readonly os: string };
-  /** What the browser reports about its own state, to check against what was asked for. */
-  readonly state: {
-    readonly novaEnabled: boolean;
-    readonly density: string;
-    readonly darkScheme: boolean;
-    readonly width: number;
-    readonly height: number;
-  };
-  /** Names of the standard CSS properties recorded for every element, sorted. */
-  readonly properties: readonly string[];
-  /** Every distinct property value; elements refer to values by index. */
-  readonly values: readonly string[];
-  readonly elements: readonly CapturedElement[];
-}
-
-export interface CapturedElement {
-  /**
-   * Identifies the element across captures: the nearest ancestor with an id
-   * that is unique in its tree, then a path of tag names and positions.
-   * `>>` steps into a shadow tree.
-   */
-  readonly key: string;
-  /** x, y, width, height of the bounding box, in CSS pixels. */
-  readonly rect: readonly [number, number, number, number];
-  /** For each entry of `properties`, the index of its computed value in `values`. */
-  readonly style: readonly number[];
-}
+import type { Capture, CapturedElement } from "./model.ts";
 
 // Provided by Firefox to scripts that run in the browser UI.
 declare const Services: {
   prefs: { getBoolPref(name: string): boolean };
   appinfo: { version: string; appBuildID: string; OS: string };
 };
+declare const InspectorUtils: { isInheritedProperty(document: Document, name: string): boolean };
 
 /**
  * Snapshots the window repeatedly and returns once `repeats` consecutive
- * snapshots, `intervalMs` apart, are identical. Runs inside Firefox: only its
- * source is sent, so it must not use anything else from this module.
+ * snapshots, `intervalMs` apart, are identical. Throws if that has not
+ * happened within `budgetMs`. Runs inside Firefox: only its source is sent,
+ * so it must not use anything else from this module.
  */
-export async function snapshotWhenStable(intervalMs: number, repeats: number): Promise<Capture> {
+export async function snapshotWhenStable(
+  intervalMs: number,
+  repeats: number,
+  budgetMs: number,
+): Promise<Capture> {
   const snapshot = (): Capture => {
     const rootStyle = getComputedStyle(document.documentElement);
+    const logicalAlias = /(^|-)(block|inline)(-|$)|^border-(start|end)-(start|end)-radius$/;
     const properties: string[] = [];
     for (let i = 0; i < rootStyle.length; i++) {
       const name = rootStyle.item(i);
-      if (!name.startsWith("--")) properties.push(name);
+      if (!name.startsWith("--") && !logicalAlias.test(name)) properties.push(name);
     }
     properties.sort();
 
@@ -65,7 +43,8 @@ export async function snapshotWhenStable(intervalMs: number, repeats: number): P
     };
     const round = (n: number) => Math.round(n * 100) / 100;
 
-    const elements: CapturedElement[] = [];
+    const nodes: Element[] = [];
+    const elements: Omit<CapturedElement, "parent">[] = [];
     // `treeKey` prefixes every key of one tree; `parentKey` is the key of `parent`.
     const walk = (
       parent: ParentNode,
@@ -83,9 +62,10 @@ export async function snapshotWhenStable(intervalMs: number, repeats: number): P
             : `${parentKey}/${element.localName}:${nth}`;
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
+        nodes.push(element);
         elements.push({
           key,
-          rect: [round(box.x), round(box.y), round(box.width), round(box.height)],
+          box: [round(box.x), round(box.y), round(box.width), round(box.height)],
           style: properties.map((name) => intern(style.getPropertyValue(name))),
         });
         const shadow = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
@@ -103,6 +83,21 @@ export async function snapshotWhenStable(intervalMs: number, repeats: number): P
     };
     walkTree(document, "");
 
+    // Styles are inherited along the flattened tree: a slotted element
+    // inherits from its slot, and a shadow tree's children from the host.
+    const indexOf = new Map(nodes.map((node, index) => [node, index]));
+    const inheritsFrom = (node: Element): number => {
+      const flattened = (node as Element & { flattenedTreeParentNode?: Node | null })
+        .flattenedTreeParentNode;
+      const tree = node.parentNode;
+      const candidates = [flattened, tree instanceof ShadowRoot ? tree.host : tree];
+      for (const candidate of candidates) {
+        const index = candidate instanceof Element ? indexOf.get(candidate) : undefined;
+        if (index !== undefined) return index;
+      }
+      return -1;
+    };
+
     return {
       firefox: {
         version: Services.appinfo.version,
@@ -117,14 +112,21 @@ export async function snapshotWhenStable(intervalMs: number, repeats: number): P
         height: innerHeight,
       },
       properties,
+      inherited: properties.map((name) => InspectorUtils.isInheritedProperty(document, name)),
       values,
-      elements,
+      elements: elements.map((element, index) => ({
+        key: element.key,
+        parent: inheritsFrom(nodes[index] as Element),
+        box: element.box,
+        style: element.style,
+      })),
     };
   };
 
+  const start = Date.now();
   let previous = "";
   let identical = 1;
-  for (let attempt = 0; attempt < 60; attempt++) {
+  while (Date.now() - start < budgetMs) {
     const capture = snapshot();
     const text = JSON.stringify(capture);
     identical = text === previous ? identical + 1 : 1;
@@ -132,5 +134,5 @@ export async function snapshotWhenStable(intervalMs: number, repeats: number): P
     previous = text;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  throw new Error("The browser UI did not settle.");
+  throw new Error(`The browser UI did not settle within ${budgetMs} ms.`);
 }

@@ -26,22 +26,29 @@ export class MarionetteClient {
   readonly #socket: Socket;
   readonly #pending = new Map<number, Pending>();
   #nextId = 1;
+  #closed: Error | undefined;
+  #scriptTimeoutMs = 30_000;
 
   private constructor(socket: Socket) {
     this.#socket = socket;
   }
 
-  /** Connects and waits for the server's greeting. */
-  static connect(port: number, host = "127.0.0.1"): Promise<MarionetteClient> {
+  /** Connects and waits up to `timeoutMs` for the server's greeting. */
+  static connect(port: number, host = "127.0.0.1", timeoutMs = 30_000): Promise<MarionetteClient> {
     return new Promise((resolve, reject) => {
       const socket = connect({ port, host });
       const decoder = new FrameDecoder();
       let client: MarionetteClient | undefined;
       const fail = (error: Error) => {
+        clearTimeout(greetingTimer);
         socket.destroy();
-        if (client) client.#rejectAll(error);
+        if (client) client.#close(error);
         else reject(error);
       };
+      const greetingTimer = setTimeout(
+        () => fail(new Error(`Marionette sent no greeting within ${timeoutMs} ms.`)),
+        timeoutMs,
+      );
       socket.on("data", (chunk: Buffer) => {
         let messages: unknown[];
         try {
@@ -54,6 +61,7 @@ export class MarionetteClient {
           if (client) {
             client.#receive(message);
           } else if ((message as { marionetteProtocol?: unknown }).marionetteProtocol === 3) {
+            clearTimeout(greetingTimer);
             client = new MarionetteClient(socket);
             resolve(client);
           } else {
@@ -67,6 +75,7 @@ export class MarionetteClient {
   }
 
   send(name: string, params: Record<string, unknown> = {}, timeoutMs = 60_000): Promise<unknown> {
+    if (this.#closed) return Promise.reject(this.#closed);
     const id = this.#nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -78,8 +87,11 @@ export class MarionetteClient {
     });
   }
 
-  async newSession(): Promise<void> {
+  /** Starts a session in which one script may run for up to `scriptTimeoutMs`. */
+  async newSession(scriptTimeoutMs: number): Promise<void> {
     await this.send("WebDriver:NewSession", { capabilities: {} });
+    await this.send("WebDriver:SetTimeouts", { script: scriptTimeoutMs });
+    this.#scriptTimeoutMs = scriptTimeoutMs;
   }
 
   /** Makes later scripts run in the browser UI rather than in web content. */
@@ -95,12 +107,12 @@ export class MarionetteClient {
   async executeScript<Args extends unknown[], Result>(
     fn: (...args: Args) => Result,
     args: Args,
-    timeoutMs = 60_000,
   ): Promise<Awaited<Result>> {
     const reply = await this.send(
       "WebDriver:ExecuteScript",
-      { script: `return (${fn.toString()})(...arguments);`, args, scriptTimeout: timeoutMs },
-      timeoutMs + 5_000,
+      { script: `return (${fn.toString()})(...arguments);`, args },
+      // Firefox ends the script at the session's script timeout and says so.
+      this.#scriptTimeoutMs + 10_000,
     );
     return (reply as { value: Awaited<Result> }).value;
   }
@@ -113,6 +125,7 @@ export class MarionetteClient {
       // Firefox may close the connection before its reply arrives.
       if (!this.#socket.destroyed) throw error;
     }
+    this.#close(new Error("The Marionette connection was closed after quitting."));
     this.#socket.destroy();
   }
 
@@ -132,7 +145,9 @@ export class MarionetteClient {
     else pending.resolve(result);
   }
 
-  #rejectAll(error: Error): void {
+  /** Fails every command that is waiting and every later one. */
+  #close(error: Error): void {
+    this.#closed ??= error;
     for (const pending of this.#pending.values()) {
       clearTimeout(pending.timer);
       pending.reject(error);

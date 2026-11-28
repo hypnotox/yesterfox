@@ -25,6 +25,7 @@ Requires Node.js 24 or later; the project targets the current LTS release.
 npm ci
 npm run check    # lint, type check, tests
 npm run format   # apply formatting and safe lint fixes
+npm run smoke    # launch the pinned Firefox 161.0 headless and measure it
 ```
 
 TypeScript files run directly under Node, with no build step.

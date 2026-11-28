@@ -1,6 +1,7 @@
 # Dependencies and tool output
 node_modules/
 coverage/
+.cache/
 *.tsbuildinfo
 
 # Logs and local environment

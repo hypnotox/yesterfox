@@ -88,16 +88,21 @@ export class MarionetteClient {
   }
 
   /**
-   * Runs `fn` inside Firefox and returns its JSON-serialisable result. Only
-   * the function's source is sent, so it must not use anything from this
-   * module's scope.
+   * Runs `fn` inside Firefox with JSON-serialisable `args` and returns its
+   * JSON-serialisable result, awaited if it is a promise. Only the function's
+   * source is sent, so it must not use anything from the scope it was written in.
    */
-  async executeScript<Result>(fn: () => Result): Promise<Result> {
-    const reply = await this.send("WebDriver:ExecuteScript", {
-      script: `return (${fn.toString()})();`,
-      args: [],
-    });
-    return (reply as { value: Result }).value;
+  async executeScript<Args extends unknown[], Result>(
+    fn: (...args: Args) => Result,
+    args: Args,
+    timeoutMs = 60_000,
+  ): Promise<Awaited<Result>> {
+    const reply = await this.send(
+      "WebDriver:ExecuteScript",
+      { script: `return (${fn.toString()})(...arguments);`, args, scriptTimeout: timeoutMs },
+      timeoutMs + 5_000,
+    );
+    return (reply as { value: Awaited<Result> }).value;
   }
 
   /** Asks Firefox to quit and closes the connection. */

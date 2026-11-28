@@ -16,6 +16,6 @@ Yesterfox generates and verifies a `userChrome` restore of the previous Firefox 
 - `npm ci`: install the locked dependencies.
 - `npm run check`: lint, type check, and tests. Run it before every commit; CI runs the same gate.
 - `npm run format`: apply formatting and safe lint fixes.
-- `npm run smoke`: download the pinned Firefox 161.0 reference build into `.cache/`, launch it headless, and measure one element with Nova off and on. The Smoke workflow runs it on Linux, Windows, and macOS.
+- `npm run verify:reference`: check the measuring instrument against the pinned Firefox 161.0 reference build, downloaded into `.cache/`. Repeat captures of Proton must agree, Nova must differ from Proton in known places, and Proton must contain the elements recorded under `reference/`. Reports go to `out/reference/`. The Reference workflow runs it on Linux, Windows, and macOS.
 
 TypeScript runs directly under Node (24 or later, current LTS in CI) with no build step, so use only erasable syntax: no enums, namespaces, or parameter properties. Import local modules with their `.ts` extension.

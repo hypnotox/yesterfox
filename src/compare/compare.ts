@@ -70,21 +70,30 @@ export function isEmpty(comparison: Comparison): boolean {
 }
 
 /**
- * Leaves out differences that an element merely inherits: those in an
- * inherited property whose two values are the same as on the element it
- * inherits from. One changed colour on the root otherwise counts once for
- * every element below it. `a` is the first capture of the comparison.
+ * Leaves out differences that merely follow from another one, so that one
+ * changed colour on the root does not count once for every element below it:
+ *
+ * - those in an inherited property whose two values are the same as on the
+ *   element it inherits from, and
+ * - those whose two values are the same as the element's own `color`
+ *   difference, as border and outline colours are unless something sets them.
+ *
+ * This is for counting and reading; a gate compares every difference. `a` is
+ * the first capture of the comparison.
  */
 export function ownDifferences(comparison: Comparison, a: Capture): Difference[] {
   const inherited = new Set(a.properties.filter((_, index) => a.inherited[index]));
   const parentKey = new Map(
     a.elements.map((element) => [element.key, a.elements[element.parent]?.key]),
   );
-  const id = (key: string, d: Difference) => `${key}\n${d.name}\n${d.a}\n${d.b}`;
-  const all = new Set(comparison.differences.map((d) => id(d.key, d)));
+  const id = (key: string, name: string, d: Difference) => `${key}\n${name}\n${d.a}\n${d.b}`;
+  const all = new Set(comparison.differences.map((d) => id(d.key, d.name, d)));
   return comparison.differences.filter((d) => {
     const parent = parentKey.get(d.key);
-    return !(inherited.has(d.name) && parent !== undefined && all.has(id(parent, d)));
+    const isInherited =
+      inherited.has(d.name) && parent !== undefined && all.has(id(parent, d.name, d));
+    const followsTextColour = d.name !== "color" && all.has(id(d.key, "color", d));
+    return !isInherited && !followsTextColour;
   });
 }
 

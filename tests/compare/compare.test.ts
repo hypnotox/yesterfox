@@ -96,6 +96,19 @@ describe("ownDifferences", () => {
     expect(own.map((d) => d.key)).toEqual(["#root", "#child"]);
   });
 
+  it("leaves out colours that change exactly as the element's text colour does", () => {
+    const element = (color: string, border: string, background: string) =>
+      makeCapture(
+        {
+          "#tab": { style: { color, "border-top-color": border, "background-color": background } },
+        },
+        spec,
+      );
+    const a = element("black", "black", "white");
+    const own = ownDifferences(compareCaptures(a, element("purple", "purple", "grey")), a);
+    expect(own.map((d) => d.name)).toEqual(["background-color", "color"]);
+  });
+
   it("keeps equal changes in a property that is not inherited", () => {
     const a = tree("black", "black", "8px");
     const own = ownDifferences(compareCaptures(a, tree("black", "black", "24px")), a);

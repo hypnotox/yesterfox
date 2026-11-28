@@ -2,29 +2,49 @@
 
 Yesterfox gives people the previous Firefox look on current Firefox without writing CSS themselves. The first target is the pre-redesign "Proton" look on top of the "Nova" redesign that shipped in Firefox 157.
 
-This file is the starting brief for the agent that builds the project. Nothing is implemented yet: the repository holds this file and the project scaffold (licence, README, agent guide, TypeScript tooling, CI gate). Once the project has its own README and docs, move what is still true into them and delete this file.
+This file is the working brief for the agents that build the project. Once the project has its own docs, move what is still true into them and delete this file.
 
-Written 2026-11-28 and updated the same day with the setup session's decisions and findings. Dates and version numbers below are as of that day. Each claim about Firefox is labelled by how it is known; the [Evidence](#evidence) section explains the labels.
+Written 2026-11-28 and updated through 2026-11-29. Dates and version numbers below are as of those days. Each claim about Firefox is labelled by how it is known; the [Evidence](#evidence) section explains the labels.
 
-## Do this first: pin Firefox 161 and capture the Proton reference
+## State of the work
 
-This project defines "Proton" as Firefox 161 with `browser.nova.enabled = false`. Firefox 161 is reported to be the last release that still honours that pref, so it is the newest build in which the old and new designs can be compared with nothing else changed. Everything else in the project depends on this reference, which is why it comes first.
+Development is on the pushed branch `smoke-test`; `main` holds only the first version of this file (see Settled direction, item 16).
 
-The capture does not expire as long as the pinned build stays obtainable, so secure the build before anything else:
+What exists:
 
-1. Pin an exact 161.x release build per OS (Linux, Windows, macOS). Record its download URL and SHA-256 in the repository. `https://archive.mozilla.org/pub/firefox/releases/161.0/` served builds for all three systems on 2026-11-28 (observed): `linux-x86_64/en-US/firefox-161.0.tar.xz`, `win64/en-US/Firefox Setup 161.0.exe` and `.msi`, and `mac/en-US/Firefox 161.0.dmg` and `.pkg`, with `SHA256SUMS` at the release root. The pins are in `src/firefox/pins.ts`; the `.tar.xz`, `.exe`, and `.dmg` downloads matched their published hashes. No 161.0.1 existed that day. The same archive still served 160.0 and 153.0esr.
-2. Confirm on that build that the pref still switches designs. This was observed on 160.0 and 161.0b2, and on the 161.0 release on Linux, Windows, and macOS (`npm run smoke`, run by the Smoke workflow).
-3. Capture on Linux first, idle main window, default theme. Then add interactive states, then the other themes and densities, then Windows and macOS. Settle the fixture format on the first capture before widening it.
+- **Pinned reference builds.** `src/firefox/pins.ts` pins Firefox 161.0 for Linux, Windows, and macOS by URL and SHA-256. `src/firefox/install.ts` downloads, verifies, and unpacks the build for the system it runs on.
+- **A browser in a known state.** `withBrowser` in `src/firefox/session.ts` starts headless Firefox on a fresh profile in a given state (Nova on or off, density, colour scheme), with every setting that keeps a build's UI fixed, and hands back a Marionette client whose scripts run in the browser UI.
+- **Capture.** `src/capture/` records, for every element of the idle main window including shadow trees, its bounding box and its computed standard properties. `src/capture/model.ts` documents the format.
+- **Compare.** `src/compare/compare.ts` turns two captures into a flat list of differences, one per element and property.
+- **The instrument check.** `npm run verify:reference` (the Reference workflow) passes on hosted Linux, Windows, and macOS runners. `src/verify/instrument.ts` holds its guards.
 
-Capture these from the pinned build, running its binary rather than any system Firefox:
+Decisions made while building this, beyond the Settled direction:
 
-- **Styles:** computed styles, geometry, and custom-property (design token) values for the browser UI, with the pref off and with it on.
-- **Icons:** the Proton glyphs. Many SVGs are reported to hold both designs in one file (for example `<g class="proton">` and `<g class="nova">` switched by an in-file `@media -moz-pref(...)`), so extract the Proton variant into standalone files.
-- **CSS:** the Proton rules, reported to sit in blocks under `@media not -moz-pref("browser.nova.enabled")` and in Proton-only files such as `urlbar/view-proton.css`, inside the build's `omni.ja` archives. Those blocks are the smaller part: most Nova styling sits in `@media -moz-pref("browser.nova.enabled")` blocks that override unconditional base rules, so the Proton value of a property is often the base rule, not a rule in a `not` block (see [Observed during setup](#observed-during-setup-linux-1610b2-developer-edition)).
+- **What a capture records.** Standard properties only, without custom properties and without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Each element also records the element it inherits from, and the capture records which properties inherit.
+- **Element keys.** The nearest ancestor with an id that is unique in its tree, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree.
+- **When a capture is taken.** Once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
+- **Promotion is kept out.** Firefox's built-in onboarding messages are disabled for captures, because they change a fresh profile's UI at times that depend on how fast it started.
+- **The unit of a difference** is one element and one name: a property, or one of `box.x`, `box.y`, `box.width`, `box.height`.
+- **Recorded lists are exact and complete.** `reference/161.0/<system>/elements.txt` and `properties.txt` list every element key and property of Proton, and the check requires exact equality. This is the full list, not the "small" one of item 15; a complete list also catches a pinned build whose UI changed. The Windows and macOS lists can only be refreshed from the Reference workflow's report artifacts.
+- **Sentinels** are in `src/verify/instrument.ts`: one difference each for shape, size inside a shadow tree, geometry, and paint, chosen from the differences Nova makes in all three states on all three systems.
+- **Counting.** Reports count an element's own differences: those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
 
-The reference eventually needs more than the idle window: hover and active states, open menus, panels, context menus, the customise view, vertical tabs, dark theme, and compact density.
+Next is the first generator milestone: token overrides read from the 161 files, applied to 161 with Nova on, with the Gate and No-op comparisons in default, compact, and dark states. Before it, two inputs are missing: the launcher cannot yet put a `chrome/` folder into the profile, and the installer does not expose where a build's `omni.ja` archives are.
 
-Extracted Firefox CSS and SVGs are MPL-2.0. Commit them with an MPL-2.0 `LICENSE` file and their original licence headers intact; the repository is public, so committing them is publishing them.
+## The reference
+
+This project defines "Proton" as Firefox 161 with `browser.nova.enabled = false`. Firefox 161 is the last release that honours that pref, so it is the newest build in which the old and new designs can be compared with nothing else changed. The pref switches designs on the 161.0 release on all three systems (observed).
+
+`https://archive.mozilla.org/pub/firefox/releases/161.0/` served builds for all three systems on 2026-11-28 (observed): `linux-x86_64/en-US/firefox-161.0.tar.xz`, `win64/en-US/Firefox Setup 161.0.exe` and `.msi`, and `mac/en-US/Firefox 161.0.dmg` and `.pkg`, with `SHA256SUMS` at the release root. The `.tar.xz`, `.exe`, and `.dmg` downloads matched their published hashes. No 161.0.1 existed that day. The same archive still served 160.0 and 153.0esr.
+
+Still to be taken from the pinned build:
+
+- **Icons:** the Proton glyphs. Many SVGs hold both designs in one file (for example `<g class="proton">` and `<g class="nova">` switched by an in-file `@media -moz-pref(...)`), so extract the Proton variant into standalone files.
+- **CSS:** the Proton values. Some sit in blocks under `@media not -moz-pref("browser.nova.enabled")` and in Proton-only files such as `urlbar/view-proton.css`, inside the build's `omni.ja` archives. Those blocks are the smaller part: most Nova styling sits in `@media -moz-pref("browser.nova.enabled")` blocks that override unconditional base rules, so the Proton value of a property is often the base rule, not a rule in a `not` block (see [Observed during setup](#observed-during-setup-linux-1610b2-developer-edition)).
+
+The reference eventually needs more than the idle window: hover and active states, open menus, panels, context menus, the customise view, and vertical tabs.
+
+Files copied or adapted from Firefox's CSS and SVGs are MPL-2.0. Commit them with an MPL-2.0 `LICENSE` file and their original licence headers intact; the repository is public, so committing them is publishing them.
 
 ## Owner and operating model
 
@@ -110,7 +130,7 @@ Three levels of confidence are used in this document. "Observed" was seen direct
 - 682 of the CSS files and 1,050 of the SVGs carry an MPL 2.0 header. The remainder have none, and a few mention CC0 or Apache; check each such file's licence before committing it.
 - Node 24.20 and 26.8 both run the scaffold's gate.
 - The pinned 161.0 release on Linux (build ID 20261118180411) gave the same selected-tab values as the table above: 8px, 4px, 36px with Nova off and 24px, 6px, 32px with Nova on. Two headless launches with measurement took about 3 seconds once the build was cached.
-- The Smoke workflow ran the same measurement on hosted `ubuntu-24.04`, `windows-2025`, and `macos-15` runners on 2026-11-28. All three launched the pinned 161.0 build headless, honoured the pref, and returned the same values as Linux above. Each job took under a minute, including the download. On Windows the installer is unpacked with `7z` and Firefox is started with `--wait-for-browser`; on macOS the `.dmg` is mounted with `hdiutil` and Firefox is started with `-foreground`.
+- A smoke test, since replaced by the reference check, ran the same measurement on hosted `ubuntu-24.04`, `windows-2025`, and `macos-15` runners on 2026-11-28. All three launched the pinned 161.0 build headless, honoured the pref, and returned the same values as Linux above. Each job took under a minute, including the download. On Windows the installer is unpacked with `7z` and Firefox is started with `--wait-for-browser`; on macOS the `.dmg` is mounted with `hdiutil` and Firefox is started with `-foreground`.
 - All three 161.0 downloads unpack on Linux: the `.tar.xz` with `tar`, and the Windows installer and the macOS `.dmg` with `7z`. Their `omni.ja` archives sit at `firefox/`, `core/`, and `Firefox.app/Contents/Resources/`, so the files of every system's build can be read on one Linux machine.
 
 ### Reported by a second independent check during setup (Linux, 161.0b2; not re-run)
@@ -161,6 +181,30 @@ Not re-run, except the first item.
 - **Headless against a real window.** A headed run under Xvfb differs from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element.
 - No difference lived only in `::before` or `::after`.
 
+### Observed on hosted runners (161.0 release; Linux, Windows, macOS; 2026-11-29)
+
+- **The instrument is repeatable on all three systems.** Two captures of Proton were identical in default, compact, and dark states. A settled window also stayed identical for a further 75 seconds, in both designs, on all three.
+- **Before onboarding messages were disabled,** two captures of Proton differed on Windows in one element: a built-in message badges the account button about a second after a fresh profile starts, and slower launches caught it mid-change. The same badge appeared at 1.5 seconds on Linux.
+- **How much Nova changes,** as elements with differences of their own, with all differing elements in brackets:
+
+  | System | Elements | Default | Compact | Dark |
+  |---|---|---|---|---|
+  | Linux | 2,250 | 283 (314) | 318 (349) | 279 (287) |
+  | Windows | 2,249 | 362 (1,559) | 394 (1,559) | 354 (1,559) |
+  | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
+
+- **Nova changes inherited colours on Windows and macOS but not on Linux.** There the accent colour (`oklch(0.55 0.24 260)` to `rgb(118, 78, 221)`) and the text colour differ on the root, which every element below inherits. On Linux the root's accent and text colour are the same in both designs. Work done on Linux alone will therefore not surface the colour restore.
+- **The Linux runner and a developer machine agree.** The hosted Ubuntu runner produced the same element and property lists and the same counts as a CachyOS desktop.
+- **A job takes one to two minutes** for nine captures, including the download when the build is not cached.
+
+### Reported by two reviews of the capture code (Linux; not re-run)
+
+- Firefox ignores a script timeout passed with a script. Only the session's timeout counts, 30 seconds unless set with `WebDriver:SetTimeouts`; the client now sets it.
+- Each launch wrote to the user's own `Crash Reports` directory until `MOZ_CRASHREPORTER_DISABLE=1` was set. A browser kept open for more than about a minute also sent one crash ping to `incoming.telemetry.mozilla.org`, which that variable did not stop; captures finish well inside a minute. The cause was not traced.
+- No request left the browser during a normal capture, and the dummy settings server gives the same window as the bundled settings data.
+- On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
+- The id-less `key` children of `#mainKeyset` sit at different positions on Linux and Windows, so one key names different elements on the two systems. That is harmless across systems, which are never compared, and shows what an inserted element will do across versions.
+
 ### Reported by third-party coverage (not confirmed against Mozilla sources)
 
 - Firefox 161 went to release on 2026-11-24 and is the last release honouring the pref. The pref is locked in 162 Nightly, and 162 is due 2026-12-08.
@@ -187,7 +231,7 @@ user_pref("browser.nova.enabled", false); // true for the Nova-on run
 
 The stylesheet under test goes in `$PROFILE/chrome/userChrome.css`.
 
-Without `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, switching to chrome context fails with "System access is required". `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` keeps Remote Settings from changing the UI (see the third independent check). The recipe as implemented, for all three systems and with a port Firefox chooses, is in `src/firefox/launch.ts`.
+Without `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`, switching to chrome context fails with "System access is required". `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` keeps Remote Settings from changing the UI (see the third independent check). The recipe as implemented, for all three systems and with a port Firefox chooses, is in `src/firefox/launch.ts` and `src/firefox/session.ts`.
 
 Marionette speaks length-prefixed JSON over TCP: each message is `<byte length>:<json>`. The server sends a greeting on connect. A request is `[0, id, name, params]` and a response is `[1, id, error, result]`. The commands used were:
 
@@ -218,7 +262,11 @@ A static theme already serves "give me Proton back". Yesterfox is worth building
 None of these were decided. Each says who decides.
 
 - **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. The owner agreed on 2026-11-28 that an agent will be woken, and will decide the specifics of the agent loops: what starts the agent, with which credentials, and at whose cost. Build the detection half without waiting for the answer.
-- **Guards on unattended merges (agent decides).** Recommended: treat the 161 reference fixtures as immutable once settled (CI fails if a change touches them), and require before/after screenshots in every fix so a passing diff reached by over-fitting rules is visible.
+- **Guards on unattended merges (agent decides; partly built).** The instrument check and its recorded lists exist. Still to do: make CI fail when a change touches the recorded lists or the sentinels without saying so, require before/after screenshots in every fix so that over-fitted rules are visible, and have the owner require the checks on `main` through branch protection. Until then a failing Reference run blocks nothing.
+- **Where the generator runs (owner decides; asked 2026-11-29).** Recommended: on each system's own runner, in the job that verifies that build, where the build is already unpacked and a running Firefox can supply the stylesheet list. The alternative is one Linux machine for all three, which needs a second way of unpacking the Windows and macOS builds.
+- **Element keys across versions (agent investigates).** Keys count position among same-tag siblings, so an element inserted in a newer version shifts its neighbours and one key can then pair two different elements. Measure how often this happens from 161 to 162 and 163, and decide between less shift-prone positions and an identity hint per element, before a target other than 161 is compared and before keys are written into an accepted-differences file.
+- **Pseudo-elements (agent decides).** Captures do not record `::before` and `::after`. Decide at the gate whether they must.
+- **Moving targets (agent investigates).** Release, Beta, and Nightly builds have no fixed hash to pin, so they need a resolver that produces a pin at run time; record the build ID in every report. The macOS bundle name of Nightly may differ from `Firefox.app`.
 - **Windows and macOS fidelity (agent investigates).** Hosted runners can launch the pinned build headless and measure it on both systems (observed, see above). Still unknown: whether the headless UI there matches what real users see (title bar, window controls, native menus). Compare a headless capture with a capture from a real window once per system.
 - **Linux packaging variants (agent decides).** Flatpak and Snap keep profiles in different locations; install instructions need to cover them.
 - **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown.

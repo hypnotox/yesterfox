@@ -6,9 +6,10 @@ Yesterfox generates and verifies a `userChrome` restore of the previous Firefox 
 
 ## Repository rules
 
-- Yesterfox's own code is AGPL-3.0-only. Files extracted or derived from Firefox are MPL-2.0: keep their licence headers, and commit them only together with an MPL-2.0 licence file that covers them. The shipped `chrome/` folder is MPL-2.0 as a whole.
+- Yesterfox's own code is AGPL-3.0-only. Files copied or adapted from Firefox's own files, such as CSS and SVGs, are MPL-2.0: keep their licence headers, and commit them only together with an MPL-2.0 licence file that covers them. The shipped `chrome/` folder is MPL-2.0 as a whole. What the project measures about a build, such as the lists under `reference/`, is project data, not a copy of Firefox's files.
 - Pushing publishes. Never commit credentials, tokens, or machine-specific absolute paths.
 - Measure with the pinned Firefox binary under test, never a system Firefox.
+- Start every browser through `withBrowser` in `src/firefox/session.ts`. It holds the settings that keep a build's UI fixed, so that everything that looks at a running browser looks at the same one.
 - Add a dependency only when code uses it; nobody upgrades dependencies by hand.
 
 ## Commands

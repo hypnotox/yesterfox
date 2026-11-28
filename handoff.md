@@ -58,7 +58,14 @@ Extracted Firefox CSS and SVGs are MPL-2.0. Commit them with an MPL-2.0 `LICENSE
     - One accepted-differences file lets the gate pass and is published as the "not restorable" list. The gate also fails when a listed entry no longer differs.
     - The first target is Firefox 161 with Nova on.
 
-    An independent check then tested this design and proposed revisions. They are listed under [Open questions](#open-questions) until the owner confirms them.
+    An independent check then tested this design, and the owner approved these revisions on 2026-11-28:
+    - Use four captures once the target is not 161: Proton, 161 with Nova, the target, and the target with the restore. The gate fails where Nova changed something in 161 and it still differs, and where the restore changed something Nova had not. Differences between 161 with Nova and the target are drift, reported separately as the list on which the reference is silent.
+    - Compare standard properties that both builds have, not custom properties.
+    - Run the Gate and No-op comparisons in compact density and dark scheme from the first generator milestone, and run No-op for every target's restore.
+    - Guard against an instrument that measures nothing: each capture proves the restore loaded through a marker property; Scope on 161 must contain known differences; generator output may not contain `-moz-pref`; and a small committed list of the reference's element keys keeps the capture from shrinking unnoticed.
+    - Generate from 161's Nova and Proton structure, never the target's, and take the list of loaded stylesheets from a running 161.
+    - Give accepted differences an operating system and version range, and let the public list also hold behaviours the gate cannot measure.
+16. **Branches (owner decided 2026-11-28):** `main` receives work only once it is stable. Until then development happens on a pushed branch, where the three-system workflows run.
 
 ## State what cannot be restored
 
@@ -216,13 +223,6 @@ None of these were decided. Each says who decides.
 - **Linux packaging variants (agent decides).** Flatpak and Snap keep profiles in different locations; install instructions need to cover them.
 - **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown.
 - **Why the on/off difference grew between 160 and 161 (agent investigates).** Not investigated. What 162 and 163 remove is now measured; see the third independent check.
-- **Revisions to the verification workflow (owner to confirm).** Proposed by the third independent check:
-  1. Use four captures once the target is not 161: Proton, 161 with Nova, the target, and the target with the restore. The gate fails where Nova changed something in 161 and it still differs, and where the restore changed something Nova had not. Differences between 161 with Nova and the target are drift, reported separately as the list on which the reference is silent.
-  2. Compare standard properties that both builds have, not custom properties.
-  3. Run the Gate and No-op comparisons in compact density and dark scheme from the first generator milestone, and run No-op for every target's restore.
-  4. Guard against an instrument that measures nothing: each capture proves the restore loaded through a marker property; Scope on 161 must contain known differences; generator output may not contain `-moz-pref`; and a small committed list of the reference's element keys keeps the capture from shrinking unnoticed.
-  5. Generate from 161's Nova and Proton structure, never the target's, and take the list of loaded stylesheets from a running 161.
-  6. Give accepted differences an operating system and version range, and let the public list also hold behaviours the gate cannot measure.
-  7. Decide how installed themes keep their colours.
+- **Installed themes (owner decides).** An `!important` token override on `:root` beats the values that theme code sets, so installed themes would lose some colours under the restore. Decide how the generator keeps them before the first release.
 
 Record each decision in the project's docs when it is made.

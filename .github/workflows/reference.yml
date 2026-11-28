@@ -41,6 +41,9 @@ jobs:
           key: firefox-${{ runner.os }}-${{ hashFiles('src/firefox/pins.ts') }}
       - name: Verify the reference build
         run: npm run verify:reference
+      - name: Observe the settled window (one-off experiment)
+        if: always()
+        run: node src/observe-settled.ts
       - name: Upload the comparison reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

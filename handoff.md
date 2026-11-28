@@ -12,8 +12,8 @@ This project defines "Proton" as Firefox 161 with `browser.nova.enabled = false`
 
 The capture does not expire as long as the pinned build stays obtainable, so secure the build before anything else:
 
-1. Pin an exact 161.x release build per OS (Linux, Windows, macOS). Record its download URL and SHA-256 in the repository. `https://archive.mozilla.org/pub/firefox/releases/161.0/` served builds for all three systems on 2026-11-28 (observed): `linux-x86_64/en-US/firefox-161.0.tar.xz`, `win64/en-US/Firefox Setup 161.0.exe` and `.msi`, and `mac/en-US/Firefox 161.0.dmg` and `.pkg`, with `SHA256SUMS` at the release root. No 161.0.1 existed that day. The same archive still served 160.0 and 153.0esr.
-2. Confirm on that build that the pref still switches designs. This was observed on 160.0 and 161.0b2; the 161.0 release itself was not tested.
+1. Pin an exact 161.x release build per OS (Linux, Windows, macOS). Record its download URL and SHA-256 in the repository. `https://archive.mozilla.org/pub/firefox/releases/161.0/` served builds for all three systems on 2026-11-28 (observed): `linux-x86_64/en-US/firefox-161.0.tar.xz`, `win64/en-US/Firefox Setup 161.0.exe` and `.msi`, and `mac/en-US/Firefox 161.0.dmg` and `.pkg`, with `SHA256SUMS` at the release root. The pins are in `src/firefox/pins.ts`; the `.tar.xz`, `.exe`, and `.dmg` downloads matched their published hashes. No 161.0.1 existed that day. The same archive still served 160.0 and 153.0esr.
+2. Confirm on that build that the pref still switches designs. This was observed on 160.0 and 161.0b2, and on the 161.0 release on Linux (`npm run smoke`); Windows and macOS are checked by the Smoke workflow.
 3. Capture on Linux first, idle main window, default theme. Then add interactive states, then the other themes and densities, then Windows and macOS. Settle the fixture format on the first capture before widening it.
 
 Capture these from the pinned build, running its binary rather than any system Firefox:
@@ -92,6 +92,8 @@ Three levels of confidence are used in this document. "Observed" was seen direct
 - Python's `zipfile` cannot open `omni.ja` ("Bad magic number for central directory"); `unzip` extracts it with warnings.
 - 682 of the CSS files and 1,050 of the SVGs carry an MPL 2.0 header. The remainder have none, and a few mention CC0 or Apache; check each such file's licence before committing it.
 - Node 24.20 and 26.8 both run the scaffold's gate.
+- The pinned 161.0 release on Linux (build ID 20261118180411) gave the same selected-tab values as the table above: 8px, 4px, 36px with Nova off and 24px, 6px, 32px with Nova on. Two headless launches with measurement took about 3 seconds once the build was cached.
+- All three 161.0 downloads unpack on Linux: the `.tar.xz` with `tar`, and the Windows installer and the macOS `.dmg` with `7z`. Their `omni.ja` archives sit at `firefox/`, `core/`, and `Firefox.app/Contents/Resources/`, so the files of every system's build can be read on one Linux machine.
 
 ### Reported by a second independent check during setup (Linux, 161.0b2; not re-run)
 

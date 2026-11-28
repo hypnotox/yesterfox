@@ -15,6 +15,17 @@ const SETTLE_INTERVAL_MS = 750;
 const SETTLE_REPEATS = 3;
 const SETTLE_TIMEOUT_MS = 120_000;
 
+// Firefox's built-in onboarding messages change the UI of a fresh profile at
+// times that depend on how fast it started, such as a badge on the account
+// button about a second in. They are promotion, not design, so keep them out.
+const NO_ONBOARDING_MESSAGES = JSON.stringify({
+  id: "onboarding",
+  type: "local",
+  localProvider: "OnboardingMessageProvider",
+  enabled: false,
+  exclude: [],
+});
+
 /**
  * Starts Firefox in the given state, captures its idle main window once the
  * UI has settled, and quits. Fails if the browser is not in the state asked for.
@@ -32,6 +43,7 @@ export async function captureWindow(
       "browser.uidensity": config.density === "compact" ? 1 : 0,
       "ui.systemUsesDarkTheme": config.scheme === "dark" ? 1 : 0,
       "toolkit.legacyUserProfileCustomizations.stylesheets": true,
+      "browser.newtabpage.activity-stream.asrouter.providers.onboarding": NO_ONBOARDING_MESSAGES,
     },
   });
   try {

@@ -7,8 +7,9 @@ This repository uses the AWF workflow skills (also readable as `./awf docs <page
 ## Repository rules
 
 - Yesterfox's own code is AGPL-3.0-only. Files copied or adapted from Firefox's own files, such as CSS and SVGs, are MPL-2.0: keep their licence headers, and commit them only together with an MPL-2.0 licence file that covers them. The shipped `chrome/` folder is MPL-2.0 as a whole. What the project measures about a build, such as the lists under `reference/`, is project data, not a copy of Firefox's files.
-- Pushing publishes. Never commit credentials, tokens, or machine-specific absolute paths. Pushing a development branch, meaning any branch other than `main`, needs no confirmation from the owner.
-- Development happens on the pushed branch `smoke-test`. The Windows and macOS builds run only in its workflows, so a change to the generator or a check is verified by pushing it and reading the Reference run. `main` receives work only once it is stable.
+- Pushing publishes. Never commit credentials, tokens, or machine-specific absolute paths.
+- `main` is the trunk and is protected. Do each piece of work on a short-lived branch cut from current `main` and bring it in through a pull request ([branches and merging](docs/decisions/branching.md)). Pushing such a branch needs no confirmation from the owner. Merging it needs none either once the gate and the Reference job on all three systems have passed for its last commit, the branch contains current `main`, and the findings of any review AWF calls for are addressed. Tagging or publishing a release needs the owner's confirmation.
+- The Windows and macOS builds run only in the workflows, so a change to the generator or a check is verified by pushing it and reading the Reference run. Read a failed job's report before anything else, and never re-run a job to get it green: a check that fails on something the change did not touch is a defect to fix or to record in the roadmap.
 - Measure with the pinned Firefox binary under test, never a system Firefox.
 - Start every browser through `withBrowser` in `src/firefox/session.ts`. It holds the settings that keep a build's UI fixed, so that everything that looks at a running browser looks at the same one.
 - Add a dependency only when code uses it; nobody upgrades dependencies by hand.
@@ -24,6 +25,7 @@ This repository uses the AWF workflow skills (also readable as `./awf docs <page
 - `npm run verify:restore`: generate the restore from the pinned build's own stylesheets into `out/restore/chrome/` and check what it does to that build. Reports go to `out/restore/`. What it requires is in `docs/topics/restore-check.md`.
 - `npm run verify:reference -- --update-reference`: record this system's element and property lists. Only do this for a deliberate change to what is captured, never to make a failing check pass. The Windows and macOS lists can only come from the Reference workflow's report artifacts (`elements.txt` and `properties.txt`).
 - `gh run watch <run id>` and `gh run download <run id>`: follow the Reference workflow for a pushed commit and fetch each system's reports; it runs both `verify` commands on Linux, Windows, and macOS.
+- `gh pr create --base main --fill`, `gh pr checks --watch`, and `gh pr merge --merge --delete-branch`: open the pull request for a branch, follow its checks, and merge it with a merge commit.
 - `./awf render && ./awf check`: refresh AWF's generated files and check them plus the `docs/` bundle.
 
 TypeScript runs directly under Node (24 or later, current LTS in CI) with no build step, so use only erasable syntax: no enums, namespaces, or parameter properties. Import local modules with their `.ts` extension.

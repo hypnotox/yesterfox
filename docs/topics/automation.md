@@ -14,7 +14,7 @@ paths:
 
 # Automation
 
-Two workflows run on every push; CI also runs on pull requests, Reference does not yet. Actions are pinned by commit hash.
+Two workflows run on every push to the repository; CI also runs on pull requests, Reference does not. Actions are pinned by commit hash.
 
 - **CI** (`.github/workflows/ci.yml`) runs the gate, `npm run check`, on Ubuntu: Biome, `tsc --noEmit`, the unit tests, and `./awf check` for the docs. It starts no browser. The `./awf` wrapper downloads the release pinned in `.awf/bootstrap.sh` on first use, checked against that release's own checksums, and supports Linux and macOS, so the gate does not run on Windows. Update the pin as `./awf docs integration` describes.
 - **Reference** (`.github/workflows/reference.yml`) runs on `ubuntu-24.04`, `windows-2025`, and `macos-15`. Each job installs the pinned Firefox 161.0 (cached under `.cache/`, keyed on `src/firefox/pins.ts`), runs `npm run verify:reference` and `npm run verify:restore`, and uploads `out/` as the artifact `reference-<runner>`, also when a step fails.
@@ -26,4 +26,14 @@ The artifact is how Windows and macOS results reach an agent, who can run only t
 
 Download a run's artifacts with `gh run download <run id>`.
 
-Development happens on a pushed branch because the three-system workflows run there ([operating model](../decisions/operating-model.md)). A failing run blocks nothing yet; the guards still to build, and the scheduled runs against Beta and Nightly, are in the [roadmap](../roadmap.md).
+## What `main` requires
+
+Work reaches `main` through a pull request that an agent merges once it is green ([branches and merging](../decisions/branching.md)). GitHub enforces it with branch protection on `main`, read with `gh api repos/{owner}/{repo}/branches/main/protection`:
+
+- a pull request, with no approving review;
+- the checks `gate`, `reference (ubuntu-24.04)`, `reference (windows-2025)`, and `reference (macos-15)`, each from GitHub Actions, on a branch that contains current `main`;
+- no force-push and no deletion, for administrators too.
+
+The repository allows merge commits only and deletes a branch when its pull request is merged. The checks are those of the push to the branch; a check is named after its job and runner, so a changed runner or job name needs the protection changed with it.
+
+The scheduled runs against Beta and Nightly and the guards still to build are in the [roadmap](../roadmap.md).

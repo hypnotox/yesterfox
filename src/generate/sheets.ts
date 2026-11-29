@@ -34,15 +34,15 @@ export interface LoadedSheets {
    * the tree is filled is not known.
    */
   readonly unprobedHosts: readonly string[];
+}
+
+/** What the build's CSS engine says, whatever the window shows. */
+export interface EngineFacts {
   /**
    * For every CSS property name the build knows, aliases and shorthands
    * included, the longhand properties that a declaration of it sets.
    */
   readonly longhands: Readonly<Record<string, readonly string[]>>;
-}
-
-/** Everything the generator asks a running browser. */
-export interface SheetProbe extends LoadedSheets {
   /**
    * Colour keywords in the sheets that only Firefox's own stylesheets may
    * use, such as `-moz-headerbar`. A user stylesheet may write them out, but
@@ -50,6 +50,9 @@ export interface SheetProbe extends LoadedSheets {
    */
   readonly reservedColors: readonly string[];
 }
+
+/** Everything the generator asks a running browser. */
+export interface SheetProbe extends LoadedSheets, EngineFacts {}
 
 // Provided by Firefox to scripts that run in the browser UI.
 declare const InspectorUtils: {
@@ -164,6 +167,23 @@ export async function collectSheets(): Promise<LoadedSheets> {
 
   for (const url of toFetch) texts[url] = await (await fetch(url)).text();
 
+  const unprobedHosts = Object.keys(shadow).filter((kind) => !filled.has(kind));
+  const elementKinds = [...present].filter((kind) => !unprobedHosts.includes(kind));
+  return {
+    documentUrl: document.documentURI,
+    document: ofDocument,
+    shadow,
+    texts,
+    elementKinds: elementKinds.sort(),
+    unprobedHosts: unprobedHosts.sort(),
+  };
+}
+
+/**
+ * Asks the engine about its properties, and which of the words are colours
+ * in Firefox's own stylesheets only. Runs inside Firefox.
+ */
+export function collectEngineFacts(words: string[]): EngineFacts {
   const longhands: Record<string, string[]> = {};
   const names = InspectorUtils.getCSSPropertyNames({
     includeAliases: true,
@@ -178,24 +198,12 @@ export async function collectSheets(): Promise<LoadedSheets> {
       longhands[name] = [name];
     }
   }
-  const unprobedHosts = Object.keys(shadow).filter((kind) => !filled.has(kind));
-  const elementKinds = [...present].filter((kind) => !unprobedHosts.includes(kind));
-  return {
-    documentUrl: document.documentURI,
-    document: ofDocument,
-    shadow,
-    texts,
-    elementKinds: elementKinds.sort(),
-    unprobedHosts: unprobedHosts.sort(),
-    longhands,
-  };
-}
-
-/** Returns those of the words that are colours in Firefox's own stylesheets only. Runs inside Firefox. */
-export function reservedColorsAmong(words: string[]): string[] {
   const isColor = (word: string, chrome: boolean) =>
     InspectorUtils.supports(`color: ${word}`, { chrome });
-  return words.filter((word) => isColor(word, true) && !isColor(word, false));
+  return {
+    longhands,
+    reservedColors: words.filter((word) => isColor(word, true) && !isColor(word, false)).sort(),
+  };
 }
 
 /** Every word that stands in the value of some declaration of the sheets. */
@@ -215,8 +223,8 @@ export function wordsInValues(texts: Readonly<Record<string, string>>): string[]
 /**
  * Puts what was probed in several scenes together. A kind of element counts
  * as read if its shadow tree was filled in one of them. Throws if the scenes
- * disagree on what this cannot represent: the document's own list of sheets,
- * the text of a sheet, or what the build says about its properties.
+ * disagree on what this cannot represent: the document's own list of sheets
+ * or the text of a sheet.
  */
 export function mergeLoadedSheets(probes: readonly LoadedSheets[]): LoadedSheets {
   const [first, ...rest] = probes;
@@ -256,12 +264,8 @@ export function mergeLoadedSheets(probes: readonly LoadedSheets[]): LoadedSheets
     const name = renamed(probe);
     const list = probe.document.map(name);
     ofDocument ??= list;
-    if (
-      probe.documentUrl !== first.documentUrl ||
-      list.join("\n") !== ofDocument.join("\n") ||
-      JSON.stringify(probe.longhands) !== JSON.stringify(first.longhands)
-    ) {
-      throw new Error("Two scenes differ in the document, its list of sheets, or the properties.");
+    if (probe.documentUrl !== first.documentUrl || list.join("\n") !== ofDocument.join("\n")) {
+      throw new Error("Two scenes differ in the document or its list of sheets.");
     }
     for (const [kind, lists] of Object.entries(probe.shadow)) {
       const known = shadow[kind] ?? [];
@@ -281,7 +285,6 @@ export function mergeLoadedSheets(probes: readonly LoadedSheets[]): LoadedSheets
     texts,
     elementKinds: [...present].filter((kind) => !unprobedHosts.includes(kind)).sort(),
     unprobedHosts,
-    longhands: first.longhands,
   };
 }
 
@@ -295,23 +298,25 @@ export async function probeSheets(
   scenes: readonly (Scene | undefined)[] = [undefined],
 ): Promise<SheetProbe> {
   const probes: LoadedSheets[] = [];
-  const reserved = new Set<string>();
   for (const scene of scenes) {
-    await withBrowser(
-      binary,
-      platform,
-      { nova: false, density: "normal", scheme: "light", ...(scene ? { scene } : {}) },
-      async (client) => {
-        const sheets = await client.executeScript(collectSheets, []);
-        const words = wordsInValues(sheets.texts);
-        for (const color of await client.executeScript(reservedColorsAmong, [words])) {
-          reserved.add(color);
-        }
-        probes.push(sheets);
-      },
+    probes.push(
+      await withBrowser(
+        binary,
+        platform,
+        { nova: false, density: "normal", scheme: "light", ...(scene ? { scene } : {}) },
+        (client) => client.executeScript(collectSheets, []),
+      ),
     );
   }
-  return { ...mergeLoadedSheets(probes), reservedColors: [...reserved].sort() };
+  const sheets = mergeLoadedSheets(probes);
+  // The engine is the same whatever the window shows, so any browser can be asked.
+  const facts = await withBrowser(
+    binary,
+    platform,
+    { nova: false, density: "normal", scheme: "light" },
+    (client) => client.executeScript(collectEngineFacts, [wordsInValues(sheets.texts)]),
+  );
+  return { ...sheets, ...facts };
 }
 
 /**

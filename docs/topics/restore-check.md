@@ -40,13 +40,13 @@ In `out/restore/`: `summary.json` (counts per scene and state and every problem 
 
 On hosted runners with the 161.0 release (2026-11-29), as elements with differences of their own against Proton, with Nova alone and with the restore, in the default, compact, and dark states:
 
-| System | Idle window | URL bar's results open | Split view with a notification bar |
-|---|---|---|---|
-| Linux | 283, 318, 279 to 4, 4, 3 | 331, 366, 327 to 4, 4, 3 | 331, 364, 327 to 5, 5, 4 |
-| Windows | 362, 394, 354 to 3, 3, 5 | 412, 444, 404 to 3, 3, 5 | 411, 441, 402 to 5, 5, 7 |
-| macOS | 378, 384, 370 to 3, 3, 5 | 428, 434, 420 to 3, 3, 5 | 427, 431, 418 to 5, 5, 7 |
+| System | Idle window | URL bar's results open | Split view with a notification bar | Sidebar open |
+|---|---|---|---|---|
+| Linux | 283, 318, 279 to 0, 0, 0 | 331, 366, 327 to 0, 0, 0 | 331, 364, 327 to 1, 1, 1 | 295, 331, 291 to 0, 0, 0 |
+| Windows | 362, 394, 354 to 0, 0, 0 | 412, 444, 404 to 0, 0, 0 | 411, 441, 402 to 2, 2, 2 | 374, 407, 366 to 0, 0, 0 |
+| macOS | 378, 384, 370 to 0, 0, 0 | 428, 434, 420 to 0, 0, 0 | 427, 431, 418 to 2, 2, 2 | 390, 397, 382 to 0, 0, 0 |
 
-The first numbers count every element Nova changes, those in a part left to Nova included (57 of the 331 with the results open on Linux). The numbers after "to" leave such parts out, where the list of results stays Nova's altogether, with elements that Proton does not have. Outside them, what remains are elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system.
+The first numbers count every element Nova changes, those in a part left to Nova included (57 of the 331 with the results open on Linux). The numbers after "to" leave such parts out, where the list of results stays Nova's altogether, with elements that Proton does not have. Outside them, what remains are the elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system; before reserved colours were taken through style queries, the sidebar's 3 to 5.
 
 ## What the check cannot see
 
@@ -56,3 +56,4 @@ The first numbers count every element Nova changes, those in a part left to Nova
 - **The check passes for wrong generators.** The review mutated the generator 21 ways. Nine mutants gave the same counts as the right generator in the idle window: the colour group's replay dropped, either order of layers reversed, important layers below normal ones, no restriction to the document, no `@-moz-document`, and the replay of Firefox's important declarations, of shadow hosts, or of pseudo-elements dropped. Whether the newer scenes tell any of them apart has not been tried; unit tests cover them.
 - **States measured once by that review and clean** for the property part, as changes to Proton, side effects, and values that are neither design's: app menu, pinned and grouped tabs, hover locks, customize mode; also the find bar and `(prefers-contrast)` for token values. With vertical tabs such values are inside `sidebar-main`, which was not probed. None of these states is in the check.
 - **Themes.** With the built-in Alpenglow theme the token part changes about 190 values on Proton itself ([roadmap](../roadmap.md)).
+- **States measured once by the review of the style queries and clean** on Linux, with the sidebar open, as nothing wrong that was right before and nothing changed on Proton: installed themes with and without sidebar colours, Alpenglow, the built-in dark theme, `prefers-contrast`, an inactive window, and `sidebar.revamp` on and off. Forced colours could not be brought about on Linux and are unmeasured, as is everything of this kind on Windows and macOS.

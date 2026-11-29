@@ -403,6 +403,56 @@ describe("derivePropertyRestore", () => {
     ]);
   });
 
+  it("does not trust a token whose value it cannot account for", () => {
+    const reserved = ["-moz-headerbar"];
+    const rule = `#a { background-color: var(--t); } @media ${NOVA} { #a { background-color: blue; } }`;
+    const leftAlone = (css: string, spec = {}) =>
+      derive(
+        { document: ["browser.css"], texts: { "browser.css": `${css} ${rule}` }, ...spec },
+        reserved,
+      ).report.leftAlone.map((left) => left.selector);
+    // A cycle, a fallback, and a declaration outside any rule that was read.
+    expect(
+      leftAlone(":root { --t: var(--u); --u: var(--t); } .x { --u: -moz-headerbar; }"),
+    ).toEqual(["#a"]);
+    expect(leftAlone(":root { --s: -moz-headerbar; --t: var(--s, var(--r)); }")).toEqual(["#a"]);
+    expect(
+      leftAlone(":root { --t: var(--s); } @keyframes k { from { --s: -moz-headerbar; } }"),
+    ).toEqual(["#a"]);
+    // A declaration on elements that a user stylesheet cannot name.
+    expect(
+      leftAlone(":root { --t: -moz-headerbar; }", {
+        shadow: { "moz-button": ["button.css"] },
+        texts: {
+          "browser.css": `:root { --t: -moz-headerbar; } ${rule}`,
+          "button.css": ".label { --t: white; }",
+        },
+      }),
+    ).toEqual(["#a"]);
+    expect(leftAlone(":root { --t: -moz-headerbar; }")).toEqual([]);
+  });
+
+  it("keeps out a pseudo-element that declares the token, and the root element only for rules about elements", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --t: -moz-headerbar; }
+      #a::before, :root::before, #other { --t: white; }
+      #a, #a::before, *::selection { background-color: var(--t); }
+      @media ${NOVA} { #a, #a::before, *::selection { background-color: blue; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    // #other cannot be the element that the queried rules are about.
+    expect(report.keptOutForQueries).toEqual(["#a::before", "#a:root", ":root::before"]);
+    const among = (pseudo: string) =>
+      nestedDeclarationsOf(css).find(
+        (d) => d.selector.endsWith(`&${pseudo}`) && d.layer === DOCUMENT,
+      )?.among;
+    expect(among("")).toContain(":where(:not(#a:root))");
+    expect(among("::before")).toContain(":where(:not(#a, :root))");
+    expect(among("::selection")).not.toContain(":not(");
+  });
+
   it("leaves alone what a query cannot stand in for", () => {
     const { report } = fromDocument(
       `

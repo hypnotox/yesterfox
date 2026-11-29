@@ -98,7 +98,6 @@ describe("mergeLoadedSheets", () => {
     texts: { "a.css": ":root {}" },
     elementKinds: [],
     unprobedHosts: [],
-    longhands: { margin: ["margin-top"] },
     ...over,
   });
 
@@ -172,9 +171,6 @@ describe("mergeLoadedSheets", () => {
       mergeLoadedSheets([probe({}), probe({ texts: { "a.css": ":root { x: y }" } })]),
     ).toThrow(/different text/);
     expect(() => mergeLoadedSheets([probe({}), probe({ documentUrl: "chrome://other" })])).toThrow(
-      /differ in the document/,
-    );
-    expect(() => mergeLoadedSheets([probe({}), probe({ longhands: {} })])).toThrow(
       /differ in the document/,
     );
     expect(() => mergeLoadedSheets([])).toThrow(/Nothing was probed/);

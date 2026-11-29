@@ -59,11 +59,8 @@ describe("deriveTokenRestore", () => {
     const selectors = declarationsOf(css)
       .filter((d) => !d.layer?.startsWith("yesterfox-apart"))
       .map((d) => d.selector);
-    expect([...new Set(selectors)]).toEqual([
-      `.bar${known}::before`,
-      `:is(moz-button)${apart}`,
-      `.bar${known}::before &:hover > .x${known}`,
-    ]);
+    // The rule nested in the pseudo-element's rule matches nothing in Firefox either.
+    expect([...new Set(selectors)]).toEqual([`.bar${known}::before`, `:is(moz-button)${apart}`]);
   });
 
   it("hands Nova's tokens back to a part of the window that is left to Nova", () => {
@@ -83,12 +80,12 @@ describe("deriveTokenRestore", () => {
     );
     const apart = declarationsOf(css).filter((d) => d.layer?.startsWith("yesterfox-apart"));
     expect(apart.map((d) => `${d.layer} | ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([
+      "yesterfox-apart-none | :is(.view) { --gap: initial }",
+      "yesterfox-apart-none | :is(.view) { --old: initial }",
       "yesterfox-apart-root-unlayered | :root :is(.view) { --gap: 1px }",
       "yesterfox-apart-root-unlayered | :root :is(.view) { --wide: calc(var(--gap) * 2) }",
       "yesterfox-apart-root-unlayered | :root[lwtheme] :is(.view) { --gap: 2px }",
       "yesterfox-apart-between-unlayered | #bar :is(.view) { --gap: 3px }",
-      "yesterfox-apart-none | :is(.view) { --gap: initial }",
-      "yesterfox-apart-none | :is(.view) { --old: initial }",
     ]);
     expect(apart.every((d) => d.important && d.media.length === 0)).toBe(true);
     // The rules for everything else keep out of the part.
@@ -126,27 +123,31 @@ describe("deriveTokenRestore", () => {
     ]);
   });
 
-  it("keeps Firefox's order of precedence: its layers, then unlayered rules, then important ones", () => {
+  it("keeps Firefox's order of precedence: its layers, then unlayered rules, then important ones the other way round", () => {
     const { css, layers } = fromDocument(`
       @layer tokens-foundation, tokens-brand;
-      @layer tokens-brand { :root { --radius: 4px; } }
-      @layer tokens-foundation { :root { --radius: 2px; } }
+      @layer tokens-brand { :root { --radius: 4px; } panel { --radius: 1px !important; } }
+      @layer tokens-foundation { :root { --radius: 2px; } panel { --radius: 3px !important; } }
       panel { --radius: 0px !important; }
       #popup { --radius: 8px; }
       @media ${NOVA} { :root { --radius: 24px; } }
     `);
+    // Among a user stylesheet's important declarations a later layer wins.
     expect(layers).toEqual([
       "yesterfox-cancel",
       "yesterfox-document-tokens-foundation",
       "yesterfox-document-tokens-brand",
       "yesterfox-document-unlayered",
-      "yesterfox-important",
+      "yesterfox-important-document-unlayered",
+      "yesterfox-important-document-tokens-brand",
+      "yesterfox-important-document-tokens-foundation",
     ]);
     const layerOf = (value: string) => declarationsOf(css).find((d) => d.value === value)?.layer;
     expect(layerOf("2px")).toBe("yesterfox-document-tokens-foundation");
     expect(layerOf("4px")).toBe("yesterfox-document-tokens-brand");
     expect(layerOf("8px")).toBe("yesterfox-document-unlayered");
-    expect(layerOf("0px")).toBe("yesterfox-important");
+    expect(layerOf("0px")).toBe("yesterfox-important-document-unlayered");
+    expect(layerOf("3px")).toBe("yesterfox-important-document-tokens-foundation");
   });
 
   it("cancels a token that only Nova has, and lists it", () => {
@@ -250,7 +251,7 @@ describe("deriveTokenRestore", () => {
     expect(report.substituted).toEqual(["--pad"]);
   });
 
-  it("keeps one declaration where taking a rule out of its condition leaves two", () => {
+  it("states both where taking a rule out of its condition leaves two, the later of which wins", () => {
     const { css } = fromDocument(`
       :root {
         --urlbar-height: 32px;
@@ -260,8 +261,9 @@ describe("deriveTokenRestore", () => {
     `);
     const replayed = declarationsOf(css).filter((d) => d.layer !== "yesterfox-cancel");
     expect(replayed.map((d) => [d.selector, d.value])).toEqual([
+      [":root", "32px"],
       [":root", "30px"],
-      [':root &[uidensity="compact"]', "26px"],
+      [':root[uidensity="compact"]', "26px"],
     ]);
   });
 
@@ -291,21 +293,34 @@ describe("deriveTokenRestore", () => {
     ]);
   });
 
-  it("refuses what it does not model, rather than leave it out", () => {
+  it("undoes what holds with Nova or under another condition, and states it again under that condition", () => {
     const vertical = '-moz-pref("sidebar.verticalTabs")';
-    expect(() => fromDocument(`@media ${vertical} or ${NOVA} { :root { --gap: 1px; } }`)).toThrow(
-      /not modelled/,
-    );
+    const { css } = fromDocument(`
+      :root { --gap: 0px; }
+      @media ${vertical} or ${NOVA} { :root { --gap: 1px; } }
+    `);
+    expect(declarationsOf(css).map((d) => `${d.layer} | ${d.media.join()} | ${d.value}`)).toEqual([
+      "yesterfox-cancel |  | inherit",
+      "yesterfox-document-unlayered |  | 0px",
+      `yesterfox-document-unlayered | ${vertical} | 1px`,
+    ]);
+  });
+
+  it("keeps a token's value as written, comments included", () => {
+    const { css } = fromDocument(`
+      :root { --size: calc(32px - 2px /* border */); }
+      @media ${NOVA} { :root { --size: 24px; } }
+    `);
+    expect(css).toContain("--size: calc(32px - 2px /* border */) !important;");
+  });
+
+  it("refuses what it does not model, rather than leave it out", () => {
     expect(() =>
       fromDocument(`@scope (.tab) { @media ${NOVA} { :scope { --gap: 1px; } } }`),
     ).toThrow(/@scope are not modelled/);
-    expect(() =>
-      fromDocument(`
-        @layer a { :root { --gap: 1px !important; } }
-        @layer b { :root { --gap: 2px !important; } }
-        @media ${NOVA} { :root { --gap: 3px; } }
-      `),
-    ).toThrow(/important in several layers/);
+    expect(() => fromDocument(`@layer a { @layer b { :root { --gap: 1px; } } }`)).toThrow(
+      /Nested or unnamed cascade layers/,
+    );
     // Animations and the like hold nothing that is carried over.
     expect(fromDocument("@keyframes pulse { from { --gap: 1px; } }").css).toBe("");
   });

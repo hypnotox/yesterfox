@@ -15,11 +15,15 @@
 // element that were absent when the sheets were probed, and not elements
 // for which one of Proton's rules cannot be stated here.
 
-import postcss, { type ChildNode } from "postcss";
-import { mentionsNova, reduceNovaCondition } from "./condition.ts";
 import {
-  expressSelector,
-  flattenNested,
+  type Declared,
+  type Line,
+  readDeclarations,
+  reduceWrappers,
+  tokensIn,
+  writeRules,
+} from "./declarations.ts";
+import {
   isCompound,
   mayCoincide,
   type Reach,
@@ -56,6 +60,12 @@ export interface PropertyRestore {
      * are stated once more for each such colour, under a query for it.
      */
     readonly queried: readonly { url: string; selector: string; declaration: string }[];
+    /**
+     * Selectors for the elements that are kept out of a group of properties
+     * so that those queries are right: elements that declare the token
+     * themselves, and the root element where a queried rule could be about it.
+     */
+    readonly keptOutForQueries: readonly string[];
   };
 }
 
@@ -64,93 +74,13 @@ export interface PropertyRestore {
 // document have the root element as an ancestor.
 const IN_DOCUMENT = ":root, :root *";
 
-// At-rules that are conditions and are carried over around what they hold.
-// Inside `@starting-style` an important declaration of a user stylesheet
-// wins as it does elsewhere.
-const CONTAINERS = new Set(["media", "supports", "container", "starting-style"]);
-const IGNORED = new Set([
-  "charset",
-  "counter-style",
-  "font-face",
-  "font-feature-values",
-  "font-palette-values",
-  "import",
-  "keyframes",
-  "namespace",
-  "page",
-  "position-try",
-  "property",
-  "view-transition",
-]);
-
-interface Sides {
-  readonly nova: boolean;
-  readonly proton: boolean;
-  /** False if it holds under the same conditions whatever the pref says. */
-  readonly depends: boolean;
-}
-
-interface Wrapper {
-  readonly name: string;
-  readonly params: string;
-}
-
 /** One declaration of a standard property, with where it stands. */
-interface Stated {
-  readonly occurrence: SheetOccurrence;
-  /** The at-rules around it that are conditions, outermost first. */
-  readonly wrappers: readonly Wrapper[];
-  readonly layer: string | undefined;
-  /** The selectors of its rule, standing on their own, as one text. */
-  readonly selector: string;
-  /** The selectors of its rule that a user stylesheet can express. */
-  readonly subjects: readonly Subject[];
-  /** The selectors of its rule that a user stylesheet cannot express, with the reason. */
-  readonly inexpressible: readonly { readonly part: string; readonly reason: string }[];
+interface Stated extends Declared {
   /**
    * Elements that an inexpressible selector is about and that can be named
    * all the same: a shadow tree's host, and what is slotted into it.
    */
   readonly reached: readonly Pick<Subject, "base" | "pseudo">[];
-  readonly prop: string;
-  readonly value: string;
-  readonly important: boolean;
-  readonly sides: Sides;
-  /** An at-rule around it that is not modelled. */
-  readonly unmodelled: string | undefined;
-}
-
-/**
- * Whether something under these conditions holds with Nova, holds with
- * Proton, and whether the pref makes any difference to when it holds.
- */
-function sidesOf(wrappers: readonly Wrapper[]): Sides {
-  const conditions = wrappers
-    .filter((wrapper) => wrapper.name === "media" && mentionsNova(wrapper.params))
-    .map((wrapper) => ({
-      on: reduceNovaCondition(wrapper.params, true),
-      off: reduceNovaCondition(wrapper.params, false),
-    }));
-  return {
-    nova: conditions.every((each) => each.on !== "never"),
-    proton: conditions.every((each) => each.off !== "never"),
-    depends: conditions.some((each) => JSON.stringify(each.on) !== JSON.stringify(each.off)),
-  };
-}
-
-/** The conditions as they read once the pref has the given value; undefined if they cannot hold. */
-function reduceWrappers(wrappers: readonly Wrapper[], novaEnabled: boolean): Wrapper[] | undefined {
-  const out: Wrapper[] = [];
-  for (const wrapper of wrappers) {
-    if (wrapper.name !== "media" || !mentionsNova(wrapper.params)) {
-      out.push(wrapper);
-      continue;
-    }
-    const reduced = reduceNovaCondition(wrapper.params, novaEnabled);
-    if (reduced === "never") return undefined;
-    if (reduced !== "always") out.push({ name: "media", params: reduced.remaining });
-  }
-  return out;
 }
 
 const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
@@ -160,77 +90,27 @@ export function derivePropertyRestore(
   probed: Pick<SheetProbe, "documentUrl" | "longhands" | "reservedColors"> & Reach,
 ): PropertyRestore {
   const { documentUrl, longhands, reservedColors } = probed;
-  const originalLayers: string[] = [];
+  // Read every declaration of a standard property that Firefox knows, and
+  // every declaration of a token, which a property's value may take.
+  const { declared, layers: originalLayers } = readDeclarations(
+    occurrences,
+    (prop) => prop.startsWith("--") || prop in longhands,
+  );
   const read: Stated[] = [];
   const tokenDeclarations: TokenDeclaration[] = [];
-
-  // Read every declaration of a standard property that Firefox knows.
-  for (const occurrence of occurrences) {
-    const readNode = (
-      node: ChildNode,
-      parents: readonly string[] | undefined,
-      wrappers: readonly Wrapper[],
-      layer: string | undefined,
-      unmodelled: string | undefined,
-    ) => {
-      if (node.type === "decl") {
-        const prop = node.prop.startsWith("--") ? node.prop : node.prop.toLowerCase();
-        if (!parents?.length || !(prop.startsWith("--") || prop in longhands)) return;
-        const subjects: Subject[] = [];
-        const inexpressible: { part: string; reason: string }[] = [];
-        for (const part of parents) {
-          const expressed = expressSelector(part, occurrence.tree, false);
-          if (expressed.selector !== undefined) subjects.push(subjectOf(expressed.selector));
-          inexpressible.push(...expressed.unsupported);
-        }
-        if (prop.startsWith("--")) {
-          const nameable = inexpressible.length === 0;
-          tokenDeclarations.push({ token: prop, value: node.value.trim(), subjects, nameable });
-          return;
-        }
-        read.push({
-          occurrence,
-          wrappers,
-          layer,
-          selector: parents.join(", "),
-          subjects,
-          inexpressible,
-          reached: inexpressible.flatMap(({ part }) => reachedBy(part, occurrence.tree)),
-          prop,
-          value: node.value,
-          important: node.important === true,
-          sides: sidesOf(wrappers),
-          unmodelled,
-        });
-      } else if (node.type === "rule") {
-        const selectors = flattenNested(parents, node.selector);
-        for (const child of node.nodes) readNode(child, selectors, wrappers, layer, unmodelled);
-      } else if (node.type === "atrule" && node.nodes && !IGNORED.has(node.name)) {
-        let inner = { wrappers, layer, unmodelled };
-        if (node.name === "layer") {
-          const name = node.params.trim();
-          if (layer !== undefined || !/^[\w-]+$/.test(name)) {
-            throw new Error(`Nested or unnamed cascade layers are not modelled: @layer ${name}`);
-          }
-          inner = { ...inner, layer: name };
-        } else if (CONTAINERS.has(node.name)) {
-          inner = { ...inner, wrappers: [...wrappers, { name: node.name, params: node.params }] };
-        } else {
-          inner = { ...inner, unmodelled: `@${node.name}` };
-        }
-        for (const child of node.nodes) {
-          readNode(child, parents, inner.wrappers, inner.layer, inner.unmodelled);
-        }
-      }
-    };
-    occurrence.root.walkAtRules("layer", (rule) => {
-      for (const name of postcss.list.comma(rule.params)) {
-        if (!originalLayers.includes(name)) originalLayers.push(name);
-      }
-    });
-    const imported = occurrence.importConditions.map((params) => ({ name: "media", params }));
-    for (const node of occurrence.root.nodes) {
-      readNode(node, undefined, imported, undefined, undefined);
+  for (const each of declared) {
+    if (each.prop.startsWith("--")) {
+      tokenDeclarations.push({
+        token: each.prop,
+        value: each.value.trim(),
+        subjects: each.subjects,
+        nameable: each.inexpressible.length === 0,
+      });
+    } else {
+      const reached = each.inexpressible.flatMap(({ part }) =>
+        reachedBy(part, each.occurrence.tree),
+      );
+      read.push({ ...each, reached });
     }
   }
 
@@ -312,8 +192,22 @@ export function derivePropertyRestore(
       ? new RegExp(`(?<![\\w-])(${reservedColors.join("|")})(?![\\w-])`)
       : undefined;
   const mayBeReserved = tokensThatMayHold(occurrences, reserved);
+  // A token with a declaration that was not read with its rule, such as one
+  // inside `@keyframes`, has a value that nothing here accounts for.
+  const unread = new Map<string, number>();
+  for (const occurrence of occurrences) {
+    occurrence.root.walkDecls(/^--/, ({ prop }) => {
+      unread.set(prop, (unread.get(prop) ?? 0) + 1);
+    });
+  }
+  for (const { token } of tokenDeclarations) unread.set(token, (unread.get(token) ?? 0) - 1);
   const holdings = reserved
-    ? holdingsOf(tokenDeclarations, reserved, mayBeReserved)
+    ? holdingsOf(
+        tokenDeclarations.filter(({ token }) => mayBeReserved.has(token)),
+        reserved,
+        new Set([...unread].filter(([, count]) => count !== 0).map(([token]) => token)),
+        mayBeReserved,
+      )
     : new Map<string, Holding>();
   /**
    * How to state a declaration; undefined if a user stylesheet cannot.
@@ -354,6 +248,7 @@ export function derivePropertyRestore(
   // elements can be named: a shadow tree's rule for what is slotted into it.
   const leftAlone = new Map<string, Stated[]>();
   const keptOut = new Map<string, Pick<Subject, "base" | "pseudo">[]>();
+  const keptOutForQueries = new Set<string>();
   for (const each of stated) {
     if (!each.sides.proton) continue;
     const group = groupOf(each.prop);
@@ -367,14 +262,23 @@ export function derivePropertyRestore(
     }
     const out = [...(unstatable ? each.subjects : []), ...each.reached];
     if (out.length > 0) leftAlone.set(group, [...(leftAlone.get(group) ?? []), each]);
-    // Where a query stands in for the token's value, the elements whose own
-    // value of the token need not be their parent's are kept out as well.
+    // Where a query stands in for the token's value, whatever the rule may be
+    // about whose own value of the token need not be its parent's is kept
+    // out as well: what declares the token itself, and the root element,
+    // which has no parent. A selector with a combinator is about an element
+    // that has one, and a pseudo-element asks the element it belongs to.
     if (statement && statement.variants.length > 0) {
-      out.push(...statement.declaring);
+      const forQuery: Pick<Subject, "base" | "pseudo">[] = [];
       for (const subject of each.subjects) {
-        // A selector with a combinator is about an element that has a parent.
-        if (isCompound(subject.base)) out.push({ base: `${subject.base}:root`, pseudo: "" });
+        for (const declaring of statement.declaring) {
+          if (mayCoincide(subject, declaring)) forQuery.push(declaring);
+        }
+        if (subject.pseudo === "" && isCompound(subject.base)) {
+          forQuery.push({ base: `${subject.base}:root`, pseudo: "" });
+        }
       }
+      for (const { base, pseudo } of forQuery) keptOutForQueries.add(base + pseudo);
+      out.push(...forQuery);
     }
     if (out.length > 0) keptOut.set(group, [...(keptOut.get(group) ?? []), ...out]);
   }
@@ -487,7 +391,7 @@ export function derivePropertyRestore(
   let css = "";
   for (const layer of order) {
     for (const { parent, lines } of nested.get(layer)?.values() ?? []) {
-      css += `@layer ${layer} {\n${parent} {\n${write(lines)}}\n}\n`;
+      css += `@layer ${layer} {\n${parent} {\n${writeRules(lines)}}\n}\n`;
     }
   }
   return {
@@ -502,6 +406,7 @@ export function derivePropertyRestore(
       leftAlone: [...leftAlone.values()].flat().map(describe),
       substituted: substituted.map(describe),
       queried: queried.map(describe),
+      keptOutForQueries: [...keptOutForQueries].sort(),
     },
   };
 }
@@ -520,16 +425,16 @@ interface TokenDeclaration {
 interface Statement {
   readonly value: string;
   readonly variants: readonly { readonly query: string; readonly value: string }[];
-  /** Elements that must be kept out for the queries to be right. */
-  readonly declaring: readonly Pick<Subject, "base" | "pseudo">[];
+  /** What declares the token itself, other than the root element. */
+  readonly declaring: readonly Subject[];
 }
 
 /** What is known of a token that may hold a reserved colour. */
 interface Holding {
   /** The reserved colours it may hold, each as its whole value. */
   readonly keywords: readonly string[];
-  /** The elements other than the root that it is declared on. */
-  readonly declaring: readonly Pick<Subject, "base" | "pseudo">[];
+  /** The elements and pseudo-elements, other than the root element, that it is declared on. */
+  readonly declaring: readonly Subject[];
 }
 
 /**
@@ -539,17 +444,17 @@ interface Holding {
  * or is one `var()` of a token that is plain itself, whose keywords it may
  * then hold too. A token with any other declaration, such as a keyword
  * inside `color-mix()`, or with a declaration on elements that cannot be
- * named, is left out.
+ * named, or with one of the `unread` declarations, is left out.
  */
 function holdingsOf(
   declarations: readonly TokenDeclaration[],
   reserved: RegExp,
+  unread: ReadonlySet<string>,
   mayBeReserved: ReadonlySet<string>,
 ): Map<string, Holding> {
   const whole = new RegExp(`^(?:${reserved.source})$`);
   const byToken = new Map<string, TokenDeclaration[]>();
   for (const declaration of declarations) {
-    if (!mayBeReserved.has(declaration.token)) continue;
     byToken.set(declaration.token, [...(byToken.get(declaration.token) ?? []), declaration]);
   }
   const holdings = new Map<string, Holding>();
@@ -559,12 +464,15 @@ function holdingsOf(
     if (visiting.has(token)) return undefined;
     visiting.add(token);
     const keywords = new Set<string>();
-    const declaring = new Map<string, Pick<Subject, "base" | "pseudo">>();
-    let plain = true;
+    const declaring = new Map<string, Subject>();
+    let plain = !unread.has(token);
     for (const { value, subjects, nameable } of byToken.get(token) ?? []) {
       if (!nameable) plain = false;
-      for (const { base, pseudo, root } of subjects) {
-        if (!root) declaring.set(`${base}\n${pseudo}`, { base, pseudo });
+      for (const subject of subjects) {
+        // The root element's value is what everything else inherits; a
+        // pseudo-element of it is like any other element that declares.
+        if (subject.root && subject.pseudo === "") continue;
+        declaring.set(`${subject.base}\n${subject.pseudo}`, subject);
       }
       const source = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1];
       if (whole.test(value)) keywords.add(value);
@@ -583,11 +491,6 @@ function holdingsOf(
   };
   for (const token of byToken.keys()) holdingOf(token);
   return holdings;
-}
-
-/** The tokens a value refers to, fallbacks included. */
-function tokensIn(value: string): string[] {
-  return [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map((match) => match[1] as string);
 }
 
 /**
@@ -681,40 +584,6 @@ function pairAlike(read: readonly Stated[]): { stated: Stated[]; alike: number }
     return each.sides.nova ? [] : [{ ...each, sides: { ...each.sides, depends: false } }];
   });
   return { stated, alike: paired.size / 2 };
-}
-
-interface Line {
-  readonly wrappers: readonly Wrapper[];
-  readonly selector: string;
-  readonly declaration: string;
-}
-
-/** Writes rules, putting neighbours with the same conditions and selector together. */
-function write(lines: readonly Line[]): string {
-  let out = "";
-  let open: string[] = [];
-  let selector: string | undefined;
-  const closeRule = () => {
-    if (selector !== undefined) out += "}\n";
-    selector = undefined;
-  };
-  for (const line of lines) {
-    const wanted = line.wrappers.map((wrapper) => `@${wrapper.name} ${wrapper.params}`.trim());
-    if (wanted.join("\n") !== open.join("\n")) {
-      closeRule();
-      out += "}\n".repeat(open.length);
-      for (const wrapper of wanted) out += `${wrapper} {\n`;
-      open = wanted;
-    }
-    if (line.selector !== selector) {
-      closeRule();
-      out += `${line.selector} {\n`;
-      selector = line.selector;
-    }
-    out += `  ${line.declaration};\n`;
-  }
-  closeRule();
-  return out + "}\n".repeat(open.length);
 }
 
 /**

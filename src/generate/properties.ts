@@ -51,6 +51,11 @@ export interface PropertyRestore {
     readonly leftAlone: readonly { url: string; selector: string; declaration: string }[];
     /** Declarations in which a construct that user stylesheets lack was replaced. */
     readonly substituted: readonly { url: string; selector: string; declaration: string }[];
+    /**
+     * Declarations that take a token which may hold a reserved colour, and
+     * are stated once more for each such colour, under a query for it.
+     */
+    readonly queried: readonly { url: string; selector: string; declaration: string }[];
   };
 }
 
@@ -157,6 +162,7 @@ export function derivePropertyRestore(
   const { documentUrl, longhands, reservedColors } = probed;
   const originalLayers: string[] = [];
   const read: Stated[] = [];
+  const tokenDeclarations: TokenDeclaration[] = [];
 
   // Read every declaration of a standard property that Firefox knows.
   for (const occurrence of occurrences) {
@@ -168,14 +174,19 @@ export function derivePropertyRestore(
       unmodelled: string | undefined,
     ) => {
       if (node.type === "decl") {
-        const prop = node.prop.toLowerCase();
-        if (prop.startsWith("--") || !parents?.length || !(prop in longhands)) return;
+        const prop = node.prop.startsWith("--") ? node.prop : node.prop.toLowerCase();
+        if (!parents?.length || !(prop.startsWith("--") || prop in longhands)) return;
         const subjects: Subject[] = [];
         const inexpressible: { part: string; reason: string }[] = [];
         for (const part of parents) {
           const expressed = expressSelector(part, occurrence.tree, false);
           if (expressed.selector !== undefined) subjects.push(subjectOf(expressed.selector));
           inexpressible.push(...expressed.unsupported);
+        }
+        if (prop.startsWith("--")) {
+          const nameable = inexpressible.length === 0;
+          tokenDeclarations.push({ token: prop, value: node.value.trim(), subjects, nameable });
+          return;
         }
         read.push({
           occurrence,
@@ -301,15 +312,43 @@ export function derivePropertyRestore(
       ? new RegExp(`(?<![\\w-])(${reservedColors.join("|")})(?![\\w-])`)
       : undefined;
   const mayBeReserved = tokensThatMayHold(occurrences, reserved);
-  /** The value to state a declaration with; undefined if a user stylesheet cannot state it. */
-  const valueFor = (each: Stated): string | undefined => {
+  const holdings = reserved
+    ? holdingsOf(tokenDeclarations, reserved, mayBeReserved)
+    : new Map<string, Holding>();
+  /**
+   * How to state a declaration; undefined if a user stylesheet cannot.
+   *
+   * A value that takes one token which may hold a reserved colour is stated
+   * as it is, which is valid whenever the token holds something else, and
+   * once more for each colour the token may hold, with the keyword written
+   * out, under a style query for the token having exactly that value. The
+   * query's rule comes later and so wins when it applies. This takes that
+   * the token's value on the element is its value on the element's parent,
+   * which a style query asks about: so it is only done where every value of
+   * the token is such a keyword or free of one, and elements that declare
+   * the token themselves, and the root element, are kept out (`declaring`).
+   */
+  const statementsFor = (each: Stated): Statement | undefined => {
     const value = each.value.replace(/env\(\s*hairline\s*\)/g, "1px");
     if (value.includes("env(")) return undefined;
-    if (value.includes("var(")) {
-      if (reserved?.test(value)) return undefined;
-      if (tokensIn(value).some((token) => mayBeReserved.has(token))) return undefined;
-    }
-    return value;
+    if (!value.includes("var(")) return { value, variants: [], declaring: [] };
+    if (reserved?.test(value)) return undefined;
+    const risky = [...new Set(tokensIn(value).filter((token) => mayBeReserved.has(token)))];
+    if (risky.length === 0) return { value, variants: [], declaring: [] };
+    const [token] = risky;
+    const holding = token === undefined ? undefined : holdings.get(token);
+    if (risky.length > 1 || token === undefined || !holding) return undefined;
+    // Beside another `var()` the keyword could not be written out either.
+    const reference = new RegExp(`var\\(\\s*${token}\\s*\\)`, "g");
+    if (value.replace(reference, "").includes("var(")) return undefined;
+    return {
+      value,
+      variants: holding.keywords.map((keyword) => ({
+        query: `style(${token}: ${keyword})`,
+        value: value.replace(reference, keyword),
+      })),
+      declaring: holding.declaring,
+    };
   };
   // The same goes for a rule whose selector cannot be expressed but whose
   // elements can be named: a shadow tree's rule for what is slotted into it.
@@ -319,16 +358,25 @@ export function derivePropertyRestore(
     if (!each.sides.proton) continue;
     const group = groupOf(each.prop);
     if (!touched.has(group)) continue;
-    const unstatable = valueFor(each) === undefined && each.subjects.length > 0;
+    const statement = statementsFor(each);
+    const unstatable = statement === undefined && each.subjects.length > 0;
     if (unstatable && each.sides.depends) {
       throw new Error(
         `A declaration that depends on the Nova pref cannot be stated in a user stylesheet: ${each.prop}: ${each.value} (${each.occurrence.url}).`,
       );
     }
     const out = [...(unstatable ? each.subjects : []), ...each.reached];
-    if (out.length === 0) continue;
-    leftAlone.set(group, [...(leftAlone.get(group) ?? []), each]);
-    keptOut.set(group, [...(keptOut.get(group) ?? []), ...out]);
+    if (out.length > 0) leftAlone.set(group, [...(leftAlone.get(group) ?? []), each]);
+    // Where a query stands in for the token's value, the elements whose own
+    // value of the token need not be their parent's are kept out as well.
+    if (statement && statement.variants.length > 0) {
+      out.push(...statement.declaring);
+      for (const subject of each.subjects) {
+        // A selector with a combinator is about an element that has a parent.
+        if (isCompound(subject.base)) out.push({ base: `${subject.base}:root`, pseudo: "" });
+      }
+    }
+    if (out.length > 0) keptOut.set(group, [...(keptOut.get(group) ?? []), ...out]);
   }
   /** What keeps those elements out of a selector. */
   const except = (group: string, pseudo: string): string => {
@@ -374,12 +422,14 @@ export function derivePropertyRestore(
   // Proton's declarations are stated again for the elements concerned only.
   let replayed = 0;
   const substituted: Stated[] = [];
+  const queried: Stated[] = [];
   const replay = (each: Stated) => {
     const wrappers = reduceWrappers(each.wrappers, false);
     const group = groupOf(each.prop);
     const known = touched.get(group);
-    const value = valueFor(each);
-    if (!wrappers || !known || value === undefined) return;
+    const statement = statementsFor(each);
+    if (!wrappers || !known || statement === undefined) return;
+    const { value, variants } = statement;
     const layer = layerName(each.occurrence.tree, each.layer, each.important);
     let written = 0;
     for (const subject of each.subjects) {
@@ -391,11 +441,19 @@ export function derivePropertyRestore(
           .map((other) => other.subject.base);
         const parent = `:where(${among.join(",\n")})${kind === "document" ? inDocument : apart}${except(group, subject.pseudo)}`;
         const own = kind === "document" ? "" : inTree(each.occurrence.tree);
+        const selector = `${subject.base}&${own}${subject.tail}`;
         nest(layer, group, parent, {
           wrappers,
-          selector: `${subject.base}&${own}${subject.tail}`,
+          selector,
           declaration: `${each.prop}: ${value} !important`,
         });
+        for (const variant of variants) {
+          nest(layer, group, parent, {
+            wrappers: [...wrappers, { name: "container", params: variant.query }],
+            selector,
+            declaration: `${each.prop}: ${variant.value} !important`,
+          });
+        }
         written++;
       }
     }
@@ -407,6 +465,7 @@ export function derivePropertyRestore(
     }
     replayed += written;
     if (value !== each.value) substituted.push(each);
+    if (variants.length > 0) queried.push(each);
   };
   const proton = stated.filter((each) => each.sides.proton);
   for (const each of proton) if (each.occurrence.tree !== "document") replay(each);
@@ -442,8 +501,88 @@ export function derivePropertyRestore(
       unsupported: [...unsupported.values()],
       leftAlone: [...leftAlone.values()].flat().map(describe),
       substituted: substituted.map(describe),
+      queried: queried.map(describe),
     },
   };
+}
+
+/** One declaration of a token, with the elements it is made on. */
+interface TokenDeclaration {
+  readonly token: string;
+  readonly value: string;
+  /** The selectors of its rule that a user stylesheet can express. */
+  readonly subjects: readonly Subject[];
+  /** Whether a user stylesheet can express every selector of its rule. */
+  readonly nameable: boolean;
+}
+
+/** How a declaration is stated: as it is, and once more for each query. */
+interface Statement {
+  readonly value: string;
+  readonly variants: readonly { readonly query: string; readonly value: string }[];
+  /** Elements that must be kept out for the queries to be right. */
+  readonly declaring: readonly Pick<Subject, "base" | "pseudo">[];
+}
+
+/** What is known of a token that may hold a reserved colour. */
+interface Holding {
+  /** The reserved colours it may hold, each as its whole value. */
+  readonly keywords: readonly string[];
+  /** The elements other than the root that it is declared on. */
+  readonly declaring: readonly Pick<Subject, "base" | "pseudo">[];
+}
+
+/**
+ * For each token that may hold a reserved colour and whose every declaration
+ * is plain, what it may hold. A declaration is plain if its value is such a
+ * keyword and nothing else, or takes nothing from a token that may hold one,
+ * or is one `var()` of a token that is plain itself, whose keywords it may
+ * then hold too. A token with any other declaration, such as a keyword
+ * inside `color-mix()`, or with a declaration on elements that cannot be
+ * named, is left out.
+ */
+function holdingsOf(
+  declarations: readonly TokenDeclaration[],
+  reserved: RegExp,
+  mayBeReserved: ReadonlySet<string>,
+): Map<string, Holding> {
+  const whole = new RegExp(`^(?:${reserved.source})$`);
+  const byToken = new Map<string, TokenDeclaration[]>();
+  for (const declaration of declarations) {
+    if (!mayBeReserved.has(declaration.token)) continue;
+    byToken.set(declaration.token, [...(byToken.get(declaration.token) ?? []), declaration]);
+  }
+  const holdings = new Map<string, Holding>();
+  const visiting = new Set<string>();
+  const holdingOf = (token: string): Holding | undefined => {
+    if (holdings.has(token)) return holdings.get(token);
+    if (visiting.has(token)) return undefined;
+    visiting.add(token);
+    const keywords = new Set<string>();
+    const declaring = new Map<string, Pick<Subject, "base" | "pseudo">>();
+    let plain = true;
+    for (const { value, subjects, nameable } of byToken.get(token) ?? []) {
+      if (!nameable) plain = false;
+      for (const { base, pseudo, root } of subjects) {
+        if (!root) declaring.set(`${base}\n${pseudo}`, { base, pseudo });
+      }
+      const source = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1];
+      if (whole.test(value)) keywords.add(value);
+      else if (reserved.test(value)) plain = false;
+      else if (source !== undefined && mayBeReserved.has(source)) {
+        const from = holdingOf(source);
+        if (from) for (const keyword of from.keywords) keywords.add(keyword);
+        else plain = false;
+      } else if (tokensIn(value).some((other) => mayBeReserved.has(other))) plain = false;
+    }
+    visiting.delete(token);
+    if (!plain) return undefined;
+    const holding = { keywords: [...keywords].sort(), declaring: [...declaring.values()] };
+    holdings.set(token, holding);
+    return holding;
+  };
+  for (const token of byToken.keys()) holdingOf(token);
+  return holdings;
 }
 
 /** The tokens a value refers to, fallbacks included. */

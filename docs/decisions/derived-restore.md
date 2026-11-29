@@ -41,7 +41,7 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 
 - The restore is large and not free: about 2 MB when measured (2.8 MB since more scenes are read), a whole-window restyle of about 20 to 28 ms instead of 3 to 5 ms on one Linux machine, and a session restored 0.2 to 0.45 s later. Restyling one tab is unchanged. Nearly all of Proton's declarations in the affected groups are replayed, about 8,000 for about 700 of Nova's.
 - An inline style or an animation on an element the restore reaches loses to it. This is checked only in the states the [restore check](../topics/restore-check.md) measures.
-- The sidebar, the list of results under the URL bar, and the tab-group editor's order are not restored ([project topic](../topics/project.md)).
+- The list of results under the URL bar, the tab-group editor's order, and some rules inside components are not restored ([project topic](../topics/project.md)).
 - The restore depends on how Firefox treats user stylesheets, including one behaviour that contradicts the CSS specification; see [user stylesheets](../topics/user-stylesheets.md).
 
 ## Material alternatives
@@ -49,4 +49,4 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 - **Computed token values on the root,** and **rules copied from the files without a probe:** see the table above.
 - **Stating each replayed rule with its own list of the elements concerned:** the stylesheet came to 40 MB.
 - **`@scope` in place of nesting** for the replayed rules: about twice as slow to restyle.
-- **Registering Firefox's colour tokens with `@property`** so that reserved colours resolve and the sidebar can be restored: tried and set aside, because it changes how themed toolbars and sidebars pick light or dark colours ([user stylesheets](../topics/user-stylesheets.md)).
+- **Registering Firefox's colour tokens with `@property`** so that reserved colours resolve: tried and set aside, because it changes how themed toolbars and sidebars pick light or dark colours. A style query for the exact keyword does the job instead, for the rules it can be shown to be right for ([user stylesheets](../topics/user-stylesheets.md)).

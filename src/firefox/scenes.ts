@@ -104,6 +104,26 @@ export const SPLIT_VIEW_NOTIFICATION: Scene = {
 };
 
 /**
+ * The sidebar open, showing bookmarks. The idle window holds the sidebar
+ * hidden, where it has rules but no box.
+ */
+export const SIDEBAR_OPEN: Scene = {
+  open: async () => {
+    const sidebar = (
+      window as unknown as { SidebarController: { show(panel: string): Promise<unknown> } }
+    ).SidebarController;
+    await sidebar.show("viewBookmarksSidebar");
+    for (let waited = 0; ; waited += 100) {
+      const box = document.getElementById("sidebar-box");
+      const header = document.getElementById("sidebar-panel-header");
+      if (box?.getBoundingClientRect().width && header?.getBoundingClientRect().height) return;
+      if (waited >= 10_000) throw new Error("The sidebar did not open.");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  },
+};
+
+/**
  * The scenes that the generator reads stylesheets in and that every check
  * measures. The idle window is the scene without anything opened.
  */
@@ -111,4 +131,5 @@ export const SCENES: Readonly<Record<string, Scene | undefined>> = {
   idle: undefined,
   urlbarResults: URLBAR_RESULTS,
   splitViewNotification: SPLIT_VIEW_NOTIFICATION,
+  sidebarOpen: SIDEBAR_OPEN,
 };

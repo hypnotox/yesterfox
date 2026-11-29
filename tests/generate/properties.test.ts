@@ -319,7 +319,7 @@ describe("derivePropertyRestore", () => {
   it("keeps the elements of a declaration it cannot state out of the replay", () => {
     const { css, report } = fromDocument(
       `
-      :root { --toolbox-color: -moz-headerbartext; --tab-color: var(--toolbox-color); --plain: red; }
+      :root { --mixed: color-mix(in srgb, -moz-headerbartext 50%, transparent); --tab-color: var(--mixed); --plain: red; }
       .tab { color: var(--tab-color); }
       .tab-label { color: var(--plain); }
       body { color: -moz-headerbartext; width: env(-moz-gtk-csd-titlebar-radius); }
@@ -343,6 +343,80 @@ describe("derivePropertyRestore", () => {
       "width: env(-moz-gtk-csd-titlebar-radius)",
     ]);
     expect(report.substituted.map((changed) => changed.selector)).toEqual([".icon"]);
+    expect(report.queried).toEqual([]);
+  });
+
+  it("states a declaration that takes a possibly reserved colour once more for each such colour, under a query", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --toolbox-color: -moz-headerbartext; --tab-color: var(--toolbox-color); }
+      :root[lwtheme] { --toolbox-color: var(--lwt-text-color, currentColor); }
+      @media (forced-colors) { :root { --toolbox-color: -moz-headerbar; } }
+      .tab { color: var(--tab-color); }
+      #bar > .tab { outline: 1px solid var(--tab-color); }
+      @media ${NOVA} { .tab { color: blue; outline-color: red; } }
+    `,
+      ["-moz-headerbar", "-moz-headerbartext"],
+    );
+    // The root element has no parent to ask, so it is kept out if the rule could be about it.
+    const among = `:where(.tab)${IN_DOCUMENT}:where(:not(.tab:root))`;
+    expect(
+      nestedDeclarationsOf(css)
+        .filter((d) => d.layer === DOCUMENT)
+        .map((d) => `${d.conditions.join(" ")} | ${d.selector} { ${d.prop}: ${d.value} }`),
+    ).toEqual([
+      " | .tab& { color: var(--tab-color) !important }",
+      "@container style(--tab-color: -moz-headerbar) | .tab& { color: -moz-headerbar !important }",
+      "@container style(--tab-color: -moz-headerbartext) | .tab& { color: -moz-headerbartext !important }",
+      " | #bar > .tab& { outline: 1px solid var(--tab-color) !important }",
+      "@container style(--tab-color: -moz-headerbar) | #bar > .tab& { outline: 1px solid -moz-headerbar !important }",
+      "@container style(--tab-color: -moz-headerbartext) | #bar > .tab& { outline: 1px solid -moz-headerbartext !important }",
+    ]);
+    expect(
+      nestedDeclarationsOf(css).find((d) => d.prop === "color" && d.layer === DOCUMENT)?.among,
+    ).toBe(among);
+    // A selector with a combinator is about an element that has a parent.
+    expect(nestedDeclarationsOf(css).find((d) => d.prop === "outline")?.among).toBe(
+      `:where(.tab)${IN_DOCUMENT}`,
+    );
+    expect(report.leftAlone).toEqual([]);
+    expect(report.queried.map((each) => each.declaration)).toEqual([
+      "color: var(--tab-color)",
+      "outline: 1px solid var(--tab-color)",
+    ]);
+  });
+
+  it("keeps out the elements that declare such a token themselves, whose value need not be their parent's", () => {
+    const { css } = fromDocument(
+      `
+      :root { --bar-color: -moz-headerbar; }
+      .mini { --bar-color: white; }
+      #bar { background-color: var(--bar-color); }
+      @media ${NOVA} { #bar { background-color: blue; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    expect(nestedDeclarationsOf(css).map((d) => d.among)).toEqual([
+      `${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+      `:where(#bar)${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+      `:where(#bar)${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+    ]);
+  });
+
+  it("leaves alone what a query cannot stand in for", () => {
+    const { report } = fromDocument(
+      `
+      :root { --bar-color: -moz-headerbar; --mixed: color-mix(in srgb, var(--bar-color) 50%, white); --other: red; }
+      #a { background-color: var(--mixed); }
+      #b { outline: 1px solid var(--bar-color, red); }
+      #c { background-color: color-mix(in srgb, var(--bar-color) 50%, var(--other)); }
+      #d { background-color: var(--bar-color); }
+      @media ${NOVA} { #a, #b, #c, #d { background-color: blue; outline-color: red; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    expect(report.leftAlone.map((left) => left.selector)).toEqual(["#a", "#c", "#b"]);
+    expect(report.queried.map((each) => each.selector)).toEqual(["#d"]);
   });
 
   it("ignores properties the build does not know and declarations outside rules", () => {

@@ -24,7 +24,7 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 ## Consequences
 
 - A fix can be judged by a number, and a regression report can name the element and the property.
-- Only what a capture shows is verified. So far that is the main window in three scenes; most closed menus and panels, hover states, and other windows are not measured ([measurement](../topics/measurement.md), [restore check](../topics/restore-check.md)).
+- Only what a capture shows is verified. So far that is the main window in a few scenes; most closed menus and panels, hover states, and other windows are not measured ([measurement](../topics/measurement.md), [restore check](../topics/restore-check.md)).
 - Computed values cannot tell whether an icon renders. An SVG served from the profile's `chrome/` folder rendered black as a toolbar icon unless `svg.context-properties.content.enabled` was true, with an identical computed `list-style-image` (reported). The icon part needs a pixel probe; a canvas `drawWindow` probe worked headless in the browser UI (reported).
 
 ## Material alternatives

@@ -36,6 +36,14 @@ export const NOTIFICATION_BORDER: Sentinel = {
   name: "border-top-style",
 };
 
+export const SIDEBAR_CLOSE_RADIUS: Sentinel = {
+  what: "corner radius of the close button in the open sidebar's header",
+  key: "#sidebar-panel-header>>/div:1/moz-button:1>>#main-button/span:1",
+  name: "border-top-left-radius",
+  proton: "8px",
+  nova: "24px",
+};
+
 /** For each scene, by its name in `SCENES`, the known differences that the restore must put back there. */
 export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
   idle: RESTORED,
@@ -43,6 +51,7 @@ export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
   // In split view the tabs are inside a wrapper, so the known differences of
   // the tab are elsewhere.
   splitViewNotification: [PAGE_SHADOW, NOTIFICATION_BORDER],
+  sidebarOpen: [...RESTORED, SIDEBAR_CLOSE_RADIUS],
 };
 
 // Inside a part of the window that is left to Nova, Nova with the restore
@@ -64,13 +73,6 @@ export const FOLLOWS_SURROUNDINGS: readonly string[] = [
 // Elements that the restore knowingly leaves with Nova's rules. Anything
 // else that Nova changes and the restore does not put back is a failure.
 export const NOT_RESTORED: readonly string[] = [
-  // The sidebar, whose Proton rules take tokens that may hold a colour
-  // keyword which a user stylesheet cannot use.
-  "#sidebar-box",
-  "#sidebar",
-  "#sidebar-splitter",
-  "#sidebar-header",
-  "#sidebar-panel-header>>/div:1/sidebar-panel-switcher:1>>/panel-list:1",
   // The icon of a notification bar and the box around it. Nova places the
   // box with a rule for the inside of the bar's shadow tree
   // (`:host(.infobar) .icon-container`), and a user stylesheet cannot say

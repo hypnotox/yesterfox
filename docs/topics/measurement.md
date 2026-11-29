@@ -63,11 +63,11 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
   | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
 
 - Nova changes inherited colours on Windows and macOS but not on Linux: there the accent colour and the text colour differ on the root, which every element below inherits. Work checked on Linux alone will not surface the colour restore.
-- A Reference job, with both checks in all three scenes, takes about four minutes on Linux, seven on macOS, and nine on Windows, including the download when the build is not cached.
+- A Reference job, with both checks in three scenes, took about four minutes on Linux, seven on macOS, and nine on Windows, including the download when the build is not cached.
 
 ## Limits
 
-- **Only three scenes of the main window.** In the idle window, 689 of the 2,250 captured elements on Linux have no computed style: the content of closed menus and panels. The other two scenes open the URL bar's results and a notification bar in split view. Comparisons say nothing about anything else that is closed, nor about hover and active states, the customise view, vertical tabs, or other windows.
+- **Only a few scenes of the main window.** In the idle window, 689 of the 2,250 captured elements on Linux have no computed style: the content of closed menus and panels. The other scenes open the URL bar's results, a notification bar in split view, and the sidebar. Comparisons say nothing about anything else that is closed, nor about hover and active states, the customise view, vertical tabs, or other windows.
 - **Pseudo-elements are not captured.** On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
 - **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
 - **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.

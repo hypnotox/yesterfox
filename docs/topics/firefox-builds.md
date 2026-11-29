@@ -33,7 +33,7 @@ No request left the browser during a normal capture (reported). A browser kept o
 
 ## Scenes
 
-A scene is what the window shows beyond the idle window: something opened by script before anyone looks. `src/firefox/scenes.ts` defines them and lists, in `SCENES`, those that the generator reads stylesheets in and every check measures: the idle window, the URL bar's results open (`urlbarResults`), and split view with a notification bar (`splitViewNotification`).
+A scene is what the window shows beyond the idle window: something opened by script before anyone looks. `src/firefox/scenes.ts` defines them and lists, in `SCENES`, those that the generator reads stylesheets in and every check measures: the idle window, the URL bar's results open (`urlbarResults`), split view with a notification bar (`splitViewNotification`), and the sidebar open (`sidebarOpen`).
 
 A scene has the prefs it needs, set before the browser starts, and an `open` function that `withBrowser` runs in the browser before handing over the client. Checks start several browsers at once and wait for them with `allEnded`, so that a failure in one does not end the process while the others are open; the launcher also kills whatever is still running when the process exits. When adding a scene:
 

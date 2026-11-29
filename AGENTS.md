@@ -7,7 +7,7 @@ This repository uses the AWF workflow skills (also readable as `./awf docs <page
 ## Repository rules
 
 - Yesterfox's own code is AGPL-3.0-only. Files copied or adapted from Firefox's own files, such as CSS and SVGs, are MPL-2.0: keep their licence headers, and commit them only together with an MPL-2.0 licence file that covers them. The shipped `chrome/` folder is MPL-2.0 as a whole. What the project measures about a build, such as the lists under `reference/`, is project data, not a copy of Firefox's files.
-- Pushing publishes. Never commit credentials, tokens, or machine-specific absolute paths.
+- Pushing publishes. Never commit credentials, tokens, or machine-specific absolute paths. Pushing a development branch, meaning any branch other than `main`, needs no confirmation from the owner.
 - Development happens on the pushed branch `smoke-test`. The Windows and macOS builds run only in its workflows, so a change to the generator or a check is verified by pushing it and reading the Reference run. `main` receives work only once it is stable.
 - Measure with the pinned Firefox binary under test, never a system Firefox.
 - Start every browser through `withBrowser` in `src/firefox/session.ts`. It holds the settings that keep a build's UI fixed, so that everything that looks at a running browser looks at the same one.

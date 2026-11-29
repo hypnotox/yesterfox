@@ -63,7 +63,7 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
   | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
 
 - Nova changes inherited colours on Windows and macOS but not on Linux: there the accent colour and the text colour differ on the root, which every element below inherits. Work checked on Linux alone will not surface the colour restore.
-- A Reference job, with both checks in three scenes, took about four minutes on Linux, seven on macOS, and nine on Windows, including the download when the build is not cached.
+- A Reference job, with both checks in four scenes, takes about seven minutes on Linux, ten on macOS, and eleven on Windows, against a limit of twenty in the workflow. Each further scene adds one to two minutes.
 
 ## Limits
 

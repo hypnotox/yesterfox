@@ -336,7 +336,7 @@ describe("derivePropertyRestore", () => {
       `${IN_DOCUMENT}${except("body")} | .tab-label& { width: revert !important }`,
       `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | .tab-label& { color: var(--plain) !important }`,
       `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | body& { color: -moz-headerbartext !important }`,
-      `:where(.tab-label)${IN_DOCUMENT}${except("body")} | .icon& { width: calc(2 * 1px) !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except("body")} | .icon& { width: calc(2 * 1.0px) !important }`,
     ]);
     expect(report.leftAlone.map((left) => left.declaration)).toEqual([
       "color: var(--tab-color)",

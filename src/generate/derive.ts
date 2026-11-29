@@ -3,7 +3,7 @@
 
 import type { Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
-import { type Restore, type RestorePart, writeRestore } from "../restore/restore.ts";
+import type { RestorePart } from "../restore/restore.ts";
 import { derivePropertyRestore, type PropertyRestore } from "./properties.ts";
 import { probeSheets, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 import { BUILT_DIFFERENTLY } from "./structure.ts";
@@ -35,15 +35,10 @@ export function deriveRestore(probe: SheetProbe): DerivedRestore {
 }
 
 /**
- * Probes the given build in every scene, derives the restore from it, and
- * writes it as a `chrome` folder at `dir`.
+ * Asks the given build which stylesheets its window loads, in every scene.
+ * Kept apart from deriving so that a caller can keep what was probed before
+ * the generator gets to refuse it.
  */
-export async function generateRestore(
-  binary: string,
-  platform: Platform,
-  dir: string,
-): Promise<{ probe: SheetProbe; derived: DerivedRestore; restore: Restore }> {
-  const probe = await probeSheets(binary, platform, Object.values(SCENES));
-  const derived = deriveRestore(probe);
-  return { probe, derived, restore: await writeRestore(dir, derived.parts) };
+export function probeBuild(binary: string, platform: Platform): Promise<SheetProbe> {
+  return probeSheets(binary, platform, Object.values(SCENES));
 }

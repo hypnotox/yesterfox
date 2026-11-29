@@ -20,7 +20,9 @@ import {
   type Line,
   readDeclarations,
   reduceWrappers,
+  replayLayers,
   tokensIn,
+  withoutHairline,
   writeRules,
 } from "./declarations.ts";
 import {
@@ -171,8 +173,7 @@ export function derivePropertyRestore(
   }
 
   const CANCEL = "yesterfox-properties-cancel";
-  const layerName = (tree: Tree, original: string | undefined, important = false) =>
-    `yesterfox-properties-${important ? "important-" : ""}${kindOf(tree)}-${original ?? "unlayered"}`;
+  const layers = replayLayers("yesterfox-properties", originalLayers);
 
   const { kinds, apart } = reachable(probed);
   const inDocument = `:where(${IN_DOCUMENT})${kinds}${apart}`;
@@ -219,11 +220,12 @@ export function derivePropertyRestore(
    * query's rule comes later and so wins when it applies. This takes that
    * the token's value on the element is its value on the element's parent,
    * which a style query asks about: so it is only done where every value of
-   * the token is such a keyword or free of one, and elements that declare
-   * the token themselves, and the root element, are kept out (`declaring`).
+   * the token is such a keyword or free of one, and what declares the token
+   * itself is kept out where the rule could be about it, as is the root
+   * element (`declaring`, and where `keptOut` is filled).
    */
   const statementsFor = (each: Stated): Statement | undefined => {
-    const value = each.value.replace(/env\(\s*hairline\s*\)/g, "1px");
+    const value = withoutHairline(each.value);
     if (value.includes("env(")) return undefined;
     if (!value.includes("var(")) return { value, variants: [], declaring: [] };
     if (reserved?.test(value)) return undefined;
@@ -334,7 +336,7 @@ export function derivePropertyRestore(
     const statement = statementsFor(each);
     if (!wrappers || !known || statement === undefined) return;
     const { value, variants } = statement;
-    const layer = layerName(each.occurrence.tree, each.layer, each.important);
+    const layer = layers.nameOf(each.occurrence.tree, each.layer, each.important);
     let written = 0;
     for (const subject of each.subjects) {
       const coinciding = [...known.values()].filter((other) => mayCoincide(subject, other.subject));
@@ -375,18 +377,7 @@ export function derivePropertyRestore(
   for (const each of proton) if (each.occurrence.tree !== "document") replay(each);
   for (const each of proton) if (each.occurrence.tree === "document") replay(each);
 
-  // Among a user stylesheet's important declarations Firefox lets a later
-  // layer win. Firefox's normal declarations go from its first layer to
-  // unlayered rules, a shadow tree's below those of the tree around it; its
-  // important declarations take precedence the other way round throughout.
-  const normal = [{ hosts: [] }, "document" as const].flatMap((tree) =>
-    [...originalLayers, undefined].map((original) => ({ tree, original })),
-  );
-  const order = [
-    CANCEL,
-    ...normal.map(({ tree, original }) => layerName(tree, original)),
-    ...normal.toReversed().map(({ tree, original }) => layerName(tree, original, true)),
-  ].filter((layer) => nested.has(layer));
+  const order = [CANCEL, ...layers.order].filter((layer) => nested.has(layer));
 
   let css = "";
   for (const layer of order) {

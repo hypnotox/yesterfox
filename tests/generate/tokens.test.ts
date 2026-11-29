@@ -97,6 +97,32 @@ describe("deriveTokenRestore", () => {
     expect(report).toMatchObject({ handedBack: 4, restored: 2 });
   });
 
+  it("hands back Firefox's important declarations in Firefox's order of layers", () => {
+    const { layers } = deriveTokenRestore(
+      occurrencesOf({
+        document: ["browser.css"],
+        texts: {
+          "browser.css": `
+            @layer one, two;
+            @layer one { #bar { --gap: 1px !important; } }
+            @layer two { #bar { --gap: 2px !important; } }
+            #bar { --gap: 3px !important; --gap: 4px; }
+            @media ${NOVA} { :root { --gap: 5px; } }
+          `,
+        },
+      }),
+      { elementKinds: [], unprobedHosts: [], builtDifferently: [".view"] },
+    );
+    // A later layer wins, so the first of Firefox's layers comes last.
+    expect(layers.filter((layer) => layer.startsWith("yesterfox-apart"))).toEqual([
+      "yesterfox-apart-root-unlayered",
+      "yesterfox-apart-between-unlayered",
+      "yesterfox-apart-between-important-unlayered",
+      "yesterfox-apart-between-important-two",
+      "yesterfox-apart-between-important-one",
+    ]);
+  });
+
   it("restores a token whose Proton value is only in a block for Nova being off", () => {
     const { css, tokens } = fromDocument(`
       :root { --link-color: purple; }

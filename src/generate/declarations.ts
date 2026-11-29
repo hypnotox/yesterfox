@@ -177,6 +177,8 @@ export function readDeclarations(
 interface Selectors {
   /** As Firefox's sheet says them. */
   readonly raw: readonly string[];
+  /** Those of them, as the sheet says them, that can match in the sheet's tree at all. */
+  readonly live: readonly string[];
   /** As a user stylesheet can say those of them that it can express. */
   readonly kept: readonly string[];
   /** Those that a user stylesheet cannot express, as the sheet says them, with the reason. */
@@ -188,25 +190,73 @@ interface Selectors {
  * `outer` if it is nested. A nested selector is relative to its parent's, so
  * what a user stylesheet can express of it is relative to what it can
  * express of the parent: inside a shadow tree's rule for its host, `&[open]`
- * is the host again, and `& .label` is something inside the tree.
+ * is the host again, and `& .label` is something inside the tree. A selector
+ * that cannot match in the tree, such as `:root` in a shadow tree, is
+ * neither kept nor lost, and neither is anything nested in it.
  */
 function selectorsOf(selector: string, outer: Selectors | undefined, tree: Tree): Selectors {
-  const expressed = expressSelector(selector, tree, outer !== undefined);
-  const parts = expressed.selector === undefined ? [] : postcss.list.comma(expressed.selector);
-  if (!outer) {
-    return { raw: postcss.list.comma(selector), kept: parts, lost: expressed.unsupported };
-  }
+  const parts = postcss.list.comma(selector);
+  const live: string[] = [];
+  const kept: string[] = [];
   const lost = new Map<string, { part: string; reason: string }>();
-  const lose = (from: readonly string[], inner: string, reason: string) => {
-    for (const part of flattenNested(from, inner)) lost.set(part, { part, reason });
-  };
-  for (const { part, reason } of expressed.unsupported) lose(outer.raw, part, reason);
-  for (const { part, reason } of outer.lost) lose([part], selector, reason);
+  for (const part of parts) {
+    const expressed = expressSelector(part, tree, outer !== undefined);
+    const standing = outer ? flattenNested(outer.live, part) : [part];
+    if (expressed.selector !== undefined) {
+      live.push(...standing);
+      kept.push(...(outer ? flattenNested(outer.kept, expressed.selector) : [expressed.selector]));
+    }
+    for (const { reason } of expressed.unsupported) {
+      live.push(...standing);
+      for (const each of standing) lost.set(each, { part: each, reason });
+    }
+    // What is nested in a selector that cannot be expressed cannot be either.
+    for (const { part: parent, reason } of outer?.lost ?? []) {
+      for (const each of flattenNested([parent], part)) lost.set(each, { part: each, reason });
+    }
+  }
   return {
-    raw: flattenNested(outer.raw, selector),
-    kept:
-      outer.kept.length > 0 && parts.length > 0 ? flattenNested(outer.kept, parts.join(", ")) : [],
+    raw: outer ? flattenNested(outer.raw, selector) : parts,
+    live: [...new Set(live)],
+    kept,
     lost: [...lost.values()],
+  };
+}
+
+/**
+ * `env(hairline)` is one device pixel and exists only in Firefox's own
+ * sheets. On a display with one device pixel per CSS pixel Firefox computes
+ * it to `1.0px`, which is the text a token has to have there; on denser
+ * displays this is too thick.
+ */
+export function withoutHairline(value: string): string {
+  return value.replace(/env\(\s*hairline\s*\)/g, "1.0px");
+}
+
+/**
+ * The cascade layers in which a part states Firefox's declarations again,
+ * named after the part, the kind of tree, and Firefox's own layer.
+ *
+ * Among a user stylesheet's important declarations Firefox lets a later
+ * layer win. Firefox's normal declarations go from its first layer to
+ * unlayered rules, a shadow tree's below those of the tree around it; its
+ * important declarations take precedence the other way round throughout. If
+ * Mozilla changes the first of these, this is the one place to turn round.
+ */
+export function replayLayers(prefix: string, firefoxLayers: readonly string[]) {
+  const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
+  const nameOf = (tree: Tree, original: string | undefined, important = false) =>
+    `${prefix}-${important ? "important-" : ""}${kindOf(tree)}-${original ?? "unlayered"}`;
+  const normal = [{ hosts: [] }, "document" as const].flatMap((tree) =>
+    [...firefoxLayers, undefined].map((original) => ({ tree, original })),
+  );
+  return {
+    nameOf,
+    /** From lowest priority to highest. */
+    order: [
+      ...normal.map(({ tree, original }) => nameOf(tree, original)),
+      ...normal.toReversed().map(({ tree, original }) => nameOf(tree, original, true)),
+    ],
   };
 }
 

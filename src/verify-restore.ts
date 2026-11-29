@@ -14,8 +14,9 @@ import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, withBrowser } from "./firefox/session.ts";
-import { generateRestore } from "./generate/derive.ts";
+import { deriveRestore, probeBuild } from "./generate/derive.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
+import { writeRestore } from "./restore/restore.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
@@ -28,8 +29,11 @@ const binary = await installBuild(pin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 
-const { probe, derived, restore } = await generateRestore(binary, platform, join(outDir, "chrome"));
+// The probe is written first: it is what reproduces a generator that refuses.
+const probe = await probeBuild(binary, platform);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
+const derived = deriveRestore(probe);
+const restore = await writeRestore(join(outDir, "chrome"), derived.parts);
 await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties } = derived.report;
 

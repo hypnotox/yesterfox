@@ -13,11 +13,13 @@ import {
   type Line,
   readDeclarations,
   reduceWrappers,
+  replayLayers,
   tokensIn,
+  withoutHairline,
   writeRules,
 } from "./declarations.ts";
 import { EVERY_TREE, type Reach, restrictToReachable } from "./selectors.ts";
-import { namespacesOf, type SheetOccurrence, type Tree } from "./sheets.ts";
+import { namespacesOf, type SheetOccurrence } from "./sheets.ts";
 
 export interface Unsupported {
   readonly url: string;
@@ -65,24 +67,18 @@ export interface TokenRestore {
 // Their rules are for other elements than those of the layers above.
 const APART = "yesterfox-apart";
 const APART_NONE = `${APART}-none`;
-const apartLayer = (onRoot: boolean, original: string | undefined) =>
-  `${APART}-${onRoot ? "root" : "between"}-${original ?? "unlayered"}`;
+const apartLayer = (onRoot: boolean, original: string | undefined, important = false) =>
+  `${APART}-${onRoot ? "root" : "between"}-${important ? "important-" : ""}${original ?? "unlayered"}`;
 const CANCEL = "yesterfox-cancel";
-const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
-const layerName = (tree: Tree, original: string | undefined, important = false) =>
-  `yesterfox-${important ? "important-" : ""}${kindOf(tree)}-${original ?? "unlayered"}`;
 
 const isToken = (prop: string) => prop.startsWith("--");
-// `env(hairline)` is one device pixel and exists only in Firefox's own
-// sheets. On a display with one device pixel per CSS pixel Firefox computes
-// it to `1.0px`; on denser displays this is too thick.
-const withoutHairline = (value: string) => value.replace(/env\(\s*hairline\s*\)/g, "1.0px");
 
 export function deriveTokenRestore(
   occurrences: readonly SheetOccurrence[],
   reach: Reach = { elementKinds: [], unprobedHosts: [], builtDifferently: [] },
 ): TokenRestore {
   const { declared, layers: originalLayers } = readDeclarations(occurrences, isToken);
+  const layers = replayLayers("yesterfox", originalLayers);
 
   // The tokens that some declaration sets differently depending on the pref.
   const wanted = new Set(declared.filter((each) => each.sides.depends).map((each) => each.prop));
@@ -167,7 +163,7 @@ export function deriveTokenRestore(
     if (value !== each.value) substituted.add(each.prop);
     replayed++;
     restored.add(each.prop);
-    write(layerName(each.occurrence.tree, each.layer, each.important), each.occurrence, {
+    write(layers.nameOf(each.occurrence.tree, each.layer, each.important), each.occurrence, {
       wrappers,
       selector: selectorOf(each),
       declaration: `${each.prop}: ${value} !important`,
@@ -208,7 +204,7 @@ export function deriveTokenRestore(
           );
         }
         handedBack++;
-        write(apartLayer(onRoot, each.important ? "important" : each.layer), each.occurrence, {
+        write(apartLayer(onRoot, each.layer, each.important), each.occurrence, {
           wrappers,
           selector: around.map((subject) => `${subject.base} ${parts}`).join(", "),
           declaration: `${each.prop}: ${withoutHairline(each.value)} !important`,
@@ -227,17 +223,18 @@ export function deriveTokenRestore(
     }
   }
 
-  const normal = [{ hosts: [] }, "document" as const].flatMap((tree) =>
-    [...originalLayers, undefined].map((original) => ({ tree, original })),
-  );
+  // What is handed back is ordered by how near the declaring element is to
+  // the part, which decides what the part inherits, and within that as
+  // Firefox orders its declarations.
+  const ofFirefox = [...originalLayers, undefined];
   const order = [
     CANCEL,
-    ...normal.map(({ tree, original }) => layerName(tree, original)),
-    ...normal.toReversed().map(({ tree, original }) => layerName(tree, original, true)),
+    ...layers.order,
     APART_NONE,
-    ...[true, false].flatMap((onRoot) =>
-      [...originalLayers, undefined, "important"].map((original) => apartLayer(onRoot, original)),
-    ),
+    ...[true, false].flatMap((onRoot) => [
+      ...ofFirefox.map((original) => apartLayer(onRoot, original)),
+      ...ofFirefox.toReversed().map((original) => apartLayer(onRoot, original, true)),
+    ]),
   ].filter((layer) => written.has(layer));
   let css = "";
   for (const layer of order) {

@@ -1,0 +1,44 @@
+---
+type: Project Topic
+title: User stylesheets in Firefox
+description: Tested facts about how Firefox 161 treats userChrome.css, including layer order, shadow trees, revert, and the reserved colour keywords that keep the sidebar from being restored; read before relying on any CSS behaviour in generated rules.
+paths:
+  - 'src/generate/**'
+  - 'src/restore/**'
+---
+
+# User stylesheets in Firefox
+
+`userChrome.css` is a user-origin stylesheet that applies to every browser UI document and inside every shadow tree. The generator's design follows from how Firefox treats such a sheet, which differs from an author sheet in ways no specification describes. Everything here was tested on the 161.0 release on Linux unless labelled otherwise. Before relying on a behaviour that is not listed, test it in the pinned build with a minimal stylesheet.
+
+## Cascade
+
+- **`!important` beats everything in Firefox's own sheets,** and also inline styles and animations. An `!important` token on `:root` beats the inline value that theme code sets, and 21 of the 43 variables themes set are Nova tokens (reported).
+- **Layers are not reversed for `!important`.** Among a user stylesheet's important declarations, later layers and unlayered rules win, where the CSS specification says earlier layers should and where author sheets do. This holds on 161.0 and 163.0a1 alike (reported, and tested on 161.0). The restore relies on it, Mozilla may fix it, and the restore's marker is the canary ([restore generation](restore-generation.md)).
+- **`revert !important`** gives the value of Firefox's built-in sheets, past its author sheets, and a later layer overrides it. Nothing gives "what Firefox's other rules say".
+- **Firefox drops a rule it cannot read without a word,** for example one whose selector uses a namespace prefix the sheet does not declare. About 26 rules in the loaded sheets use `html|` or `xul|` prefixes. The restore check reads the loaded stylesheet back for this reason.
+
+## Trees and selectors
+
+- **Selectors match inside a shadow tree but never across its boundary.** A rule copied from a component's sheet therefore applies in every tree.
+- **`:host` matches nothing** from a user stylesheet (0 of 147 shadow hosts, reported), and neither does `::part()`; `[part~=…]` on the element itself does.
+- **`:where(:root, :root *)` matches no element inside a shadow tree;** an unrestricted selector does.
+- **`:root, :host` in a sheet that only shadow trees load** matches nothing as `:root` in the browser but is live in a user stylesheet: 19 tokens leaked onto the root in a prototype (reported).
+- **A rule nested in a pseudo-element's rule** (`a::before { &:hover {} }`) matches nothing, as the specification says. Firefox's Windows `browser.css` has one.
+- **`@-moz-document url(chrome://browser/content/browser.xhtml)`** works and scopes rules to the main window.
+
+## Conditions and functions
+
+- `@media -moz-pref("browser.nova.enabled")` works in a user stylesheet. A rule wrapped in it would be invisible to the check that the restore changes nothing on Proton, so the output may not contain one.
+- `@property` and style queries (`@container style(--token: value)`) work, the former also inside `@media`.
+- `env(hairline)` is empty in a user stylesheet and `1.0px` in an author sheet. The `env(-moz-gtk-csd-…)` names do not work in a user stylesheet at all.
+
+## Reserved colour keywords
+
+Seven of Firefox's tokens are set to colours that only its own sheets may use: `--toolbox-background-color`, `--toolbox-text-color`, their two inactive forms, and `--sidebar-background-color`, `--sidebar-border-color`, `--sidebar-text-color`, set to `-moz-headerbar`, `-moz-sidebar`, and the like.
+
+A user stylesheet may write such a keyword out. But a declaration of its own that uses `var()` is parsed again without that right, so it is invalid when the keyword is written beside the `var()` or arrives through it, and the property silently falls back to its initial or inherited value.
+
+On Linux these tokens hold the keywords by default, since `(-moz-native-theme)` is true there. Elsewhere they do in forced colours, and the sidebar ones with a theme that sets no sidebar colours. In the token values of the loaded sheets, colours were the only reserved keywords found, tested against about 50 properties. A value such as `border-area` is also reserved beside `var()`, but occurs only in Nova's rules (reported).
+
+Registering those tokens was tried and set aside. `@property` with `<color>` from the user stylesheet makes Firefox compute its own declaration of such a token to the colour, which every rule can then use, and gave no remaining element on Linux. But the token is then computed on the root element, so `light-dark()` and system colours no longer follow the colour scheme of the element that uses them, which themes set differently for the toolbar and the sidebar; the token part's own declarations of a registered token cannot name the keyword; and a registered property cannot take the keyword as its initial value. A style query cannot stand in for registration in general either: it compares a token with one exact value and misses a keyword inside `color-mix()`.

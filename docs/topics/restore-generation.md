@@ -1,0 +1,85 @@
+---
+type: Project Topic
+title: Restore generation
+description: How the generator probes the running browser's stylesheets and derives the token rules and the property rules of userChrome.css, what it refuses or leaves alone, and its known approximations; read before changing anything under src/generate or src/restore.
+paths:
+  - 'src/generate/**'
+  - 'src/restore/**'
+  - 'tests/generate/**'
+  - 'tests/restore/**'
+  - 'tests/helpers/sheets.ts'
+---
+
+# Restore generation
+
+The generator turns the stylesheets of the running pinned Firefox 161 into `userChrome.css`. It has two parts, design tokens (`tokens.ts`) and standard properties (`properties.ts`), which `src/verify-restore.ts` puts together and `src/restore/restore.ts` writes as a `chrome/` folder. Why it works by replaying Proton's own declarations is in [how the restore is derived](../decisions/derived-restore.md). What a user stylesheet can and cannot do in Firefox, which most of the rules below follow from, is in [user stylesheets](user-stylesheets.md).
+
+Change the generator against `npm run verify:restore` ([restore check](restore-check.md)), and cover in a unit test whatever the idle window does not exercise: the check passes for several wrong generators.
+
+## The probe
+
+`probeSheets` in `sheets.ts` asks a running browser for every stylesheet its window loads: the document's list, one list per kind of shadow host, and each sheet's source text, fetched from its `chrome://` URL. It also asks the build for the longhands of every property and tests which colour keywords in the sheets are reserved. On Linux that is 317 sheet entries: 93 in the document and 224 in shadow roots of 20 kinds of host, 103 distinct texts of about 1 MB. The list is the same with Nova on and off, the same immediately and six seconds later, and no built-in (user-agent) sheet names the pref or declares a token.
+
+The probe first has panels and menus fill their shadow trees (`ensureInitialized`), then records which kinds of element the window holds (`elementKinds`) and which kinds of host still have an empty shadow tree (`unprobedHosts`). On all three systems one kind stays unread, `sidebar-main`.
+
+`sheetOccurrences` lays the sheets out as they apply, one occurrence per sheet and tree:
+
+- A sheet that the document and shadow trees both load is carried over once for each. In the document's copy, parts that require `:host` are dropped. In the shadow copy, `:root` parts are dropped and `:host` becomes the tag names of the elements that load the sheet.
+- A sheet that the document loads twice is carried over in both places; one that a shadow tree loads twice counts where it applies last.
+- Shadow trees load shared sheets in different relative positions, so their lists are merged into one order that agrees with each.
+
+The three systems' CSS is nearly the same: 10 (Windows) and 12 (macOS) of 784 CSS files differ from Linux (reported). A probe from another system's report artifact can be fed to the generator on Linux.
+
+## Nova conditions
+
+`reduceNovaCondition` in `condition.ts` reduces a media condition, for Nova on or off, to always, never, or a remaining condition, and fails on a form it does not know. The loaded sheets hold 8 compound forms, such as `(not nova) and (-moz-platform: macos) and (prefers-contrast)` and `sidebar.verticalTabs or nova`, and two imports under the pref (`urlbar/view-nova.css` and `urlbar/view-proton.css`). Conditions on other prefs are kept as written. The output must contain no condition on `browser.nova.enabled`.
+
+## What the restore may reach
+
+`reachable` in `selectors.ts` limits both parts. `revert` and `inherit` undo whatever an element has, whether the generator read it or not, and Proton's rules only fit Proton's elements. So the restore reaches:
+
+- only kinds of element, by tag name, that the window held when probed, since a kind that was absent may be a custom element with rules in a shadow tree of its own;
+- no child of an element whose shadow tree was still empty then; and
+- nothing in a part of the window that Nova's script builds differently, listed in `structure.ts` (so far `.urlbarView`, the list of results under the URL bar).
+
+Because tokens are inherited, and a token is worked out where it is declared, the root of a part left to Nova is handed Nova's tokens: for every token the restore bears on and every token that takes its value from one, each declaration Nova makes on an element around the part is stated again for the part, those on the root element first and those on an element in between above them, and tokens that only Proton declares are reset.
+
+## The token part
+
+For every token that some rule sets differently depending on the pref, in either polarity, Nova's own declarations are cancelled with `inherit !important` in the lowest layer and Proton's are stated again as written: same selectors, same order, same other conditions.
+
+- **Either polarity matters.** 55 tokens have their Proton value only in a `not` block over a base that already holds Nova's value, among them `--tab-min-height`, `--link-color`, and `--focus-outline-color`.
+- **Firefox's own `!important` is kept apart.** Declarations that Firefox marks important go into a last layer, so that they still win over the others.
+- **Refused,** by throwing: a token under a condition such as `a or nova`, tokens inside at-rules other than `@media`, `@layer`, `@supports`, and `@container`, and tokens that Firefox marks important in several layers or in both the document and a shadow tree.
+- **Not scoped to the main window.** The token rules are not wrapped in `@-moz-document` and not restricted to the document's tree. In the Library window 123 main-window tokens leak in, although its No-op comparison is empty (reported).
+
+On Linux the part deals with 505 tokens: 442 have a Proton declaration stated again and 63 exist only under Nova and are cancelled. It costs nothing measurable.
+
+## The property part
+
+Each declaration of a standard property that depends on the pref is undone with `revert !important`, and above that every declaration Proton makes of the same group of properties is stated again, important, in Firefox's order. Elements that only Proton has a rule for get the same replay without the undoing.
+
+- **Groups of properties** are the longhands joined by every shorthand in use and by the physical and logical name of one thing (`padding-left`, `padding-inline-start`). The longhands of each property come from the build, the logical pairing from the names.
+- **Only the elements concerned.** The replayed rules are nested in one rule per layer and group, `:where(<every selector of a pref-dependent declaration in the group>)`. A Proton rule is left out only if its selector provably cannot name the same element as any of those (`mayCoincide`): another id, another tag name, or another pseudo-element.
+- **What both designs declare alike is left be.** Firefox imports the two `urlbar/view-*.css` sheets under opposite conditions, so every declaration in them depends on the pref, although 522 are the same in both. A Nova declaration with a Proton twin (same tree, layer, selector, property, value, and other conditions) is not undone, and the twin counts as a declaration that holds either way.
+- **Scope.** The rules are wrapped in `@-moz-document url(<the probed document>)`, since the argument that every competitor is replayed holds only for the document whose sheets were probed. Rules from the document's sheets carry `:where(:root, :root *)`, which matches no element inside a shadow tree.
+- **Order.** Cascade layers, lowest first: what undoes Nova's declarations, shadow trees' rules, the document's rules in Firefox's layers and then outside any layer. Firefox's own important declarations go into layers of their own in the reverse of the normal order, as Firefox orders them: unlayered first, then its layers from last to first, the document's below a shadow tree's.
+- **What a user stylesheet cannot state leaves its elements alone.** If a Proton declaration cannot be stated, the replay would be missing a competitor, so every element its selector matches is kept out of the undoing and the replay of that group and keeps Nova's rules there, with Proton's tokens. This applies to values with `env()` other than `env(hairline)`, and to values with `var()` that contain a reserved colour keyword or take a token that may hold one: 44 to 52 declarations by system. The same goes for the children of a shadow host whose sheets have a `::slotted()` rule for the group, and for a host with a `:host-context()` rule. It is why the sidebar's box, outline, and splitter keep Nova's look.
+- **Refused or reported.** A pref-dependent declaration inside an at-rule other than `@media`, `@supports`, `@container`, `@starting-style`, and `@layer`, nested layers, and a pref-dependent Proton declaration that cannot be stated are refused. Rules for the inside of a shadow tree and `::part()` rules are reported as not carried over, as is a rule nested in a pseudo-element's rule, which matches nothing in Firefox either.
+
+On Linux the loaded sheets hold 1,134 declarations of standard properties that apply only with Nova and 860 that apply only with Proton, against 8,040 that apply either way; 632 and 661 of the first two are the `urlbar/view-*.css` sheets. The stylesheet is about 2.0 MB: 707 undoing declarations, about 8,000 replayed ones counted once for each selector, and about 1,870 handed back to the URL bar's results. The cost is in [how the restore is derived](../decisions/derived-restore.md).
+
+## The stylesheet
+
+`assembleStylesheet` in `restore.ts` joins the parts: the MPL-2.0 header, the namespace prefixes the selectors use (`html|`, `xul|`), the layer order with earlier parts below later ones, and the marker. The marker is a custom property on the root that names the exact text of the stylesheet, so a capture can prove which restore the browser loaded. It is declared in two layers and reads as expected only while Firefox lets a later layer win among a user stylesheet's important declarations; otherwise every capture with a restore fails and says "layer-order-reversed".
+
+`derivation.json` in the check's reports lists what each part could not carry over, left alone, or substituted.
+
+## Known approximations and gaps
+
+- A sheet's default namespace is not carried over, so its unprefixed selectors match any namespace.
+- `env(hairline)` becomes `1.0px`, which is too thick on displays with more than one device pixel per CSS pixel: Proton's value is `0.5px` at 2x.
+- Two rules with a pref-dependent token declaration are not carried over: `#PopupSearchAutoComplete::part(content)` in each of the `urlbar/view-*.css` sheets.
+- **Vertical tabs are outside the probe.** With `sidebar.revamp` and `sidebar.verticalTabs` on, `sidebar-main`, `sidebar-pins-promo`, and `moz-card` load four sheets the idle probe lacks, three of which mention the pref (reported).
+- **An inline style or animation loses** to the restore on any element it reaches. Leaving alike declarations be removed the one known case, `.search-one-offs` in the open URL bar.
+- **The two parts read the sheets separately** and already disagree: the token part refuses `@starting-style` and `a or nova`, which the property part carries, and it keeps one layer for Firefox's important declarations. Merging the reading is planned before a third part is added ([roadmap](../roadmap.md)).

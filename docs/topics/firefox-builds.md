@@ -1,0 +1,44 @@
+---
+type: Project Topic
+title: Firefox builds
+description: How the pinned Firefox builds are fetched, started headless in a fixed state, and driven over Marionette, and what keeps their UI from changing between runs; read before changing pins, launching, or anything that starts a browser.
+paths:
+  - 'src/firefox/**'
+  - 'src/marionette/**'
+  - 'tests/marionette/**'
+---
+
+# Firefox builds
+
+Every measurement is taken from a hash-pinned Firefox, never a system Firefox, and every browser is started through `withBrowser` in `src/firefox/session.ts`. That function holds every setting that keeps a build's UI fixed, so that whatever looks at a running browser looks at the same one. Add a setting there, not at a call site.
+
+## Pins and installation
+
+`src/firefox/pins.ts` pins Firefox 161.0 for Linux, Windows, and macOS by URL and SHA-256, from `https://archive.mozilla.org/pub/firefox/releases/161.0/`. `src/firefox/install.ts` downloads the build for the system it runs on into `.cache/`, verifies the hash, and unpacks it: `tar` on Linux, `7z` for the Windows installer, and `hdiutil` for the macOS `.dmg`.
+
+All three downloads also unpack on Linux, the Windows installer and the `.dmg` with `7z`, with their `omni.ja` archives at `firefox/`, `core/`, and `Firefox.app/Contents/Resources/`. So the files of every system's build can be read on one Linux machine, although only its own build can be run there.
+
+## Starting a browser
+
+`src/firefox/launch.ts` starts Firefox headless at 1280 by 800 on a fresh temporary profile with `--marionette --no-remote --profile`, plus `--wait-for-browser` on Windows and `-foreground` on macOS. `marionette.port` is 0, and Firefox writes the port it chose to `MarionetteActivePort` in the profile. `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` is required: without it, switching to the browser UI context fails with "System access is required". A restore is installed by copying its folder to the profile's `chrome/`.
+
+`withBrowser` takes the state to measure: Nova on or off, density, colour scheme, and optionally a restore. What it fixes, and why:
+
+- **`MOZ_REMOTE_SETTINGS_DEVTOOLS=1`.** Mozilla can change a pinned build's UI remotely. With Nova off, 161.0 fetches a `nova-pref-removal` notice bar from Remote Settings a few seconds after start, which moved the content area from y=86 to y=192 (confirmed). The variable lets a release build use the dummy settings server that Marionette configures, and the bar no longer appears. The dummy server gives the same window as the bundled settings data (reported). Unknown: whether the 161 UI also changes with the calendar date, and whether this variable closes every remote input.
+- **Onboarding messages are disabled.** Firefox's built-in promotion changes a fresh profile's UI at times that depend on how fast it started: a badge on the account button about a second in, which made two captures of Proton differ on Windows.
+- **`MOZ_CRASHREPORTER_DISABLE=1`.** Each launch otherwise writes to the user's own crash report directory.
+- **`toolkit.legacyUserProfileCustomizations.stylesheets`** is on, as users must set it for Firefox to load `userChrome.css`.
+
+No request left the browser during a normal capture (reported). A browser kept open for more than about a minute sent one crash ping to `incoming.telemetry.mozilla.org`, which the crash reporter variable did not stop; the cause was not traced, and captures finish well inside a minute.
+
+## Marionette
+
+`src/marionette/` is a small client over a raw socket. Messages are `<byte length>:<json>`; a request is `[0, id, name, params]` and a response `[1, id, error, result]`. Scripts run in the browser window itself, so `document`, `getComputedStyle`, `Services`, and `InspectorUtils` are available.
+
+- A function is sent as its source text, so it must be self-contained ([stack](../decisions/stack.md)).
+- Firefox ignores a script timeout passed with a script. Only the session's timeout counts, 30 seconds unless set; the client sets it to `SCRIPT_TIMEOUT_MS` when the session starts.
+- Firefox applies its own automation prefs (updates off and similar) when Marionette is enabled. Automation also adds `#remote-control-box` inside `#urlbar` and paints the URL bar with a striped indicator, so URL-bar screenshots show it ([measurement](measurement.md)).
+
+## Not built
+
+Release, Beta, and Nightly builds have no fixed hash to pin and need a resolver that produces a pin at run time; see the [roadmap](../roadmap.md).

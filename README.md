@@ -2,20 +2,20 @@
 
 Yesterfox restores the previous Firefox look on current Firefox, without anyone writing CSS by hand. The first target is the pre-redesign "Proton" look on top of the "Nova" redesign that shipped in Firefox 157.
 
-**Status: early setup. There is nothing to download yet.**
+**Status: in development. There is nothing to download yet.**
 
 Yesterfox is an independent project for Firefox. It is not affiliated with or endorsed by Mozilla.
 
 ## How it will work
 
 - The reference is Firefox 161 with Nova switched off, the last release where both designs can be compared with nothing else changed.
-- A generator derives the restore from that reference: design-token overrides, a short list of extra rules, and the Proton icons.
+- A generator derives the restore from that reference's own stylesheets: design tokens, rules for what tokens do not cover, and the Proton icons.
 - A test harness drives headless Firefox, measures the browser UI, and checks that Nova plus the restore matches the reference.
 - The result is a `chrome/` folder for the Firefox profile, published with install instructions for Linux, Windows, and macOS.
 
 Some of Nova is behaviour rather than styling, and CSS cannot undo it. Yesterfox will publish what it cannot restore alongside the download.
 
-[handoff.md](handoff.md) is the full project brief until this README and the project docs replace it.
+The [roadmap](docs/roadmap.md) says what is built and what comes next. The design and its reasons are in [`docs/decisions/`](docs/decisions/), and how each part works in [`docs/topics/`](docs/topics/).
 
 ## Development
 
@@ -23,7 +23,7 @@ Requires Node.js 24 or later; the project targets the current LTS release.
 
 ```sh
 npm ci
-npm run check              # lint, type check, tests
+npm run check              # lint, type check, tests, docs check
 npm run format             # apply formatting and safe lint fixes
 npm run verify:reference   # check the measuring instrument against Firefox 161.0
 npm run verify:restore     # generate the restore from Firefox 161.0 and check it there

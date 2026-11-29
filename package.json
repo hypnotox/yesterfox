@@ -13,7 +13,7 @@
     "lint": "biome check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run lint && npm run typecheck && npm test",
+    "check": "npm run lint && npm run typecheck && npm test && ./awf check",
     "verify:reference": "node src/verify-reference.ts",
     "verify:restore": "node src/verify-restore.ts"
   },

@@ -1,0 +1,52 @@
+---
+type: Architecture Decision
+title: How the restore is derived
+description: The restore is generated mechanically from the stylesheets of a running pinned Firefox 161 by replaying Proton's own declarations, on each system's own runner; read before changing what the generator reads, how it overrides Nova, or what it leaves alone.
+decision_status: active
+status: stable
+---
+
+# Decision: how the restore is derived
+
+The direction was agreed with the owner on 2026-11-28 and the generator design decided by the owner on 2026-11-29. It is in effect for design tokens and standard properties, verified on Linux, Windows, and macOS. Icons, the third part, are not built. The choices under "Standard properties" and "What the restore keeps away from" were made by agents while building, after two independent reviews.
+
+## Context
+
+A restore written by hand cannot be kept true as Firefox changes, and nobody maintains this project by hand ([operating model](operating-model.md)). Prototypes on the 161.0 release (Linux, idle window; reported by independent checks, not re-run) showed what a mechanical derivation has to respect. As elements still differing from Proton, with the elements changed on Proton itself after the slash:
+
+| Prototype | Default | Compact |
+|---|---|---|
+| No restore | 314 | 349 |
+| Computed values of the root's tokens (321 rules) | 120 / 0 | 255 / 169 |
+| Rules copied from every toolkit and browser file | 1,561 / 1,561 | not run |
+| Rules copied only from the sheets the window loads, in load order | 122 / 41 | 122 / 41 |
+
+- Computed token values break Proton's own compact mode; values read from the files keep their density and colour-scheme conditions.
+- Which sheets apply is not in the CSS. Copying rules from every file breaks Proton itself; `ai-window-shared.css`, for example, redefines shared tokens on `:root`.
+- Most Nova styling sits in `@media -moz-pref("browser.nova.enabled")` blocks that override unconditional base rules, so Proton's value of a property is usually the base rule, not a rule in a `not` block.
+
+## Decision and rationale
+
+- **Derive, don't hand-write.** The restore is generated from the Firefox 161 reference in three parts: design-token overrides, rules for standard properties that tokens do not cover, and icon remaps to bundled Proton SVGs.
+- **The stylesheets come from a probe of the running pinned 161,** not from the `omni.ja` archives. Only a running browser knows which sheets the window loads, in which order, and in which shadow trees. All 103 probed texts were byte-identical to archive files.
+- **Replay.** For every token under a Nova condition of either polarity, state Proton's own declarations again as written, in Firefox's order and with their other conditions, marked to win over Nova's, and cancel the tokens only Nova has. Rules conditional on other prefs, such as vertical tabs, stay as Firefox wrote them: unwrapping them would force horizontal-tab values on vertical-tab users.
+- **Standard properties: undo and replay.** A rule that holds only with Nova cannot be switched off from a user stylesheet, and no value means "what Firefox's other rules give". So each declaration that depends on the pref is undone with `revert !important`, which falls back past Firefox's own sheets to its built-in ones, and above that every declaration Proton makes of the same group of properties is stated again, important, in Firefox's order.
+- **Only the elements concerned.** The replayed rules reach only elements that some pref-dependent declaration names, because an important declaration of a user stylesheet also beats inline styles and animations.
+- **What the restore keeps away from.** Where Proton's rule cannot be stated exactly, or the generator could not read what it would undo, or Proton's rules do not fit what Nova's script builds, the restore leaves those elements as Nova has them instead of guessing. The cases are listed in [restore generation](../topics/restore-generation.md).
+- **Refuse what is not modelled.** The generator fails on a form it does not know instead of leaving it out, and reports what it could not carry over.
+- **No rule conditional on `browser.nova.enabled` in the output.** Such a rule would be invisible to the check that the restore changes nothing on Proton, and the pref means nothing on later versions.
+- **Generation runs in CI, on each system's own hosted runner,** in the job that verifies that build (owner decided 2026-11-29). A developer machine therefore produces the Linux restore only. The restore is built separately for each supported Firefox version ([later targets](later-targets.md)).
+
+## Consequences
+
+- The restore is large and not free: about 2 MB, a whole-window restyle of about 20 to 28 ms instead of 3 to 5 ms on one Linux machine, and a session restored 0.2 to 0.45 s later. Restyling one tab is unchanged. Nearly all of Proton's declarations in the affected groups are replayed, about 8,000 for about 700 of Nova's.
+- An inline style or an animation on an element the restore reaches loses to it. This is checked only in the states the [restore check](../topics/restore-check.md) measures.
+- The sidebar, the list of results under the URL bar, and the tab-group editor's order are not restored ([project topic](../topics/project.md)).
+- The restore depends on how Firefox treats user stylesheets, including one behaviour that contradicts the CSS specification; see [user stylesheets](../topics/user-stylesheets.md).
+
+## Material alternatives
+
+- **Computed token values on the root,** and **rules copied from the files without a probe:** see the table above.
+- **Stating each replayed rule with its own list of the elements concerned:** the stylesheet came to 40 MB.
+- **`@scope` in place of nesting** for the replayed rules: about twice as slow to restyle.
+- **Registering Firefox's colour tokens with `@property`** so that reserved colours resolve and the sidebar can be restored: tried and set aside, because it changes how themed toolbars and sidebars pick light or dark colours ([user stylesheets](../topics/user-stylesheets.md)).

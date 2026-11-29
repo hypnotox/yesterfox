@@ -145,6 +145,28 @@ describe("assessRestore", () => {
     });
     expect(assessRestore(scene(4, 40, "grid")).problems).toEqual([]);
     expect(assessRestore(scene(9, 40, "grid")).problems).toEqual([]);
+
+    // What the part inherits from outside follows the restore too.
+    const coloured = (design: Design, outside: string, inside: string, row: string) =>
+      makeCapture(
+        {
+          ...elementsOf(design),
+          "#bar": { style: { color: outside } },
+          "#view": { marked: true, parent: "#bar", style: { color: inside } },
+          "#view/row": { marked: true, parent: "#view", style: { color: row } },
+        },
+        { inherited: ["color"] },
+      );
+    const inherited = (inside: string, row: string) => ({
+      proton: coloured(PROTON, "black", "black", "black"),
+      nova: coloured(NOVA, "purple", "purple", "purple"),
+      protonRestored: coloured(PROTON, "black", "black", "black"),
+      novaRestored: coloured(PROTON, "black", inside, row),
+    });
+    expect(assessRestore(inherited("black", "black")).problems).toEqual([]);
+    expect(assessRestore(inherited("black", "red")).problems.join()).toMatch(
+      /left to Nova: #view\/row color/,
+    );
     for (const reached of [scene(4, 60, "grid"), scene(4, 40, "flex")]) {
       const { problems } = assessRestore(reached);
       expect(problems).toHaveLength(1);

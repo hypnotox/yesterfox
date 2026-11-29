@@ -47,8 +47,10 @@ export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
 
 // Inside a part of the window that is left to Nova, Nova with the restore
 // may differ from Nova only in what follows from the Proton-shaped
-// surroundings: where the part is and how wide. Anything else there is
-// Proton's rules applied to Nova's elements.
+// surroundings: where the part is and how wide, and what its elements
+// inherit from outside, such as the text colour that the restore puts back
+// on the root element on Windows and macOS. Anything else there is Proton's
+// rules applied to Nova's elements.
 export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "box.x",
   "box.y",
@@ -111,7 +113,8 @@ const isTokenValue = (difference: Difference) => difference.name.startsWith("--"
  * leaves to Nova. Nothing above is asked of them, and only there may the two
  * designs have different elements. With the restore they must have Nova's
  * tokens, as the rules they keep expect, and on Nova be as Nova has them
- * except for where they are and how wide (`FOLLOWS_SURROUNDINGS`).
+ * except for where they are and how wide (`FOLLOWS_SURROUNDINGS`) and for
+ * what they inherit.
  */
 export function assessRestore(
   evidence: RestoreEvidence,
@@ -150,14 +153,17 @@ export function assessRestore(
   if (wrongTokens.length > 0) {
     problems.push(`With the restore, tokens still differ from Proton's: ${describe(wrongTokens)}`);
   }
-  const inParts = compareCaptures(nova, novaRestored).differences.filter((d) => !elsewhere(d));
+  const onNova = compareCaptures(nova, novaRestored);
+  const inParts = onNova.differences.filter((d) => !elsewhere(d));
   const notNovas = inParts.filter(isTokenValue);
   if (notNovas.length > 0) {
     problems.push(
       `In a part of the window that is left to Nova, tokens differ from Nova's: ${describe(notNovas)}`,
     );
   }
-  const reached = inParts.filter((d) => !isTokenValue(d) && !FOLLOWS_SURROUNDINGS.includes(d.name));
+  const reached = ownDifferences(onNova, nova).filter(
+    (d) => !elsewhere(d) && !isTokenValue(d) && !FOLLOWS_SURROUNDINGS.includes(d.name),
+  );
   if (reached.length > 0) {
     problems.push(
       `The restore changes a part of the window that is left to Nova: ${describe(reached)}`,

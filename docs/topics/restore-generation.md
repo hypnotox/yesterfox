@@ -5,6 +5,7 @@ description: How the generator probes the running browser's stylesheets and deri
 paths:
   - 'src/generate/**'
   - 'src/restore/**'
+  - 'src/verify-restore.ts'
   - 'tests/generate/**'
   - 'tests/restore/**'
   - 'tests/helpers/sheets.ts'
@@ -18,7 +19,7 @@ Change the generator against `npm run verify:restore` ([restore check](restore-c
 
 ## The probe
 
-`probeSheets` in `sheets.ts` asks a running browser for every stylesheet its window loads: the document's list, one list per kind of shadow host, and each sheet's source text, fetched from its `chrome://` URL. It also asks the build for the longhands of every property and tests which colour keywords in the sheets are reserved. On Linux that is 317 sheet entries: 93 in the document and 224 in shadow roots of 20 kinds of host, 103 distinct texts of about 1 MB. The list is the same with Nova on and off, the same immediately and six seconds later, and no built-in (user-agent) sheet names the pref or declares a token.
+`probeSheets` in `sheets.ts` asks a running browser for every stylesheet its window loads: the document's list, one list per kind of shadow host, and each sheet's source text, fetched from its `chrome://` URL. It also asks the build for the longhands of every property and tests which colour keywords in the sheets are reserved. On Linux that is 317 sheet entries: 93 in the document and 224 in shadow roots of 20 kinds of host, 103 distinct texts of about 1 MB. The list is the same with Nova on and off, the same immediately and six seconds later, and no built-in (user-agent) sheet names the pref or declares a token (reported). The probed sheets are 33 of the 99 CSS files in the build that mention the pref; the rest belong to other documents ([project](project.md)).
 
 The probe first has panels and menus fill their shadow trees (`ensureInitialized`), then records which kinds of element the window holds (`elementKinds`) and which kinds of host still have an empty shadow tree (`unprobedHosts`). On all three systems one kind stays unread, `sidebar-main`.
 
@@ -28,7 +29,7 @@ The probe first has panels and menus fill their shadow trees (`ensureInitialized
 - A sheet that the document loads twice is carried over in both places; one that a shadow tree loads twice counts where it applies last.
 - Shadow trees load shared sheets in different relative positions, so their lists are merged into one order that agrees with each.
 
-The three systems' CSS is nearly the same: 10 (Windows) and 12 (macOS) of 784 CSS files differ from Linux (reported). A probe from another system's report artifact can be fed to the generator on Linux.
+The three systems' CSS is nearly the same: 10 (Windows) and 12 (macOS) of 784 CSS files differ from Linux (reported). No command generates from another system's probe, but a short script can: read `probe.json` from that system's report artifact and call `sheetOccurrences` and the two `derive…` functions as `src/verify-restore.ts` does. That reproduces the other system's stylesheet on Linux, where the Linux build can at least say whether it loads every declaration.
 
 ## Nova conditions
 
@@ -40,7 +41,7 @@ The three systems' CSS is nearly the same: 10 (Windows) and 12 (macOS) of 784 CS
 
 - only kinds of element, by tag name, that the window held when probed, since a kind that was absent may be a custom element with rules in a shadow tree of its own;
 - no child of an element whose shadow tree was still empty then; and
-- nothing in a part of the window that Nova's script builds differently, listed in `structure.ts` (so far `.urlbarView`, the list of results under the URL bar).
+- nothing in a part of the window that Nova's script builds differently, listed in `structure.ts` (so far `.urlbarView`, the list of results under the URL bar). A part added there is something users do not get back: add it to the list in the [project topic](project.md) too.
 
 Because tokens are inherited, and a token is worked out where it is declared, the root of a part left to Nova is handed Nova's tokens: for every token the restore bears on and every token that takes its value from one, each declaration Nova makes on an element around the part is stated again for the part, those on the root element first and those on an element in between above them, and tokens that only Proton declares are reset.
 

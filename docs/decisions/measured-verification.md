@@ -30,4 +30,4 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 ## Material alternatives
 
 - **Pixel comparison of screenshots:** rejected as above. Screenshots stay useful to a person or agent looking at one state, and found a defect the numbers hid ([restore check](../topics/restore-check.md)).
-- **Committed fixtures of the reference:** a full capture of computed styles including custom properties was 94 MB per state, and a fixture would not notice a reference build whose UI Mozilla changed remotely.
+- **Committed fixtures of the reference:** not chosen; the reference is captured live instead. A full capture including custom properties was 94 MB per state, and about 1.2 MB with tokens stored once and only differing standard properties per element (reported).

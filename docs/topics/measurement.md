@@ -22,9 +22,9 @@ The instrument is capture and compare. Every check of the restore has the form "
 
 `captureWindow` in `src/capture/capture.ts` starts one browser in one state and records every element of the idle main window, including those in shadow trees. `src/capture/model.ts` documents the format.
 
-- **Per element:** its bounding box and its computed standard properties, without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Custom properties are not recorded unless the caller names them, as the restore check does for tokens. Asking by name matters: listing custom properties through the computed style is lossy in this build (on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns).
+- **Per element:** its bounding box and its computed standard properties, without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Custom properties are not recorded unless the caller names them, as the restore check does for tokens. Asking by name matters: listing custom properties through the computed style is lossy in this build (on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns; reported). Token counts from before 2026-11-29 that came from such listings may be off.
 - **Inheritance:** each element records the element it inherits from, and the capture records which properties inherit.
-- **Element keys:** the nearest ancestor with an id that is unique in its tree, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements.
+- **Element keys:** the nearest ancestor with an id that is unique in its tree, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
 - **A mark:** elements inside a part named by a selector the caller passes are marked, which the restore check uses for the parts left to Nova.
 - **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
 - **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
@@ -35,7 +35,7 @@ The states every check runs in are `STATES` in `src/verify/states.ts`: default, 
 
 `compareCaptures` in `src/compare/compare.ts` is a pure function from two captures to the elements and properties only one of them has and a flat list of differences. The unit of a difference is one element and one name: a property, or one of `box.x`, `box.y`, `box.width`, `box.height`.
 
-Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
+Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. The checks compare every difference, except that the restore check asks only for an element's own differences when it decides whether something Nova changed was left unrestored.
 
 ## The instrument check
 
@@ -51,7 +51,7 @@ Refresh the recorded lists with `npm run verify:reference -- --update-reference`
 
 On hosted runners with the 161.0 release (observed 2026-11-29):
 
-- Two captures of Proton were identical in all three states on all three systems, and a settled window stayed identical for a further 75 seconds in both designs. The hosted Ubuntu runner produced the same lists and counts as a CachyOS desktop.
+- Two captures of Proton were identical in all three states on all three systems, and a settled window stayed identical for a further 75 seconds in both designs. Six browsers running at once on one Linux machine also gave identical captures (reported). The hosted Ubuntu runner produced the same lists and counts as a CachyOS desktop.
 - How much Nova changes, as elements with differences of their own, with all differing elements in brackets:
 
   | System | Elements | Default | Compact | Dark |
@@ -68,6 +68,6 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
 - **Only the idle main window.** 689 of the 2,250 captured elements on Linux have no computed style in any capture: the content of closed menus and panels. Comparisons say nothing about them, nor about hover and active states, the customise view, vertical tabs, or other windows.
 - **Pseudo-elements are not captured.** On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
 - **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
-- **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences.
+- **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.
 - **Headless only.** A headed run under Xvfb differed from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element (reported, Linux). Whether headless matches a real window on Windows and macOS is unchecked.
 - **Icons need pixels.** Computed values cannot tell whether an icon renders ([verification by measurement](../decisions/measured-verification.md)).

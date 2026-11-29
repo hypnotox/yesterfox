@@ -17,7 +17,7 @@ Measured by an independent check on the 161.0 release, 162.0b3, and 163.0a1 (Lin
 - **The pref** is locked on in 162.0b3 and 163.0a1, and a user value is ignored.
 - **Engine changes swamp a direct comparison against 161.** Between 161 and 162.0b3, both with Nova, 1,538 of 2,213 matched elements differ, all because one computed keyword was renamed (`position-visibility: anchors-visible` became `anchor-visible`). 163.0a1 also adds 13 computed properties. Real UI drift is small: 4 elements in 162.0b3 and 13 in 163.0a1 beyond that keyword, plus 29 to 40 added and 37 to 38 removed elements.
 - **A capture of 161 with Nova separates the cases.** With a 161-derived token restore applied to 162.0b3, 96 elements were Nova differences the restore had not undone (106 on 161 itself), 1,538 were drift, and 0 were side effects of the restore. 163.0a1 gave the same three numbers.
-- **Mozilla is already removing the pref's code paths.** In 163.0a1, 149 of 161's 2,020 Nova-on declarations are no longer inside a Nova-on block (108 are unconditional) and 56 of the 253 Proton-only declarations are deleted. 162.0b3 shows 45 and 6. Token names are stable so far: 2 of 696 are gone.
+- **Mozilla is already removing the pref's code paths.** In 163.0a1, 149 of 161's 2,020 Nova-on declarations are no longer inside a Nova-on block (108 are unconditional) and 56 of the 253 Proton-only declarations are deleted. 162.0b3 shows 45 and 6. Token names are stable so far: 2 of 696 are gone (a count from a listing that may be off; see [measurement](../topics/measurement.md)).
 
 Mozilla's product-details data listed 162 for 2026-12-04, with Beta at 162.0b3 and Nightly at 163.0a1 (read 2026-11-28).
 

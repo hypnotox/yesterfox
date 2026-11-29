@@ -29,14 +29,14 @@ All three downloads also unpack on Linux, the Windows installer and the `.dmg` w
 - **`MOZ_CRASHREPORTER_DISABLE=1`.** Each launch otherwise writes to the user's own crash report directory.
 - **`toolkit.legacyUserProfileCustomizations.stylesheets`** is on, as users must set it for Firefox to load `userChrome.css`.
 
-No request left the browser during a normal capture (reported). A browser kept open for more than about a minute sent one crash ping to `incoming.telemetry.mozilla.org`, which the crash reporter variable did not stop; the cause was not traced, and captures finish well inside a minute.
+No request left the browser during a normal capture (reported). A browser kept open for more than about a minute sent one crash ping to `incoming.telemetry.mozilla.org`, which the crash reporter variable did not stop (reported); the cause was not traced, and captures finish well inside a minute.
 
 ## Marionette
 
 `src/marionette/` is a small client over a raw socket. Messages are `<byte length>:<json>`; a request is `[0, id, name, params]` and a response `[1, id, error, result]`. Scripts run in the browser window itself, so `document`, `getComputedStyle`, `Services`, and `InspectorUtils` are available.
 
 - A function is sent as its source text, so it must be self-contained ([stack](../decisions/stack.md)).
-- Firefox ignores a script timeout passed with a script. Only the session's timeout counts, 30 seconds unless set; the client sets it to `SCRIPT_TIMEOUT_MS` when the session starts.
+- Firefox ignores a script timeout passed with a script. Only the session's timeout counts, 30 seconds unless set (reported); the client sets it to `SCRIPT_TIMEOUT_MS` when the session starts.
 - Firefox applies its own automation prefs (updates off and similar) when Marionette is enabled. Automation also adds `#remote-control-box` inside `#urlbar` and paints the URL bar with a striped indicator, so URL-bar screenshots show it ([measurement](measurement.md)).
 
 ## Not built

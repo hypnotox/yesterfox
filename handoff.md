@@ -17,7 +17,7 @@ What exists:
 - **Capture.** `src/capture/` records, for every element of the idle main window including shadow trees, its bounding box and its computed standard properties. `src/capture/model.ts` documents the format.
 - **Compare.** `src/compare/compare.ts` turns two captures into a flat list of differences, one per element and property.
 - **The instrument check.** `npm run verify:reference` (the Reference workflow) passes on hosted Linux, Windows, and macOS runners. `src/verify/instrument.ts` holds its guards.
-- **The token restore.** `npm run verify:restore`, in the same workflow, generates `userChrome.css` from the pinned build and checks it there. `src/generate/` probes the running browser for the stylesheets its window loads (`sheets.ts`) and derives the rules (`tokens.ts`, with `condition.ts` for Nova conditions and `selectors.ts` for what a user stylesheet can express). `src/restore/restore.ts` assembles and writes the `chrome/` folder. `src/verify/restore.ts` judges the result.
+- **The restore, in two parts.** `npm run verify:restore`, in the same workflow, generates `userChrome.css` from the pinned build and checks it there. `src/generate/` probes the running browser for the stylesheets its window loads (`sheets.ts`) and derives the rules (`tokens.ts`, with `condition.ts` for Nova conditions and `selectors.ts` for what a user stylesheet can express). `src/restore/restore.ts` assembles and writes the `chrome/` folder. `src/verify/restore.ts` judges the result. `properties.ts` derives the second part, the rules for standard properties, with `selectors.ts` for flattening nested rules and for what a selector says about its element. `verify-restore.ts` puts the two parts together.
 
 Decisions made while building this, beyond the Settled direction:
 
@@ -37,13 +37,23 @@ Decisions made while building this, beyond the Settled direction:
 - **The generator refuses what it does not model** instead of leaving it out: a token under a condition such as `a or nova`, tokens inside at-rules other than `@media`, `@layer`, `@supports`, and `@container`, and tokens that Firefox marks important in several layers or in both the document and a shadow tree.
 - **Known approximations.** A sheet's default namespace is not carried over, so its unprefixed selectors match any namespace. `env(hairline)` becomes `1.0px`, which is too thick on displays with more than one device pixel per CSS pixel.
 - **What the restore changes although Nova had not is reported, not enforced.** While some differences remain, a partly restored layout moves neighbouring boxes by a pixel, which shows up there without being a wrong rule.
+- **Standard properties: undo and replay.** A rule that holds only with Nova cannot be switched off from a user stylesheet, and no value means "what Firefox's other rules give". So each declaration that depends on the pref is undone with `revert !important`, which falls back past Firefox's own sheets to its built-in ones, and above that every declaration Proton makes of the same group of properties is stated again, important, in Firefox's order. Elements that only Proton has a rule for get the same replay without the undoing.
+- **Only the elements concerned.** The replayed rules are nested in one rule per layer and group, `:where(<every selector of a pref-dependent declaration in the group>)`, so they reach no other element; an important declaration of a user stylesheet also beats inline styles and animations, which is the reason to reach as few elements as possible. A Proton rule is left out only if its selector provably cannot name the same element as any of those: another id, another tag name, or another pseudo-element. Stating each rule with its own pruned list instead came to 40 MB.
+- **Groups of properties** are the longhands joined by every shorthand in use and by the physical and logical name of one thing (`padding-left`, `padding-inline-start`). The longhands of each property come from the build (`InspectorUtils.getSubpropertiesForCSSProperty`), the logical pairing from the names.
+- **Scope of the property rules.** They are wrapped in `@-moz-document url(<the probed document>)`, since the argument that every competitor is replayed holds only for the document whose sheets were probed. Rules from the document's sheets carry `:where(:root, :root *)`, which matches no element inside a shadow tree; a user stylesheet would otherwise apply them there. The token rules have neither restriction yet.
+- **Important declarations of Firefox's** go into layers of their own in the reverse of the normal order, as Firefox orders them: unlayered first, then its layers from last to first, the document's below a shadow tree's. The token part still uses one layer and refuses the cases where that is wrong.
+- **What a user stylesheet cannot state leaves its elements alone.** If a Proton declaration cannot be stated, the replay would be missing a competitor, so every element its selector matches is kept out of the undoing and the replay of that group and stays as Nova has it. This applies to values with `env()` other than `env(hairline)`, and to values with `var()` that contain a reserved colour keyword or take a token that may hold one (see the evidence below). `derivation.json` lists them. It never makes anything worse than Nova, and it is why the sidebar's box, outline, and splitter still differ.
+- **Refused or reported, as in the token part:** a pref-dependent declaration inside an at-rule other than `@media`, `@supports`, `@container`, `@starting-style`, and `@layer`; nested layers; a pref-dependent Proton declaration that cannot be stated. Rules for the inside of a shadow tree and `::part()` rules are reported as not carried over.
+- **The read-back counts every property.** For each longhand, the number of blocks of declarations that declare it must be the same in the written stylesheet and in what Firefox parsed. This caught a selector Firefox rejected on Windows only.
+- **The page shadow is a fourth known difference** the restore must put back. It is a rule of Nova's own, so only the property part undoes it.
 
 Next:
 
-1. Rules for plain properties. About 70 elements still differ after the token restore, mostly in the tab-group panels, the tab strip, the URL bar, and the sidebar; `out/restore/remaining-*.json` lists them per state.
-2. Icons.
-3. A target other than 161, which needs the element-key question under Open questions answered first.
-4. The accepted-differences file, the published restore, and the site.
+1. The sidebar. Its box, outline, splitter, and header keep Nova's look on all three systems because their Proton rules take tokens that may hold a reserved colour; see Open questions.
+2. Review findings on the property part that are not yet dealt with: one shared reading of the sheets for both parts, and a single place that says what the restore consists of, before a third part is added.
+3. Icons.
+4. A target other than 161, which needs the element-key question under Open questions answered first.
+5. The accepted-differences file, the published restore, and the site.
 
 ## The reference
 
@@ -234,6 +244,28 @@ Elements with differences of their own, Nova against Proton, before and after th
 - What the restore changed although Nova had not was 1 or 2 elements in default and dark and 8 or 9 in compact, all box positions and sizes that follow from differences still remaining. In default it is the automation indicator in the URL bar, moved by one pixel.
 - Shadow trees load shared sheets in different relative positions (`moz-button` loads its own sheet before a shared constructed sheet, `moz-checkbox` loads another first), so their lists are merged into one order that agrees with each.
 
+### Observed with the property restore (161.0 release; Linux, Windows, macOS runners; 2026-11-29)
+
+Elements with differences of their own against Proton, with Nova, after the token part alone and after both parts:
+
+| System | Default | Compact | Dark |
+|---|---|---|---|
+| Linux | 72 to 4 | 68 to 4 | 71 to 3 |
+| Windows | 71 to 3 | 67 to 3 | 73 to 5 |
+| macOS | 71 to 3 | 67 to 3 | 73 to 5 |
+
+- What remains is the same on all three systems: `#sidebar-box`, `#sidebar`, `#sidebar-splitter`, and in some states `#sidebar-header` and a `panel-list` in the sidebar's header. All are left alone because of reserved colours. Nothing else in the idle window differs, the restore changes nothing on Proton, and no box is moved any more.
+- On Linux the loaded sheets hold 1,134 declarations of standard properties that apply only with Nova and 860 that apply only with Proton, against 8,040 that apply either way. 632 and 661 of them are `urlbar/view-nova.css` and `urlbar/view-proton.css`, which Firefox imports under the pref.
+- The stylesheet is about 1.56 MB: 1,257 undoing declarations and about 6,900 replayed ones. Nearly all of Proton's declarations in the affected groups are replayed, because a selector that ends in a class cannot be shown to differ from another.
+- Cost, measured on one Linux machine, headless: a restyle of the whole window takes about 20 to 28 ms instead of 3 to 5 ms, and the session is restored about 0.3 to 0.45 s later. A restyle of one tab is unchanged. The token part alone costs nothing measurable. `@scope` in place of nesting was about twice as slow.
+- **How user stylesheets behave in this build** (each tested):
+  - `revert !important` gives the value of Firefox's built-in sheets, past its author sheets, and a later layer overrides it.
+  - `:where(:root, :root *)` matches no element inside a shadow tree; an unrestricted selector does. `:host` does not match from a user stylesheet.
+  - A rule nested in a pseudo-element's rule (`a::before { &:hover {} }`) matches nothing, as the specification says. Firefox's Windows `browser.css` has one.
+  - `@property` and style queries (`@container style(--token: value)`) work, the former also inside `@media`.
+- **Reserved colour keywords.** Seven tokens are set to colours that only Firefox's own sheets may use: `--toolbox-background-color`, `--toolbox-text-color`, their two inactive forms, and `--sidebar-background-color`, `--sidebar-border-color`, `--sidebar-text-color`, set to `-moz-headerbar`, `-moz-sidebar`, and the like. A user stylesheet may write such a keyword out, but a declaration of its own that uses `var()` is parsed again without that right, so it is invalid when the keyword is written beside the `var()` or arrives through it, and the property silently falls back to its initial or inherited value. On Linux these tokens hold the keywords by default, since `(-moz-native-theme)` is true there; elsewhere they do in forced colours, and the sidebar ones with a theme that sets no sidebar colours. `env(hairline)` and the `env(-moz-gtk-csd-…)` names do not work in a user stylesheet at all. In the token values of the loaded sheets, colours were the only reserved keywords found, tested against about 50 properties.
+- **Registering those tokens was tried and set aside.** `@property` with `<color>` from the user stylesheet makes Firefox compute its own declaration of such a token to the colour, which every rule can then use. But the token is then computed on the root element, so `light-dark()` and system colours no longer follow the colour scheme of the element that uses them, which themes set differently for the toolbar and the sidebar; the token part's own declarations of a registered token cannot name the keyword; and a registered property cannot take the keyword as its initial value. A style query cannot stand in either: it compares a token with one exact value, and misses a keyword inside `color-mix()`.
+
 ### Reported by a review of the generator's first version (Linux, 161.0 release; fixed where noted)
 
 - **A rule with a namespace prefix was dropped by Firefox** because the stylesheet did not declare the prefix: `xul|findbar` in `findbar.css`, so the find bar kept Nova's height (45px against Proton's 43px). No check saw it, since the find bar is not in the idle window. Fixed: the restore declares the prefixes, and the loaded stylesheet is read back. About 26 rules in the loaded sheets use `html|` or `xul|` prefixes.
@@ -350,8 +382,10 @@ None of these were decided. Each says who decides.
 - **Moving targets (agent investigates).** Release, Beta, and Nightly builds have no fixed hash to pin, so they need a resolver that produces a pin at run time; record the build ID in every report. The macOS bundle name of Nightly may differ from `Firefox.app`.
 - **Windows and macOS fidelity (agent investigates).** Hosted runners can launch the pinned build headless and measure it on both systems (observed, see above). Still unknown: whether the headless UI there matches what real users see (title bar, window controls, native menus). Compare a headless capture with a capture from a real window once per system.
 - **Linux packaging variants (agent decides).** Flatpak and Snap keep profiles in different locations; install instructions need to cover them.
-- **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown.
+- **Interactive states (agent investigates).** Hover, active, and open-popup states have to be scripted to be measured. How far that can go is unknown. The property part is derived for all states but checked only in the idle window; in other states an inline style or an animation on an element the restore reaches would lose to it.
 - **Why the on/off difference grew between 160 and 161 (agent investigates).** Not investigated. What 162 and 163 remove is now measured; see the third independent check.
+- **The sidebar and reserved colours (agent investigates).** The property part leaves alone every element whose Proton rule takes a token that may hold a reserved colour, 44 to 52 declarations by system, which keeps the sidebar at Nova's look. Two ways to get it back, neither built: state such a rule with the keyword written out under a style query for the exact keyword, where the token is the rule's only `var()` and all the token's values are a bare keyword or free of one; or register the tokens only under `(-moz-native-theme) or (forced-colors)` and leave them to Firefox there, which needs themes among the measured states first.
+- **Cost of the property part (agent investigates).** About 6,900 replayed declarations for about 230 rules of Nova's. Candidates: dropping selectors from the list that another one covers, stating rules with an id or tag name with a short list of their own, and showing more selectors to be about different elements.
 - **Installed themes (owner decides).** An `!important` token override on `:root` beats the values that theme code sets, so installed themes would lose some colours under the restore. Decide how the generator keeps them before the first release.
 
 Record each decision in the project's docs when it is made.

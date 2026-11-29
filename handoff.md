@@ -86,6 +86,7 @@ Files copied or adapted from Firefox's CSS and SVGs are MPL-2.0. Commit them wit
     - Generate from 161's Nova and Proton structure, never the target's, and take the list of loaded stylesheets from a running 161.
     - Give accepted differences an operating system and version range, and let the public list also hold behaviours the gate cannot measure.
 16. **Branches (owner decided 2026-11-28):** `main` receives work only once it is stable. Until then development happens on a pushed branch, where the three-system workflows run.
+17. **Where generation runs (owner decided 2026-11-29):** on each system's own hosted runner, in the job that verifies that build. A developer machine therefore produces the Linux restore only.
 
 ## State what cannot be restored
 
@@ -263,7 +264,6 @@ None of these were decided. Each says who decides.
 
 - **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. The owner agreed on 2026-11-28 that an agent will be woken, and will decide the specifics of the agent loops: what starts the agent, with which credentials, and at whose cost. Build the detection half without waiting for the answer.
 - **Guards on unattended merges (agent decides; partly built).** The instrument check and its recorded lists exist. Still to do: make CI fail when a change touches the recorded lists or the sentinels without saying so, require before/after screenshots in every fix so that over-fitted rules are visible, and have the owner require the checks on `main` through branch protection. Until then a failing Reference run blocks nothing.
-- **Where the generator runs (owner decides; asked 2026-11-29).** Recommended: on each system's own runner, in the job that verifies that build, where the build is already unpacked and a running Firefox can supply the stylesheet list. The alternative is one Linux machine for all three, which needs a second way of unpacking the Windows and macOS builds.
 - **Element keys across versions (agent investigates).** Keys count position among same-tag siblings, so an element inserted in a newer version shifts its neighbours and one key can then pair two different elements. Measure how often this happens from 161 to 162 and 163, and decide between less shift-prone positions and an identity hint per element, before a target other than 161 is compared and before keys are written into an accepted-differences file.
 - **Pseudo-elements (agent decides).** Captures do not record `::before` and `::after`. Decide at the gate whether they must.
 - **Moving targets (agent investigates).** Release, Beta, and Nightly builds have no fixed hash to pin, so they need a resolver that produces a pin at run time; record the build ID in every report. The macOS bundle name of Nightly may differ from `Firefox.app`.

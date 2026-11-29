@@ -16,6 +16,13 @@ export interface Scene {
    * function or a function expression, whose source stands on its own.
    */
   readonly open: () => Promise<void>;
+  /**
+   * Another way into the same scene, by which the capture must come out the
+   * same. The instrument check takes its second capture this way, so that
+   * what depends on how the scene came about shows every time and not only
+   * when two browsers happen to differ. The same holds for it as for `open`.
+   */
+  readonly openOtherwise?: () => Promise<void>;
 }
 
 /**
@@ -37,6 +44,36 @@ export const URLBAR_RESULTS: Scene = {
       }
     ).gURLBar;
     urlbar.focus();
+    urlbar.search("about:");
+    await urlbar.lastQueryContextPromise;
+    for (let waited = 0; ; waited += 100) {
+      const rows = document.querySelectorAll(".urlbarView-row").length;
+      if (urlbar.view.isOpen && rows > 1) return;
+      if (waited >= 10_000) {
+        throw new Error(
+          `The URL bar's results did not open (open: ${urlbar.view.isOpen}, rows: ${rows}).`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  },
+  // Searches twice. The list then updates its rows once more, as it does
+  // when the results come in more slowly, and gives them other ids.
+  openOtherwise: async () => {
+    const urlbar = (
+      window as unknown as {
+        gURLBar: {
+          focus(): void;
+          search(text: string): void;
+          lastQueryContextPromise: Promise<unknown>;
+          view: { isOpen: boolean };
+        };
+      }
+    ).gURLBar;
+    urlbar.focus();
+    urlbar.search("about:");
+    await urlbar.lastQueryContextPromise;
+    await new Promise((resolve) => setTimeout(resolve, 500));
     urlbar.search("about:");
     await urlbar.lastQueryContextPromise;
     for (let waited = 0; ; waited += 100) {

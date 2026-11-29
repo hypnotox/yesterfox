@@ -80,6 +80,16 @@ describe("checkInstrument", () => {
       if (root) root.style["min-height"] = "1px";
     });
     expect(checkRepeatable(proton, again).join()).toMatch(/Two captures of Proton differ/);
+    // One element under another key, as when an id says how the scene came about.
+    const renamed = window("proton", (elements) => {
+      elements["#row-13"] = { parent: "#main-window", box: [0, 0, 1, 1], style: {} };
+    });
+    const first = window("proton", (elements) => {
+      elements["#row-2"] = { parent: "#main-window", box: [0, 0, 1, 1], style: {} };
+    });
+    expect(checkRepeatable(first, renamed)).toEqual([
+      "Two captures of Proton differ: elements only the first has: #row-2. elements only the second has: #row-13.",
+    ]);
   });
 
   it("rejects a Nova capture that looks like Proton", () => {

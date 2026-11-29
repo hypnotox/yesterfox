@@ -4,7 +4,7 @@
 // measures something, measures it repeatably, and still sees everything.
 
 import type { Capture } from "../capture/model.ts";
-import { compareCaptures, type Difference, isEmpty } from "../compare/compare.ts";
+import { type Comparison, compareCaptures, isEmpty } from "../compare/compare.ts";
 
 /** A difference that Nova is known to make against Proton, in every state and on every system. */
 export interface Sentinel {
@@ -119,7 +119,7 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
 /** Returns what differs between two captures of Proton in the same state and scene; nothing if they agree. */
 export function checkRepeatable(proton: Capture, protonAgain: Capture): string[] {
   const noise = compareCaptures(proton, protonAgain);
-  return isEmpty(noise) ? [] : [`Two captures of Proton differ: ${describe(noise.differences)}`];
+  return isEmpty(noise) ? [] : [`Two captures of Proton differ: ${describe(noise)}`];
 }
 
 function listProblem(
@@ -142,11 +142,22 @@ function listProblem(
   ];
 }
 
-function describe(differences: readonly Difference[]): string {
-  const shown = differences.slice(0, 3).map((d) => `${d.key} ${d.name}: ${d.a} / ${d.b}`);
-  const more =
-    differences.length > shown.length ? ` and ${differences.length - shown.length} more` : "";
-  return differences.length === 0
-    ? "in which elements or properties exist."
-    : `${shown.join("; ")}${more}.`;
+/** The first three of each kind of thing that the two captures differ in. */
+function describe(noise: Comparison): string {
+  const some = (what: string, all: readonly string[]) =>
+    all.length === 0
+      ? []
+      : [
+          `${what}${all.slice(0, 3).join("; ")}${all.length > 3 ? ` and ${all.length - 3} more` : ""}`,
+        ];
+  return `${[
+    ...some("elements only the first has: ", noise.elementsOnlyInA),
+    ...some("elements only the second has: ", noise.elementsOnlyInB),
+    ...some("properties only the first has: ", noise.propertiesOnlyInA),
+    ...some("properties only the second has: ", noise.propertiesOnlyInB),
+    ...some(
+      "",
+      noise.differences.map((d) => `${d.key} ${d.name}: ${d.a} / ${d.b}`),
+    ),
+  ].join(". ")}.`;
 }

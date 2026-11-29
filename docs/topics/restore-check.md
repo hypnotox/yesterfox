@@ -36,7 +36,7 @@ When adding or changing a rule of the check, prove it by breaking the generator,
 
 ## Reports
 
-In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and every differing value as `a` in the first and `b` in the second; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
+In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
 
 ## Results
 

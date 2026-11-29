@@ -12,7 +12,7 @@ import { captureWindow } from "./capture/capture.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
-import { SCENES } from "./firefox/scenes.ts";
+import { SCENES, type Scene } from "./firefox/scenes.ts";
 import { allEnded } from "./firefox/session.ts";
 import {
   checkInstrument,
@@ -92,16 +92,29 @@ for (const [name, state] of Object.entries(STATES)) {
 
 // The recorded lists and the known differences are those of the idle window.
 // What the restore check needs of another scene is that the scene comes out
-// the same each time, with two browsers running at once as they do there.
+// the same each time, with two browsers running at once as they do there,
+// and by another way into the scene where the scene has one.
 const scenes: Record<string, Record<string, { elements: number }>> = {};
 for (const [sceneName, scene] of Object.entries(SCENES)) {
   if (!scene) continue;
   const elements: Record<string, { elements: number }> = {};
   for (const [stateName, state] of Object.entries(STATES)) {
-    const capture = () => captureWindow(binary, platform, { ...state, nova: false, scene });
-    const [proton, protonAgain] = await allEnded([capture(), capture()]);
+    const capture = (open: Scene["open"]) =>
+      captureWindow(binary, platform, { ...state, nova: false, scene: { ...scene, open } });
+    const [proton, protonAgain] = await allEnded([
+      capture(scene.open),
+      capture(scene.openOtherwise ?? scene.open),
+    ]);
     const found = checkRepeatable(proton, protonAgain);
     problems.push(...found.map((problem) => `${sceneName}, ${stateName}: ${problem}`));
+    // A problem names the first few things; all of them go here, since
+    // another system's failure can only be read from its reports.
+    if (found.length > 0) {
+      await writeFile(
+        join(outDir, `noise-${sceneName}-${stateName}.json`),
+        JSON.stringify(compareCaptures(proton, protonAgain), null, 1),
+      );
+    }
     elements[stateName] = { elements: proton.elements.length };
   }
   scenes[sceneName] = elements;

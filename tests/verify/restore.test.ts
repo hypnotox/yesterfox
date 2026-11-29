@@ -203,6 +203,47 @@ describe("assessRestore", () => {
     expect(problems(black, black, `linear-gradient(${black}, ${faint})`).join()).toMatch(
       /left to Nova: #view\/row background-color/,
     );
+
+    // The chain of other text colours has to reach out of the part. Here it
+    // starts or ends inside: the part's own root is recoloured under
+    // unchanged surroundings, or a row under a root that keeps its colour.
+    const chain = (
+      design: Design,
+      [outside, root, row]: readonly [string, string, string],
+      [size, rowSize]: readonly [string, string] = ["12px", "12px"],
+    ) =>
+      makeCapture(
+        {
+          ...elementsOf(design),
+          "#bar": { style: { color: outside, "font-size": size } },
+          "#view": { marked: true, parent: "#bar", style: { color: root, "font-size": size } },
+          "#view/row": {
+            marked: true,
+            parent: "#view",
+            style: { color: row, "font-size": rowSize },
+          },
+        },
+        { inherited: ["color", "font-size"] },
+      );
+    /** What the check says the restore changes in the part. */
+    const reached = (
+      ...restored: [readonly [string, string, string], (readonly [string, string])?]
+    ) =>
+      assessRestore({
+        proton: chain(PROTON, [black, black, black]),
+        nova: chain(NOVA, [purple, purple, purple]),
+        protonRestored: chain(PROTON, [black, black, black]),
+        novaRestored: chain(PROTON, ...restored),
+      })
+        .evidence.find(({ problem }) => problem.includes("left to Nova"))
+        ?.differences.map((d) => `${d.key} ${d.name}`);
+    expect(reached([black, black, black])).toBeUndefined();
+    expect(reached([purple, red, red])).toEqual(["#view color"]);
+    expect(reached([black, purple, red])).toEqual(["#view/row color"]);
+    // What is merely inherited from outside follows the surroundings whatever
+    // it is; the same change made on a row itself does not.
+    expect(reached([purple, purple, purple], ["13px", "13px"])).toBeUndefined();
+    expect(reached([purple, purple, purple], ["12px", "13px"])).toEqual(["#view/row font-size"]);
   });
 
   it("puts everything behind a problem into the evidence, also elements that only one capture has", () => {

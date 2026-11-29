@@ -40,7 +40,7 @@ A scene has the prefs it needs, set before the browser starts, and an `open` fun
 - `open` is sent as source, so it must be self-contained and an arrow function or function expression; a method written as `async open() {}` does not parse on the other side.
 - `open` must wait until the scene is there and throw if it does not come: a scene that silently stays idle measures nothing new.
 - Keep it from depending on the network or on timing. Every result of the URL-bar scene comes from the fresh profile: Marionette's own automation prefs already keep search suggestions off, and the scene's pref only says so. Split view is on by default in 161.0, so that scene's pref changes nothing either.
-- A scene must come out the same each time; the instrument check captures every scene twice ([measurement](measurement.md)).
+- A scene must come out the same each time; the instrument check captures every scene twice ([measurement](measurement.md)). Where the scene's elements can come about in more than one way, give it an `openOtherwise` that takes another way, and the second of those captures uses it: the URL-bar scene searches twice there, because the list numbers its rows by how often it has updated them.
 - Give it a known difference that only shows while it is open, in `RESTORED_IN` ([restore check](restore-check.md)); `open` runs once, and nothing else would notice a scene that closed again before the capture.
 - A scene also widens what the generator reads and reaches ([restore generation](restore-generation.md)), so adding one can change the restore itself.
 

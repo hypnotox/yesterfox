@@ -17,6 +17,7 @@ What exists:
 - **Capture.** `src/capture/` records, for every element of the idle main window including shadow trees, its bounding box and its computed standard properties. `src/capture/model.ts` documents the format.
 - **Compare.** `src/compare/compare.ts` turns two captures into a flat list of differences, one per element and property.
 - **The instrument check.** `npm run verify:reference` (the Reference workflow) passes on hosted Linux, Windows, and macOS runners. `src/verify/instrument.ts` holds its guards.
+- **The token restore.** `npm run verify:restore`, in the same workflow, generates `userChrome.css` from the pinned build and checks it there. `src/generate/` probes the running browser for the stylesheets its window loads (`sheets.ts`) and derives the rules (`tokens.ts`, with `condition.ts` for Nova conditions and `selectors.ts` for what a user stylesheet can express). `src/restore/restore.ts` assembles and writes the `chrome/` folder. `src/verify/restore.ts` judges the result.
 
 Decisions made while building this, beyond the Settled direction:
 
@@ -28,8 +29,17 @@ Decisions made while building this, beyond the Settled direction:
 - **Recorded lists are exact and complete.** `reference/161.0/<system>/elements.txt` and `properties.txt` list every element key and property of Proton, and the check requires exact equality. This is the full list, not the "small" one of item 15; a complete list also catches a pinned build whose UI changed. The Windows and macOS lists can only be refreshed from the Reference workflow's report artifacts.
 - **Sentinels** are in `src/verify/instrument.ts`: one difference each for shape, size inside a shadow tree, geometry, and paint, chosen from the differences Nova makes in all three states on all three systems.
 - **Counting.** Reports count an element's own differences: those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
+- **Sheets are replayed per tree.** A stylesheet that the document and shadow trees both load is carried over once for each: in the document's copy `:host` parts are dropped, and in the shadow copy `:root` parts are dropped and `:host` becomes the tag names of the elements that load the sheet. A sheet that applies twice in one tree counts where it applies last.
+- **Order of precedence in the restore.** Cascade layers, lowest first: what cancels Nova's own declarations (`inherit`), shadow trees' rules, the document's rules in Firefox's layers and then outside any layer, and what Firefox itself marked important.
+- **The marker is also a canary.** The restore declares its marker in two layers, so it reads as expected only while Firefox lets a later layer win among a user stylesheet's important declarations. If Mozilla changes that, every capture with a restore fails and says "layer-order-reversed".
+- **What the restore changes although Nova had not is reported, not enforced.** While some differences remain, a partly restored layout moves neighbouring boxes by a pixel, which shows up there without being a wrong rule.
 
-Next is the first generator milestone: token overrides derived from 161's own stylesheets, applied to 161 with Nova on, with the No-op comparison in default, compact, and dark states. The design is item 18 of the Settled direction, and its review is under [Evidence](#evidence). The launcher cannot yet put a `chrome/` folder into the profile.
+Next:
+
+1. Rules for plain properties. About 70 elements still differ after the token restore, mostly in the tab-group panels, the tab strip, the URL bar, and the sidebar; `out/restore/remaining-*.json` lists them per state.
+2. Icons.
+3. A target other than 161, which needs the element-key question under Open questions answered first.
+4. The accepted-differences file, the published restore, and the site.
 
 ## The reference
 
@@ -202,6 +212,23 @@ Not re-run, except the first item.
 - **Nova changes inherited colours on Windows and macOS but not on Linux.** There the accent colour (`oklch(0.55 0.24 260)` to `rgb(118, 78, 221)`) and the text colour differ on the root, which every element below inherits. On Linux the root's accent and text colour are the same in both designs. Work done on Linux alone will therefore not surface the colour restore.
 - **The Linux runner and a developer machine agree.** The hosted Ubuntu runner produced the same element and property lists and the same counts as a CachyOS desktop.
 - **A job takes one to two minutes** for nine captures, including the download when the build is not cached.
+
+### Observed with the token restore (161.0 release; Linux, Windows, macOS runners; 2026-11-29)
+
+Elements with differences of their own, Nova against Proton, before and after the restore:
+
+| System | Default | Compact | Dark |
+|---|---|---|---|
+| Linux | 283 to 72 | 318 to 68 | 279 to 71 |
+| Windows | 362 to 71 | 394 to 67 | 354 to 73 |
+| macOS | 378 to 71 | 384 to 67 | 370 to 73 |
+
+- The restore changed nothing on Proton itself, in any state on any system, and put back the three sentinel differences.
+- It restores 505 tokens (506 on macOS) with 1,296 replayed and 1,122 cancelling declarations, in a stylesheet of about 176 KB. 63 tokens exist only under Nova.
+- Five rules could not be carried over: three that use `::part()` (in `urlbar/view-nova.css`, `urlbar/view-proton.css`, and `tabbrowser/content-area.css`), and `.button-background` in `moz-button.css` and `toolbarbutton` in `arrowscrollbox.css`, which sit inside shadow trees.
+- `env(hairline)` was replaced by `1px` in two values.
+- What the restore changed although Nova had not was 1 or 2 elements in default and dark and 8 or 9 in compact, all box positions and sizes that follow from differences still remaining. In default it is the automation indicator in the URL bar, moved by one pixel.
+- Shadow trees load shared sheets in different relative positions (`moz-button` loads its own sheet before a shared constructed sheet, `moz-checkbox` loads another first), so their lists are merged into one order that agrees with each.
 
 ### Reported by two reviews of the capture code (Linux; not re-run)
 

@@ -32,10 +32,13 @@ export const NOT_RESTORED: readonly string[] = [
   "#sidebar-splitter",
   "#sidebar-header",
   "#sidebar-panel-header>>/div:1/sidebar-panel-switcher:1>>/panel-list:1",
-  // The icon's box in a notification bar. Nova places it with a rule for the
-  // inside of the bar's shadow tree (`:host(.infobar) .icon-container`), and
-  // a user stylesheet cannot say "inside this kind of element only".
+  // The icon of a notification bar and the box around it. Nova places the
+  // box with a rule for the inside of the bar's shadow tree
+  // (`:host(.infobar) .icon-container`), and a user stylesheet cannot say
+  // "inside this kind of element only". On Windows and macOS that moves the
+  // icon by up to three pixels.
   "#tabpanel-1/box:1/vbox:1/notification-message:1>>/div:1/div:1",
+  "#tabpanel-1/box:1/vbox:1/notification-message:1>>/div:1/div:1/img:1",
 ];
 
 export interface RestoreEvidence {

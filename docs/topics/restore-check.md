@@ -25,7 +25,7 @@ In each scene of `SCENES` ([Firefox builds](firefox-builds.md)) and each of the 
 - **The restore changes nothing on Proton.**
 - **Every token has Proton's value on every element,** on Proton and on Nova alike. The captures record every token the restore bears on, asked for by name. This is what catches a wrong restore whose effect is not visible in the captured scenes.
 - **The known differences are put back:** `RESTORED`, the four sentinels of the instrument check, in the idle window only, since their keys name where the elements are there. The page shadow is the one that only the property part restores.
-- **Everything else Nova changes is put back,** except on the elements listed in `NOT_RESTORED`: the sidebar's box, outline, splitter, header, and one list in its header, and the icon's box in a notification bar.
+- **Everything else Nova changes is put back,** except on the elements listed in `NOT_RESTORED`: the sidebar's box, outline, splitter, header, and one list in its header, and the icon of a notification bar with the box around it.
 - **The restore changes nothing that Nova had not.**
 - **The restore adds and removes no element,** and Proton and Nova with the restore have the same elements except inside the parts left to Nova, where Nova's script builds others.
 - **The parts left to Nova have Nova's tokens.** Elements inside a part listed in `src/generate/structure.ts` are marked in the captures and exempt from everything else above, since on Proton they have Nova's tokens under Proton's rules.
@@ -38,15 +38,15 @@ In `out/restore/`: `summary.json` (counts per scene and state and every problem 
 
 ## Results
 
-On Linux with the 161.0 release (2026-11-29), as elements with differences of their own against Proton, with Nova alone and with the restore:
+On hosted runners with the 161.0 release (2026-11-29), as elements with differences of their own against Proton, with Nova alone and with the restore, in the default, compact, and dark states:
 
-| Scene | Default | Compact | Dark |
+| System | Idle window | URL bar's results open | Split view with a notification bar |
 |---|---|---|---|
-| Idle window | 283 to 4 | 318 to 4 | 279 to 3 |
-| URL bar's results open | 331 to 4 | 366 to 4 | 327 to 3 |
-| Split view with a notification bar | 331 to 5 | 364 to 5 | 327 to 4 |
+| Linux | 283, 318, 279 to 4, 4, 3 | 331, 366, 327 to 4, 4, 3 | 331, 364, 327 to 5, 5, 4 |
+| Windows | 362, 394, 354 to 3, 3, 5 | 412, 444, 404 to 3, 3, 5 | 411, 441, 402 to 5, 5, 7 |
+| macOS | 378, 384, 370 to 3, 3, 5 | 428, 434, 420 to 3, 3, 5 | 427, 431, 418 to 5, 5, 7 |
 
-What remains are the elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box. In the idle window, hosted Windows and macOS runners gave 362, 394, 354 and 378, 384, 370 for Nova alone, and 3, 3, 5 with the restore on both; with the token part alone it was 67 to 73 on every system.
+What remains are elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system.
 
 ## What the check cannot see
 

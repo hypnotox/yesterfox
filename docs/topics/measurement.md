@@ -24,7 +24,7 @@ The instrument is capture and compare. Every check of the restore has the form "
 
 - **Per element:** its bounding box and its computed standard properties, without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Custom properties are not recorded unless the caller names them, as the restore check does for tokens. Asking by name matters: listing custom properties through the computed style is lossy in this build (on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns; reported). Token counts from before 2026-11-29 that came from such listings may be off.
 - **Inheritance:** each element records the element it inherits from, and the capture records which properties inherit.
-- **Element keys:** the nearest ancestor with an id that is unique in its tree, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
+- **Element keys:** the nearest ancestor with an id that is unique in its tree and that Firefox does not count up, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
 - **A mark:** elements inside a part named by a selector the caller passes are marked, which the restore check uses for the parts left to Nova.
 - **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
 - **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
@@ -53,6 +53,7 @@ Refresh the recorded lists with `npm run verify:reference -- --update-reference`
 
 On hosted runners with the 161.0 release (observed 2026-11-29):
 
+- **Ids that Firefox counts up are not identity.** The URL bar's list gives a row the next number of a counter each time it updates the row (`getUniqueId` in `UrlbarView.mjs`), so the same row is `urlbarView-row-2` in one browser and `urlbarView-row-13` in another, depending on how the results came in. Keys built on those ids made two Reference runs fail on an unchanged check, once on macOS and once on Windows, and never on Linux; an extra search before the capture reproduced it there, changing 159 keys and no value (tested). Such ids are now left out of keys. When two captures of one scene hold different elements and no differing value, look for another id of this kind.
 - Two captures of Proton were identical in all three states on all three systems, and a settled window stayed identical for a further 75 seconds in both designs. Six browsers running at once on one Linux machine also gave identical captures (reported). The hosted Ubuntu runner produced the same lists and counts as a CachyOS desktop.
 - How much Nova changes, as elements with differences of their own, with all differing elements in brackets:
 

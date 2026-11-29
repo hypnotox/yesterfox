@@ -28,7 +28,8 @@ export interface Capture {
 export interface CapturedElement {
   /**
    * Identifies the element across captures: the nearest ancestor with an id
-   * that is unique in its tree, then a path of tag names and positions.
+   * that is unique in its tree and that Firefox does not count up, then a
+   * path of tag names and positions.
    * `>>` steps into a shadow tree. Unique within a capture.
    */
   readonly key: string;

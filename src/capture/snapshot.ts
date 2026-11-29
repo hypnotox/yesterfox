@@ -49,6 +49,14 @@ export async function snapshotWhenStable(
     };
     const round = (n: number) => Math.round(n * 100) / 100;
 
+    // Ids that Firefox counts up say nothing about which element this is: the
+    // URL bar's list gives a row a new number each time it updates the row
+    // (`getUniqueId` in `UrlbarView.mjs`), and how often that happens depends
+    // on how the results come in. Such elements are keyed by where they are.
+    const countedId = /^(?:urlbarView-row|aria-activedescendant-target)-\d+(?:-|$)/;
+    const names = (id: string, ids: Map<string, number>) =>
+      id !== "" && !countedId.test(id) && ids.get(id) === 1;
+
     const nodes: Element[] = [];
     const elements: Omit<CapturedElement, "parent">[] = [];
     // `treeKey` prefixes every key of one tree; `parentKey` is the key of `parent`.
@@ -63,10 +71,9 @@ export async function snapshotWhenStable(
       for (const element of parent.children) {
         const nth = (position.get(element.localName) ?? 0) + 1;
         position.set(element.localName, nth);
-        const key =
-          element.id && ids.get(element.id) === 1
-            ? `${treeKey}#${element.id}`
-            : `${parentKey}/${element.localName}:${nth}`;
+        const key = names(element.id, ids)
+          ? `${treeKey}#${element.id}`
+          : `${parentKey}/${element.localName}:${nth}`;
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
         const marked = inMarked || (mark !== "" && element.matches(mark));

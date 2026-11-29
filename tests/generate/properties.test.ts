@@ -22,12 +22,16 @@ const LONGHANDS: Record<string, string[]> = {
 const derive = (
   spec: Parameters<typeof occurrencesOf>[0],
   reservedColors: string[] = [],
-  longhands = LONGHANDS,
+  probed: { elementKinds?: string[]; unprobedHosts?: string[]; builtDifferently?: string[] } = {},
 ) =>
   derivePropertyRestore(occurrencesOf(spec), {
     documentUrl: "chrome://test/content/window.xhtml",
-    longhands,
+    elementKinds: [],
+    unprobedHosts: [],
+    builtDifferently: [],
+    longhands: LONGHANDS,
     reservedColors,
+    ...probed,
   });
 const fromDocument = (css: string, reservedColors: string[] = []) =>
   derive({ document: ["browser.css"], texts: { "browser.css": css } }, reservedColors);
@@ -147,6 +151,61 @@ describe("derivePropertyRestore", () => {
     ]);
   });
 
+  it("leaves be what such a pair of sheets declares alike", () => {
+    const { css, report } = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { color: red; display: grid; } .row { color: red; }",
+        "view-proton.css": ".row { color: red; display: flex; } .cell { color: red; }",
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .row& { display: revert !important }`,
+      `${CANCEL} | .row& { color: revert !important }`,
+      `${DOCUMENT} | .row& { color: red !important }`,
+      `${DOCUMENT} | .cell& { color: red !important }`,
+      `${DOCUMENT} | .row& { display: flex !important }`,
+    ]);
+    expect(report.alike).toBe(1);
+    const alone = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { color: red; }",
+        "view-proton.css": ".row { color: red; }",
+      },
+    });
+    expect(lines(alone.css)).toEqual([]);
+  });
+
+  it("reaches only kinds of element that were there when the sheets were probed", () => {
+    const { css } = derive(
+      {
+        document: ["browser.css"],
+        shadow: { "moz-button": ["button.css"] },
+        texts: {
+          "browser.css": `.tab { color: red; } @media ${NOVA} { .tab { color: blue; } }`,
+          "button.css": `:host { color: red; } @media ${NOVA} { :host { color: blue; } }`,
+        },
+      },
+      [],
+      {
+        elementKinds: ["hbox", "tab"],
+        unprobedHosts: ["sidebar-main"],
+        builtDifferently: [".view"],
+      },
+    );
+    const unslotted = ":where(:not(:is(sidebar-main) > *, :is(.view), :is(.view) *))";
+    // A `.tab` may be a `moz-button`, so each rule is also stated among the other's elements.
+    expect([...new Set(nestedDeclarationsOf(css).map((d) => d.among))]).toEqual([
+      `${IN_DOCUMENT}:where(hbox, tab)${unslotted}`,
+      `:where(*)${unslotted}`,
+      `:where(.tab)${IN_DOCUMENT}:where(hbox, tab)${unslotted}`,
+      `:where(:is(moz-button))${unslotted}`,
+    ]);
+  });
+
   it("writes nested rules out, and keeps pseudo-elements apart from elements", () => {
     const { css } = fromDocument(`
       .tab {
@@ -230,6 +289,31 @@ describe("derivePropertyRestore", () => {
       layers.indexOf(DOCUMENT),
     );
     expect(report.unsupported.map((u) => u.selector)).toEqual([".label"]);
+  });
+
+  it("keeps out what a shadow tree's rules reach in ways that cannot be expressed", () => {
+    const { css, report } = derive({
+      document: ["browser.css"],
+      shadow: { "moz-button": ["button.css"] },
+      texts: {
+        "browser.css": `
+          .icon { margin: 1px; }
+          moz-button { padding: 1px; }
+          @media ${NOVA} { .icon { margin: 0; } moz-button { padding: 0; } }
+        `,
+        "button.css": "::slotted(img) { margin: 2px; } :host-context(panel) { padding: 2px; }",
+      },
+    });
+    expect(nestedDeclarationsOf(css).map((d) => `${d.among} | ${d.selector}`)).toEqual([
+      `${IN_DOCUMENT}:where(:not(:is(moz-button) > *)) | .icon&`,
+      `${IN_DOCUMENT}:where(:not(:is(moz-button))) | moz-button&`,
+      `:where(.icon)${IN_DOCUMENT}:where(:not(:is(moz-button) > *)) | .icon&`,
+      `:where(moz-button)${IN_DOCUMENT}:where(:not(:is(moz-button))) | moz-button&`,
+    ]);
+    expect(report.leftAlone.map((left) => left.selector)).toEqual([
+      "::slotted(img)",
+      ":host-context(panel)",
+    ]);
   });
 
   it("keeps the elements of a declaration it cannot state out of the replay", () => {

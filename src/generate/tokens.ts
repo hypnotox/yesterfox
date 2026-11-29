@@ -10,7 +10,14 @@
 
 import postcss, { type AtRule, type ChildNode, type Declaration, type Rule } from "postcss";
 import { mentionsNova, reduceNovaCondition } from "./condition.ts";
-import { EVERY_TREE, expressSelector } from "./selectors.ts";
+import {
+  EVERY_TREE,
+  expressSelector,
+  flattenNested,
+  type Reach,
+  restrictToReachable,
+  subjectOf,
+} from "./selectors.ts";
 import { namespacesOf, type SheetOccurrence, type Tree } from "./sheets.ts";
 
 export interface Unsupported {
@@ -25,7 +32,10 @@ export interface TokenRestore {
   /** The cascade layers the rules use, from lowest priority to highest. */
   readonly layers: readonly string[];
   readonly css: string;
-  /** Every token the rules deal with: those put back and those only Nova has. */
+  /**
+   * Every token the rules bear on: those put back, those only Nova has, and
+   * those that take their value from one of these.
+   */
   readonly tokens: readonly string[];
   readonly report: {
     /** How many tokens have a Proton declaration stated again. */
@@ -40,6 +50,8 @@ export interface TokenRestore {
     readonly unsupported: readonly Unsupported[];
     /** Tokens in whose value a construct that user stylesheets lack was replaced. */
     readonly substituted: readonly string[];
+    /** Declarations of Nova's stated again for the parts of the window that are left to Nova. */
+    readonly handedBack: number;
   };
 }
 
@@ -49,6 +61,12 @@ export interface TokenRestore {
 // - shadow trees' own rules, which the rules of the tree around them beat;
 // - the document's rules, in Firefox's layers and then outside any layer;
 // - what Firefox itself marked important.
+// The layers for what is handed back to parts that are left to Nova. Their
+// rules are for other elements than those of the layers above.
+const APART = "yesterfox-apart";
+const APART_NONE = `${APART}-none`;
+const apartLayer = (onRoot: boolean, original: string | undefined) =>
+  `${APART}-${onRoot ? "root" : "between"}-${original ?? "unlayered"}`;
 const CANCEL = "yesterfox-cancel";
 const IMPORTANT = "yesterfox-important";
 const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
@@ -137,7 +155,13 @@ function withoutOverridden(nodes: ChildNode[]): ChildNode[] {
   });
 }
 
-export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): TokenRestore {
+export function deriveTokenRestore(
+  occurrences: readonly SheetOccurrence[],
+  reach: Reach = { elementKinds: [], unprobedHosts: [], builtDifferently: [] },
+): TokenRestore {
+  // Cancelling a token with `inherit` also takes it from an element that got
+  // it from a sheet that was never read, so the document's rules are
+  // restricted to the elements the restore may reach.
   // Which tokens depend on the pref, in either direction, and Firefox's layers in order.
   const wanted = new Set<string>();
   const declaredByProton = new Set<string>();
@@ -218,7 +242,9 @@ export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): Tok
           });
         }
         if (expressed.selector === undefined) return [];
-        const rule: Rule = node.clone({ selector: expressed.selector });
+        const rule: Rule = node.clone({
+          selector: restrictToReachable(expressed.selector, reach, occurrence.tree !== "document"),
+        });
         rule.removeAll();
         rule.append(children);
         return [rule];
@@ -325,11 +351,57 @@ export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): Tok
   for (const occurrence of shadowFirst) {
     replay(occurrence, IMPORTANT, (declaration) => declaration.important === true);
   }
+  // A part of the window that script builds differently keeps Nova's rules,
+  // and they expect Nova's tokens. Tokens are inherited, so what the elements
+  // around the part are given back would reach it, and so would every token
+  // that takes its value from one of those, since a token is worked out where
+  // it is declared. The root of the part is therefore given what Nova
+  // declares, for all these tokens, on the elements it is inside of, in
+  // Nova's order: first what is declared on the root element, then what is
+  // declared on an element in between, which is nearer. A token that only
+  // Proton declares is taken from it first.
+  const follows = tokensFollowing(occurrences, wanted);
+  let handedBack = 0;
+  if (reach.builtDifferently.length > 0) {
+    const parts = `:is(${reach.builtDifferently.join(", ")})`;
+    const ofProton = new Set<string>();
+    for (const occurrence of occurrences) {
+      const byLayer = new Map<string, ChildNode[]>();
+      occurrence.root.walkDecls((declaration) => {
+        if (!isToken(declaration) || !follows.has(declaration.prop)) return;
+        if (sideOf(conditionsOf(declaration, occurrence)) === "proton") {
+          ofProton.add(declaration.prop);
+          return;
+        }
+        if (occurrence.tree !== "document") return;
+        for (const onRoot of [true, false]) {
+          const node = aroundPart(declaration, occurrence, parts, onRoot);
+          if (!node) continue;
+          const layer = apartLayer(
+            onRoot,
+            declaration.important ? "important" : layerOf(declaration),
+          );
+          byLayer.set(layer, [...(byLayer.get(layer) ?? []), node]);
+          handedBack++;
+        }
+      });
+      for (const [layer, nodes] of byLayer) emit(layer, occurrence, nodes);
+    }
+    const [first] = occurrences;
+    if (ofProton.size > 0 && first) {
+      const nodes = [...ofProton]
+        .sort()
+        .map((prop) => postcss.decl({ prop, value: "initial", important: true }));
+      emit(APART_NONE, first, [postcss.rule({ selector: parts, nodes })]);
+    }
+  }
+
   // Count what is in the stylesheet, not what was looked at on the way.
   let cancelling = 0;
   let replayed = 0;
   const restored = new Set<string>();
   out.walkAtRules("layer", (layer) => {
+    if (layer.params.startsWith(APART)) return;
     layer.walkDecls((declaration) => {
       if (layer.params === CANCEL) cancelling++;
       else {
@@ -344,12 +416,16 @@ export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): Tok
     ...[...originalLayers, undefined].map((original) => layerName({ hosts: [] }, original)),
     ...[...originalLayers, undefined].map((original) => layerName("document", original)),
     IMPORTANT,
+    APART_NONE,
+    ...[true, false].flatMap((onRoot) =>
+      [...originalLayers, undefined, "important"].map((original) => apartLayer(onRoot, original)),
+    ),
   ];
   return {
     namespaces: namespacesOf(occurrences),
     layers: order.filter((layer) => usedLayers.has(layer)),
     css: out.toString(),
-    tokens: [...wanted].sort(),
+    tokens: [...follows].sort(),
     report: {
       restored: restored.size,
       novaOnly: [...wanted].filter((token) => !declaredByProton.has(token)).sort(),
@@ -357,6 +433,97 @@ export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): Tok
       replayed,
       unsupported: [...unsupported.values()],
       substituted: [...substituted].sort(),
+      handedBack,
     },
   };
+}
+
+/** The given tokens and every token that takes its value from one of them, directly or not. */
+function tokensFollowing(
+  occurrences: readonly SheetOccurrence[],
+  tokens: ReadonlySet<string>,
+): Set<string> {
+  const refersTo = new Map<string, Set<string>>();
+  for (const occurrence of occurrences) {
+    occurrence.root.walkDecls((declaration) => {
+      if (!isToken(declaration)) return;
+      const references = refersTo.get(declaration.prop) ?? new Set();
+      refersTo.set(declaration.prop, references);
+      for (const [, token] of declaration.value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+        references.add(token as string);
+      }
+    });
+  }
+  const following = new Set(tokens);
+  for (let grown = true; grown; ) {
+    grown = false;
+    for (const [token, references] of refersTo) {
+      if (!following.has(token) && [...references].some((other) => following.has(other))) {
+        following.add(token);
+        grown = true;
+      }
+    }
+  }
+  return following;
+}
+
+/**
+ * States a declaration of Nova's again for the parts of the window that are
+ * left to Nova: the same declaration for those parts inside the elements
+ * its rule is about, with the pref taken as on. `onRoot` picks the selectors
+ * of the rule that are about the root element, or else all the others.
+ */
+function aroundPart(
+  declaration: Declaration,
+  occurrence: SheetOccurrence,
+  parts: string,
+  onRoot: boolean,
+): ChildNode | undefined {
+  const rules: Rule[] = [];
+  const conditions: AtRule[] = [];
+  for (
+    let node = declaration.parent;
+    node && node.type !== "root";
+    node = node.parent as typeof node
+  ) {
+    if (node.type === "rule") rules.unshift(node as Rule);
+    else if ((node as AtRule).name !== "layer") conditions.unshift(node as AtRule);
+  }
+  let selectors: string[] | undefined;
+  for (const rule of rules) selectors = flattenNested(selectors, rule.selector);
+  const around = (selectors ?? []).filter((selector) => {
+    const subject = subjectOf(selector);
+    return (
+      subject.root === onRoot &&
+      subject.tail === "" &&
+      expressSelector(selector, occurrence.tree, false).selector !== undefined
+    );
+  });
+  if (around.length === 0) return undefined;
+  const value = declaration.value.replace(/env\(\s*hairline\s*\)/g, "1.0px");
+  let node: ChildNode = postcss.rule({
+    selector: around.map((selector) => `${selector} ${parts}`).join(", "),
+    nodes: [declaration.clone({ value, important: true })],
+  });
+  const wrap = (name: string, params: string) => {
+    node = postcss.atRule({ name, params, nodes: [node] });
+  };
+  for (const condition of conditions.reverse()) {
+    if (!CONTAINERS.has(condition.name)) {
+      throw new Error(`Tokens inside @${condition.name} are not modelled (${occurrence.url}).`);
+    }
+    if (condition.name !== "media" || !mentionsNova(condition.params)) {
+      wrap(condition.name, condition.params);
+      continue;
+    }
+    const reduced = reduceNovaCondition(condition.params, true);
+    if (reduced === "never") return undefined;
+    if (reduced !== "always") wrap("media", reduced.remaining);
+  }
+  for (const condition of [...occurrence.importConditions].reverse()) {
+    const reduced = reduceNovaCondition(condition, true);
+    if (reduced === "never") return undefined;
+    if (reduced !== "always") wrap("media", reduced.remaining);
+  }
+  return node;
 }

@@ -7,6 +7,7 @@ export interface ElementSpec {
   /** Key of the element this one inherits from. */
   parent?: string;
   style?: Record<string, string>;
+  marked?: boolean;
 }
 
 export interface CaptureSpec {
@@ -49,6 +50,7 @@ export function makeCapture(
       parent: element.parent ? keys.indexOf(element.parent) : -1,
       box: element.box ?? [0, 0, 10, 10],
       style: properties.map((name) => intern(element.style?.[name] ?? "")),
+      marked: element.marked ?? false,
     })),
   };
 }

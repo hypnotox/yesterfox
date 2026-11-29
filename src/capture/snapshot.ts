@@ -21,6 +21,7 @@ export async function snapshotWhenStable(
   budgetMs: number,
   markerProperty: string,
   alsoRecord: string[],
+  mark: string,
 ): Promise<Capture> {
   const snapshot = (): Capture => {
     const rootStyle = getComputedStyle(document.documentElement);
@@ -56,6 +57,7 @@ export async function snapshotWhenStable(
       parentKey: string,
       treeKey: string,
       ids: Map<string, number>,
+      inMarked: boolean,
     ) => {
       const position = new Map<string, number>();
       for (const element of parent.children) {
@@ -67,26 +69,28 @@ export async function snapshotWhenStable(
             : `${parentKey}/${element.localName}:${nth}`;
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
+        const marked = inMarked || (mark !== "" && element.matches(mark));
         nodes.push(element);
         elements.push({
           key,
           box: [round(box.x), round(box.y), round(box.width), round(box.height)],
           style: properties.map((name) => intern(style.getPropertyValue(name))),
+          marked,
         });
         const shadow = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
           .openOrClosedShadowRoot;
-        if (shadow) walkTree(shadow, `${key}>>`);
-        walk(element, key, treeKey, ids);
+        if (shadow) walkTree(shadow, `${key}>>`, marked);
+        walk(element, key, treeKey, ids, marked);
       }
     };
-    const walkTree = (tree: Document | ShadowRoot, treeKey: string) => {
+    const walkTree = (tree: Document | ShadowRoot, treeKey: string, inMarked: boolean) => {
       const ids = new Map<string, number>();
       for (const element of tree.querySelectorAll("[id]")) {
         ids.set(element.id, (ids.get(element.id) ?? 0) + 1);
       }
-      walk(tree, treeKey, treeKey, ids);
+      walk(tree, treeKey, treeKey, ids, inMarked);
     };
-    walkTree(document, "");
+    walkTree(document, "", false);
 
     // Styles are inherited along the flattened tree: a slotted element
     // inherits from its slot, and a shadow tree's children from the host.
@@ -125,6 +129,7 @@ export async function snapshotWhenStable(
         parent: inheritsFrom(nodes[index] as Element),
         box: element.box,
         style: element.style,
+        marked: element.marked,
       })),
     };
   };

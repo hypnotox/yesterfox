@@ -38,6 +38,12 @@ export interface CapturedElement {
   readonly box: readonly [number, number, number, number];
   /** For each entry of `properties`, the index of its computed value in `values`. */
   readonly style: readonly number[];
+  /**
+   * Whether the element, or one that it is inside of, matches the selector
+   * the capture was asked to mark. Being inside includes being in the shadow
+   * tree of such an element.
+   */
+  readonly marked: boolean;
 }
 
 /** The names under which the four numbers of `box` appear in comparisons. */

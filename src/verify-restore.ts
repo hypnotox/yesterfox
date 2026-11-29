@@ -15,6 +15,7 @@ import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { withBrowser } from "./firefox/session.ts";
 import { derivePropertyRestore } from "./generate/properties.ts";
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
+import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { deriveTokenRestore } from "./generate/tokens.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
@@ -32,8 +33,9 @@ await mkdir(outDir, { recursive: true });
 const probe = await probeSheets(binary, platform);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
 const occurrences = sheetOccurrences(probe);
-const tokens = deriveTokenRestore(occurrences);
-const properties = derivePropertyRestore(occurrences, probe);
+const reach = { ...probe, builtDifferently: BUILT_DIFFERENTLY };
+const tokens = deriveTokenRestore(occurrences, reach);
+const properties = derivePropertyRestore(occurrences, reach);
 const restore = await writeRestore(join(outDir, "chrome"), [tokens, properties]);
 await writeFile(
   join(outDir, "derivation.json"),
@@ -72,6 +74,7 @@ for (const [name, state] of Object.entries(STATES)) {
       platform,
       { ...state, nova, ...(restored ? { restore } : {}) },
       tokens.tokens,
+      BUILT_DIFFERENTLY.join(", "),
     );
   const proton = await capture(false, false);
   const assessment = assessRestore({

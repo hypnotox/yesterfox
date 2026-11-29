@@ -7,20 +7,27 @@
 // which leaves the element what Firefox's built-in sheets give it, and above
 // that every declaration Proton makes of the same property is stated again,
 // for those elements only and in Proton's order. Elements that only Proton
-// has a rule for get the same replay. Nothing else is touched: an important
-// declaration of a user stylesheet also beats what scripts set on an element,
-// so the fewer elements it reaches, the better.
+// has a rule for get the same replay.
+//
+// `revert` also undoes rules that were never read, and an important
+// declaration of a user stylesheet beats what scripts set on an element. So
+// nothing else is touched: not what both designs declare alike, not kinds of
+// element that were absent when the sheets were probed, and not elements
+// for which one of Proton's rules cannot be stated here.
 
 import postcss, { type ChildNode } from "postcss";
 import { mentionsNova, reduceNovaCondition } from "./condition.ts";
 import {
   expressSelector,
   flattenNested,
+  isCompound,
   mayCoincide,
+  type Reach,
+  reachable,
   type Subject,
   subjectOf,
 } from "./selectors.ts";
-import { namespacesOf, type SheetOccurrence, type Tree } from "./sheets.ts";
+import { namespacesOf, type SheetOccurrence, type SheetProbe, type Tree } from "./sheets.ts";
 
 export interface PropertyRestore {
   /** Namespace prefixes that the selectors use, with their URLs. */
@@ -33,11 +40,13 @@ export interface PropertyRestore {
     readonly cancelling: number;
     /** Declarations in the stylesheet that state one of Proton's again, counted likewise. */
     readonly replayed: number;
+    /** Declarations that Nova and Proton make alike in sheets of their own, and that are left be. */
+    readonly alike: number;
     /** Declarations that depend on the pref and could not be carried over. */
     readonly unsupported: readonly { url: string; selector: string; reason: string }[];
     /**
      * Declarations of Proton's that a user stylesheet cannot state. Their
-     * elements are left as Nova has them in these properties.
+     * elements keep Nova's rules for these properties.
      */
     readonly leftAlone: readonly { url: string; selector: string; declaration: string }[];
     /** Declarations in which a construct that user stylesheets lack was replaced. */
@@ -48,7 +57,7 @@ export interface PropertyRestore {
 // A document's own rules apply to its elements and not inside shadow trees,
 // while a user stylesheet applies in every tree. Only elements of the
 // document have the root element as an ancestor.
-const IN_DOCUMENT = ":where(:root, :root *)";
+const IN_DOCUMENT = ":root, :root *";
 
 // At-rules that are conditions and are carried over around what they hold.
 // Inside `@starting-style` an important declaration of a user stylesheet
@@ -87,8 +96,17 @@ interface Stated {
   /** The at-rules around it that are conditions, outermost first. */
   readonly wrappers: readonly Wrapper[];
   readonly layer: string | undefined;
+  /** The selectors of its rule, standing on their own, as one text. */
+  readonly selector: string;
   /** The selectors of its rule that a user stylesheet can express. */
   readonly subjects: readonly Subject[];
+  /** The selectors of its rule that a user stylesheet cannot express, with the reason. */
+  readonly inexpressible: readonly { readonly part: string; readonly reason: string }[];
+  /**
+   * Elements that an inexpressible selector is about and that can be named
+   * all the same: a shadow tree's host, and what is slotted into it.
+   */
+  readonly reached: readonly Pick<Subject, "base" | "pseudo">[];
   readonly prop: string;
   readonly value: string;
   readonly important: boolean;
@@ -134,21 +152,15 @@ const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
 
 export function derivePropertyRestore(
   occurrences: readonly SheetOccurrence[],
-  probed: {
-    /** The URL of the document whose sheets these are. The rules apply there only. */
-    readonly documentUrl: string;
-    readonly longhands: Readonly<Record<string, readonly string[]>>;
-    readonly reservedColors: readonly string[];
-  },
+  probed: Pick<SheetProbe, "documentUrl" | "longhands" | "reservedColors"> & Reach,
 ): PropertyRestore {
   const { documentUrl, longhands, reservedColors } = probed;
-  const unsupported = new Map<string, { url: string; selector: string; reason: string }>();
   const originalLayers: string[] = [];
-  const stated: Stated[] = [];
+  const read: Stated[] = [];
 
   // Read every declaration of a standard property that Firefox knows.
   for (const occurrence of occurrences) {
-    const read = (
+    const readNode = (
       node: ChildNode,
       parents: readonly string[] | undefined,
       wrappers: readonly Wrapper[],
@@ -158,34 +170,30 @@ export function derivePropertyRestore(
       if (node.type === "decl") {
         const prop = node.prop.toLowerCase();
         if (prop.startsWith("--") || !parents?.length || !(prop in longhands)) return;
-        const sides = sidesOf(wrappers);
         const subjects: Subject[] = [];
+        const inexpressible: { part: string; reason: string }[] = [];
         for (const part of parents) {
           const expressed = expressSelector(part, occurrence.tree, false);
           if (expressed.selector !== undefined) subjects.push(subjectOf(expressed.selector));
-          if (!sides.depends) continue;
-          for (const { part: selector, reason } of expressed.unsupported) {
-            unsupported.set(`${occurrence.url}\n${selector}`, {
-              url: occurrence.url,
-              selector,
-              reason,
-            });
-          }
+          inexpressible.push(...expressed.unsupported);
         }
-        stated.push({
+        read.push({
           occurrence,
           wrappers,
           layer,
+          selector: parents.join(", "),
           subjects,
+          inexpressible,
+          reached: inexpressible.flatMap(({ part }) => reachedBy(part, occurrence.tree)),
           prop,
           value: node.value,
           important: node.important === true,
-          sides,
+          sides: sidesOf(wrappers),
           unmodelled,
         });
       } else if (node.type === "rule") {
         const selectors = flattenNested(parents, node.selector);
-        for (const child of node.nodes) read(child, selectors, wrappers, layer, unmodelled);
+        for (const child of node.nodes) readNode(child, selectors, wrappers, layer, unmodelled);
       } else if (node.type === "atrule" && node.nodes && !IGNORED.has(node.name)) {
         let inner = { wrappers, layer, unmodelled };
         if (node.name === "layer") {
@@ -200,7 +208,7 @@ export function derivePropertyRestore(
           inner = { ...inner, unmodelled: `@${node.name}` };
         }
         for (const child of node.nodes) {
-          read(child, parents, inner.wrappers, inner.layer, inner.unmodelled);
+          readNode(child, parents, inner.wrappers, inner.layer, inner.unmodelled);
         }
       }
     };
@@ -210,7 +218,23 @@ export function derivePropertyRestore(
       }
     });
     const imported = occurrence.importConditions.map((params) => ({ name: "media", params }));
-    for (const node of occurrence.root.nodes) read(node, undefined, imported, undefined, undefined);
+    for (const node of occurrence.root.nodes) {
+      readNode(node, undefined, imported, undefined, undefined);
+    }
+  }
+
+  // Firefox imports some sheets under the pref and their counterparts under
+  // its opposite. Much of what they declare is the same, and Nova changes
+  // nothing by it. Such a pair is taken as one declaration that holds either
+  // way: Nova's is left be, and Proton's is like any other of Proton's.
+  const { stated, alike } = pairAlike(read);
+  const unsupported = new Map<string, { url: string; selector: string; reason: string }>();
+  for (const each of stated) {
+    if (!each.sides.depends) continue;
+    for (const { part, reason } of each.inexpressible) {
+      const url = each.occurrence.url;
+      unsupported.set(`${url}\n${part}`, { url, selector: part, reason });
+    }
   }
 
   // Properties compete for the same thing if a shorthand in use sets both, or
@@ -259,7 +283,9 @@ export function derivePropertyRestore(
   const layerName = (tree: Tree, original: string | undefined, important = false) =>
     `yesterfox-properties-${important ? "important-" : ""}${kindOf(tree)}-${original ?? "unlayered"}`;
 
-  const inTree = (tree: Tree) => (tree === "document" ? IN_DOCUMENT : "");
+  const { kinds, apart } = reachable(probed);
+  const inDocument = `:where(${IN_DOCUMENT})${kinds}${apart}`;
+  const inTree = (tree: Tree) => (tree === "document" ? inDocument : "");
 
   // What a user stylesheet cannot say as Firefox's own sheets do:
   // - `env()` gives nothing there for the names Firefox keeps to itself.
@@ -285,22 +311,28 @@ export function derivePropertyRestore(
     }
     return value;
   };
+  // The same goes for a rule whose selector cannot be expressed but whose
+  // elements can be named: a shadow tree's rule for what is slotted into it.
   const leftAlone = new Map<string, Stated[]>();
+  const keptOut = new Map<string, Pick<Subject, "base" | "pseudo">[]>();
   for (const each of stated) {
-    if (!each.sides.proton || valueFor(each) !== undefined) continue;
+    if (!each.sides.proton) continue;
     const group = groupOf(each.prop);
-    if (!touched.has(group) || each.subjects.length === 0) continue;
-    if (each.sides.depends) {
+    if (!touched.has(group)) continue;
+    const unstatable = valueFor(each) === undefined && each.subjects.length > 0;
+    if (unstatable && each.sides.depends) {
       throw new Error(
         `A declaration that depends on the Nova pref cannot be stated in a user stylesheet: ${each.prop}: ${each.value} (${each.occurrence.url}).`,
       );
     }
+    const out = [...(unstatable ? each.subjects : []), ...each.reached];
+    if (out.length === 0) continue;
     leftAlone.set(group, [...(leftAlone.get(group) ?? []), each]);
+    keptOut.set(group, [...(keptOut.get(group) ?? []), ...out]);
   }
-  /** What keeps the elements of declarations that cannot be stated out of a selector. */
+  /** What keeps those elements out of a selector. */
   const except = (group: string, pseudo: string): string => {
-    const bases = (leftAlone.get(group) ?? [])
-      .flatMap((each) => each.subjects)
+    const bases = (keptOut.get(group) ?? [])
       .filter((subject) => subject.pseudo === pseudo)
       .map((subject) => subject.base);
     // Inside `:where()` so that it adds nothing to the specificity of the rules within.
@@ -330,7 +362,7 @@ export function derivePropertyRestore(
     const group = groupOf(each.prop);
     for (const subject of each.subjects) {
       cancelling++;
-      const parent = `:where(${each.occurrence.tree === "document" ? ":root, :root *" : "*"})${except(group, subject.pseudo)}`;
+      const parent = `${each.occurrence.tree === "document" ? inDocument : `:where(*)${apart}`}${except(group, subject.pseudo)}`;
       nest(CANCEL, group, parent, {
         wrappers,
         selector: `${subject.base}&${subject.tail}`,
@@ -357,7 +389,7 @@ export function derivePropertyRestore(
         const among = [...known.values()]
           .filter((other) => kindOf(other.tree) === kind && other.subject.pseudo === subject.pseudo)
           .map((other) => other.subject.base);
-        const parent = `:where(${among.join(",\n")})${kind === "document" ? IN_DOCUMENT : ""}${except(group, subject.pseudo)}`;
+        const parent = `:where(${among.join(",\n")})${kind === "document" ? inDocument : apart}${except(group, subject.pseudo)}`;
         const own = kind === "document" ? "" : inTree(each.occurrence.tree);
         nest(layer, group, parent, {
           wrappers,
@@ -406,6 +438,7 @@ export function derivePropertyRestore(
     report: {
       cancelling,
       replayed,
+      alike,
       unsupported: [...unsupported.values()],
       leftAlone: [...leftAlone.values()].flat().map(describe),
       substituted: substituted.map(describe),
@@ -452,9 +485,64 @@ function tokensThatMayHold(
 
 const describe = (each: Stated) => ({
   url: each.occurrence.url,
-  selector: each.subjects.map((subject) => subject.base + subject.tail).join(", "),
+  selector: each.selector,
   declaration: `${each.prop}: ${each.value}`,
 });
+
+/**
+ * The elements that a selector of a shadow tree's sheet is about, if it is
+ * one that a user stylesheet cannot express and they can be named from the
+ * outside all the same: the host, for a selector that depends on what is
+ * around the host, and the host's children, for `::slotted()`.
+ */
+function reachedBy(part: string, tree: Tree): Pick<Subject, "base" | "pseudo">[] {
+  if (tree === "document") return [];
+  const hosts = `:is(${tree.hosts.join(", ")})`;
+  const slotted = /::slotted\(/.exec(part);
+  if (slotted) {
+    const pseudo = /\)(::[\w-]+)[^)]*$/.exec(part)?.[1] ?? "";
+    return [{ base: `${hosts} > *`, pseudo }];
+  }
+  const subject = subjectOf(part);
+  const aboutHost = part.startsWith(":host") && isCompound(subject.base);
+  return aboutHost ? [{ base: hosts, pseudo: subject.pseudo }] : [];
+}
+
+/**
+ * Pairs each declaration that holds only with Nova with one that holds only
+ * with Proton and is the same in every other respect. Nova's is dropped and
+ * Proton's is taken to hold either way.
+ */
+function pairAlike(read: readonly Stated[]): { stated: Stated[]; alike: number } {
+  const identity = (each: Stated, novaEnabled: boolean) =>
+    JSON.stringify([
+      each.occurrence.tree,
+      each.layer,
+      each.selector,
+      each.prop,
+      each.value,
+      each.important,
+      each.unmodelled,
+      reduceWrappers(each.wrappers, novaEnabled),
+    ]);
+  const ofProton = new Map<string, Stated[]>();
+  for (const each of read) {
+    if (each.sides.nova || !each.sides.proton) continue;
+    const id = identity(each, false);
+    ofProton.set(id, [...(ofProton.get(id) ?? []), each]);
+  }
+  const paired = new Set<Stated>();
+  for (const each of read) {
+    if (!each.sides.nova || each.sides.proton) continue;
+    const twin = ofProton.get(identity(each, true))?.shift();
+    if (twin) paired.add(each).add(twin);
+  }
+  const stated = read.flatMap((each) => {
+    if (!paired.has(each)) return [each];
+    return each.sides.nova ? [] : [{ ...each, sides: { ...each.sides, depends: false } }];
+  });
+  return { stated, alike: paired.size / 2 };
+}
 
 interface Line {
   readonly wrappers: readonly Wrapper[];

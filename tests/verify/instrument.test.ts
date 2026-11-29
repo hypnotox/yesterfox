@@ -9,16 +9,18 @@ import {
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 /** A window that holds every sentinel element, as Proton or as Nova draws it. */
+type WindowElement = Required<Omit<ElementSpec, "marked">>;
+
 function window(
   design: "proton" | "nova",
-  change: (elements: Record<string, Required<ElementSpec>>) => void = () => {},
+  change: (elements: Record<string, WindowElement>) => void = () => {},
 ) {
   const root = {
     parent: "",
     box: [0, 0, 1280, 800] as [number, number, number, number],
     style: {},
   };
-  const elements: Record<string, Required<ElementSpec>> = { "#main-window": root };
+  const elements: Record<string, WindowElement> = { "#main-window": root };
   for (const sentinel of SENTINELS) {
     const element = elements[sentinel.key] ?? {
       parent: "#main-window",

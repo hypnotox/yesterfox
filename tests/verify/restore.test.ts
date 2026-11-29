@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessRestore, RESTORED } from "../../src/verify/restore.ts";
+import { assessRestore, NOT_RESTORED, RESTORED } from "../../src/verify/restore.ts";
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 type Design = Record<string, string>;
@@ -11,6 +11,7 @@ const PROTON: Design = {
   pad: "4px",
   token: "8px",
   gap: "2px",
+  sidebar: "solid",
 };
 const NOVA: Design = {
   ...PROTON,
@@ -20,10 +21,11 @@ const NOVA: Design = {
   shadow: "none",
   token: "24px",
   gap: "6px",
+  sidebar: "none",
 };
 
-/** A window holding the elements the restore is known to put back, drawn with the given values. */
-function window(design: Design) {
+/** The elements the restore is known to put back or to leave, drawn with the given values. */
+function elementsOf(design: Design) {
   const [radius, close, height, shadow] = RESTORED;
   if (!radius || !close || !height || !shadow) {
     throw new Error("Expected four restored sentinels.");
@@ -39,9 +41,12 @@ function window(design: Design) {
     },
     [shadow.key]: { style: { [shadow.name]: design.shadow ?? "" } },
     [close.key]: { style: { [close.name]: design.close ?? "", "padding-top": design.pad ?? "" } },
+    [NOT_RESTORED[0] as string]: { style: { "outline-style": design.sidebar ?? "" } },
   };
-  return makeCapture(elements);
+  return elements;
 }
+
+const window = (design: Design) => makeCapture(elementsOf(design));
 
 const evidence = (protonRestored: Design, novaRestored: Design) => ({
   proton: window(PROTON),
@@ -54,15 +59,21 @@ describe("assessRestore", () => {
   it("accepts a restore that puts Nova back to Proton and leaves Proton alone", () => {
     const assessment = assessRestore(evidence(PROTON, PROTON));
     expect(assessment.problems).toEqual([]);
-    expect(assessment.scope).toHaveLength(5);
+    expect(assessment.scope).toHaveLength(6);
     expect(assessment.remaining).toEqual([]);
     expect(assessment.sideEffects).toEqual([]);
   });
 
-  it("lists what the restore does not put back, without objecting to it", () => {
-    const assessment = assessRestore(evidence(PROTON, { ...PROTON, gap: "6px" }));
+  it("lists what the restore leaves on the elements it is known not to restore, without objecting", () => {
+    const assessment = assessRestore(evidence(PROTON, { ...PROTON, sidebar: "none" }));
     expect(assessment.problems).toEqual([]);
-    expect(assessment.remaining.map((d) => d.name)).toEqual(["column-gap"]);
+    expect(assessment.remaining.map((d) => d.name)).toEqual(["outline-style"]);
+  });
+
+  it("rejects a restore that leaves one of Nova's differences anywhere else", () => {
+    const assessment = assessRestore(evidence(PROTON, { ...PROTON, gap: "6px" }));
+    expect(assessment.problems).toHaveLength(1);
+    expect(assessment.problems[0]).toMatch(/does not put back.*column-gap/);
   });
 
   it("rejects a restore that changes Proton itself", () => {
@@ -73,14 +84,16 @@ describe("assessRestore", () => {
 
   it("rejects a restore that does nothing", () => {
     const assessment = assessRestore(evidence(PROTON, NOVA));
-    expect(assessment.problems).toHaveLength(RESTORED.length + 1);
-    expect(assessment.remaining).toHaveLength(5);
+    expect(assessment.problems).toHaveLength(RESTORED.length + 2);
+    expect(assessment.remaining).toHaveLength(6);
   });
 
-  it("tells what the restore changes although Nova had not from what it fails to put back", () => {
+  it("rejects a restore that changes what Nova had not, and tells it from what is not put back", () => {
     const assessment = assessRestore(evidence(PROTON, { ...PROTON, pad: "9px" }));
     expect(assessment.remaining).toEqual([]);
     expect(assessment.sideEffects.map((d) => d.name)).toEqual(["padding-top"]);
+    expect(assessment.problems).toHaveLength(1);
+    expect(assessment.problems[0]).toMatch(/changes what Nova had not.*padding-top/);
   });
 
   it("rejects a restore that leaves a token at another value than Proton's, even where nothing shows it", () => {
@@ -91,6 +104,30 @@ describe("assessRestore", () => {
     const leak = assessRestore(evidence({ ...PROTON, token: "0px" }, PROTON));
     expect(leak.problems).toHaveLength(1);
     expect(leak.problems[0]).toMatch(/changes Proton itself.*--tab-radius/);
+  });
+
+  it("asks of a part that is left to Nova only that it has Nova's tokens", () => {
+    const part = (token: string, gap: string) => ({
+      "#view": { marked: true, style: { "--tab-radius": token, "column-gap": gap } },
+    });
+    const withPart = (design: Design, token: string, gap: string) =>
+      makeCapture({ ...elementsOf(design), ...part(token, gap) });
+    const left = assessRestore({
+      proton: withPart(PROTON, "8px", "2px"),
+      nova: withPart(NOVA, "24px", "6px"),
+      protonRestored: withPart(PROTON, "24px", "6px"),
+      novaRestored: withPart(PROTON, "24px", "6px"),
+    });
+    expect(left.problems).toEqual([]);
+    expect(left.remaining).toEqual([]);
+    const restored = assessRestore({
+      proton: withPart(PROTON, "8px", "2px"),
+      nova: withPart(NOVA, "24px", "6px"),
+      protonRestored: withPart(PROTON, "8px", "2px"),
+      novaRestored: withPart(PROTON, "8px", "6px"),
+    });
+    expect(restored.problems).toHaveLength(1);
+    expect(restored.problems[0]).toMatch(/left to Nova, tokens differ from Nova's.*--tab-radius/);
   });
 
   it("counts tokens neither as what Nova changes nor as what remains", () => {

@@ -19,6 +19,18 @@ export interface LoadedSheets {
   /** Source text of every sheet named above and of every sheet one of them imports. */
   readonly texts: Readonly<Record<string, string>>;
   /**
+   * The kinds of element, by tag name, that the window held when probed, in
+   * the document or a shadow tree, except `unprobedHosts`. If such a kind
+   * has a shadow tree, its stylesheets are among those above.
+   */
+  readonly elementKinds: readonly string[];
+  /**
+   * Kinds of element whose shadow tree was still empty when probed. What
+   * rules such an element or the elements slotted into it will have once
+   * the tree is filled is not known.
+   */
+  readonly unprobedHosts: readonly string[];
+  /**
    * For every CSS property name the build knows, aliases and shorthands
    * included, the longhand properties that a declaration of it sets.
    */
@@ -89,12 +101,51 @@ export async function collectSheets(): Promise<LoadedSheets> {
   const sheetsOf = (tree: Document | ShadowRoot) =>
     [...tree.styleSheets, ...tree.adoptedStyleSheets].map(nameOf);
 
+  // Firefox's own shadow trees for form controls and the like have no
+  // stylesheets that a `revert` would undo.
+  type Inner = ShadowRoot & { isUAWidget?: () => boolean };
+  const innerOf = (element: Element): ShadowRoot | undefined => {
+    const inner = (element as Element & { openOrClosedShadowRoot?: Inner | null })
+      .openOrClosedShadowRoot;
+    return inner && !inner.isUAWidget?.() ? inner : undefined;
+  };
+
+  // Panels and menus fill their shadow tree, stylesheets included, when they
+  // are first shown. Have them do it now, and wait for the stylesheets.
+  const pending: ShadowRoot[] = [];
+  const initialise = (tree: Document | ShadowRoot) => {
+    for (const element of tree.querySelectorAll("*")) {
+      const inner = innerOf(element);
+      if (!inner) continue;
+      try {
+        (element as Element & { ensureInitialized?: () => void }).ensureInitialized?.();
+      } catch {
+        // It stays among the hosts that could not be probed.
+      }
+      pending.push(inner);
+      initialise(inner);
+    }
+  };
+  initialise(document);
+  const loading = () =>
+    pending.some((inner) =>
+      [...inner.querySelectorAll("link")].some(
+        (link) => link.rel === "stylesheet" && !(link as HTMLLinkElement).sheet,
+      ),
+    );
+  for (let waited = 0; loading() && waited < 10_000; waited += 100) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
   const shadow: Record<string, string[][]> = {};
+  const filled = new Set<string>();
+  const present = new Set<string>();
   const visit = (tree: Document | ShadowRoot) => {
     for (const element of tree.querySelectorAll("*")) {
-      const inner = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
-        .openOrClosedShadowRoot;
+      present.add(element.localName);
+      const inner = innerOf(element);
       if (!inner) continue;
+      if (inner.firstChild) filled.add(element.localName);
       const lists = shadow[element.localName] ?? [];
       shadow[element.localName] = lists;
       const list = sheetsOf(inner);
@@ -123,7 +174,17 @@ export async function collectSheets(): Promise<LoadedSheets> {
       longhands[name] = [name];
     }
   }
-  return { documentUrl: document.documentURI, document: ofDocument, shadow, texts, longhands };
+  const unprobedHosts = Object.keys(shadow).filter((kind) => !filled.has(kind));
+  const elementKinds = [...present].filter((kind) => !unprobedHosts.includes(kind));
+  return {
+    documentUrl: document.documentURI,
+    document: ofDocument,
+    shadow,
+    texts,
+    elementKinds: elementKinds.sort(),
+    unprobedHosts: unprobedHosts.sort(),
+    longhands,
+  };
 }
 
 /** Returns those of the words that are colours in Firefox's own stylesheets only. Runs inside Firefox. */

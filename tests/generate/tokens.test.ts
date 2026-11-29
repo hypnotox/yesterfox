@@ -35,6 +35,71 @@ describe("deriveTokenRestore", () => {
     expect(report).toMatchObject({ restored: 1, novaOnly: [], cancelling: 1, replayed: 1 });
   });
 
+  it("reaches only kinds of element that were there when the sheets were probed", () => {
+    const { css } = deriveTokenRestore(
+      occurrencesOf({
+        document: ["browser.css"],
+        shadow: { "moz-button": ["button.css"] },
+        texts: {
+          "browser.css": `
+            .bar::before { --gap: 1px; &:hover > .x { --gap: 2px; } }
+            @media ${NOVA} { .bar::before { --gap: 3px; } }
+          `,
+          "button.css": `:host { --gap: 4px; } @media ${NOVA} { :host { --gap: 5px; } }`,
+        },
+      }),
+      {
+        elementKinds: ["hbox", "tab"],
+        unprobedHosts: ["sidebar-main"],
+        builtDifferently: [".view"],
+      },
+    );
+    const apart = ":where(:not(:is(sidebar-main) > *, :is(.view), :is(.view) *))";
+    const known = `:where(hbox, tab)${apart}`;
+    const selectors = declarationsOf(css)
+      .filter((d) => !d.layer?.startsWith("yesterfox-apart"))
+      .map((d) => d.selector);
+    expect([...new Set(selectors)]).toEqual([
+      `.bar${known}::before`,
+      `:is(moz-button)${apart}`,
+      `.bar${known}::before &:hover > .x${known}`,
+    ]);
+  });
+
+  it("hands Nova's tokens back to a part of the window that is left to Nova", () => {
+    const { css, tokens, report } = deriveTokenRestore(
+      occurrencesOf({
+        document: ["browser.css"],
+        texts: {
+          "browser.css": `
+            :root { --gap: 1px; --wide: calc(var(--gap) * 2); --other: 5px; }
+            #bar, #bar::before { --gap: 3px; }
+            @media ${NOVA} { :root[lwtheme] { --gap: 2px; } }
+            @media not ${NOVA} { :root { --old: 9px; --gap: 4px; } }
+          `,
+        },
+      }),
+      { elementKinds: [], unprobedHosts: [], builtDifferently: [".view"] },
+    );
+    const apart = declarationsOf(css).filter((d) => d.layer?.startsWith("yesterfox-apart"));
+    expect(apart.map((d) => `${d.layer} | ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([
+      "yesterfox-apart-root-unlayered | :root :is(.view) { --gap: 1px }",
+      "yesterfox-apart-root-unlayered | :root :is(.view) { --wide: calc(var(--gap) * 2) }",
+      "yesterfox-apart-root-unlayered | :root[lwtheme] :is(.view) { --gap: 2px }",
+      "yesterfox-apart-between-unlayered | #bar :is(.view) { --gap: 3px }",
+      "yesterfox-apart-none | :is(.view) { --gap: initial }",
+      "yesterfox-apart-none | :is(.view) { --old: initial }",
+    ]);
+    expect(apart.every((d) => d.important && d.media.length === 0)).toBe(true);
+    // The rules for everything else keep out of the part.
+    const others = declarationsOf(css).filter((d) => !d.layer?.startsWith("yesterfox-apart"));
+    expect(others.find((d) => d.selector.startsWith("#bar"))?.selector).toBe(
+      "#bar:where(:not(:is(.view), :is(.view) *)), #bar:where(:not(:is(.view), :is(.view) *))::before",
+    );
+    expect(tokens).toEqual(["--gap", "--old", "--wide"]);
+    expect(report).toMatchObject({ handedBack: 4, restored: 2 });
+  });
+
   it("restores a token whose Proton value is only in a block for Nova being off", () => {
     const { css, tokens } = fromDocument(`
       :root { --link-color: purple; }

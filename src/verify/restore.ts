@@ -2,7 +2,7 @@
 // thing that differs from Proton.
 
 import type { Capture } from "../capture/model.ts";
-import { compareCaptures, type Difference, isEmpty } from "../compare/compare.ts";
+import { compareCaptures, type Difference, isEmpty, ownDifferences } from "../compare/compare.ts";
 import {
   CLOSE_BUTTON_HEIGHT,
   PAGE_SHADOW,
@@ -20,6 +20,18 @@ export const RESTORED: readonly Sentinel[] = [
   CLOSE_BUTTON_HEIGHT,
   TAB_BOX_HEIGHT,
   PAGE_SHADOW,
+];
+
+// Elements that the restore knowingly leaves with Nova's rules: the sidebar,
+// whose Proton rules take tokens that may hold a colour keyword which a user
+// stylesheet cannot use. Anything else that Nova changes and the restore
+// does not put back is a failure.
+export const NOT_RESTORED: readonly string[] = [
+  "#sidebar-box",
+  "#sidebar",
+  "#sidebar-splitter",
+  "#sidebar-header",
+  "#sidebar-panel-header>>/div:1/sidebar-panel-switcher:1>>/panel-list:1",
 ];
 
 export interface RestoreEvidence {
@@ -46,32 +58,50 @@ const isTokenValue = (difference: Difference) => difference.name.startsWith("--"
 
 /**
  * Requires that the restore changes nothing on Proton, that with it every
- * recorded token has Proton's value on every element, and that it puts back
- * the known differences. What it does not yet put back in standard
- * properties is listed, not objected to.
+ * recorded token has Proton's value on every element, that it puts back the
+ * known differences, that it puts back everything else Nova changes except
+ * on the elements of `NOT_RESTORED`, and that it changes nothing Nova had
+ * not changed.
+ *
+ * Marked elements are those of the parts of the window that the restore
+ * leaves to Nova. Nothing above is asked of them. With the restore they must
+ * have Nova's tokens, as the rules they keep expect.
  */
 export function assessRestore(evidence: RestoreEvidence): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
   const problems: string[] = [];
   const id = (d: Difference) => `${d.key}\n${d.name}`;
+  const leftToNova = new Set(
+    novaRestored.elements.filter((element) => element.marked).map((element) => element.key),
+  );
+  const elsewhere = (d: Difference) => !leftToNova.has(d.key);
 
   const onProton = compareCaptures(proton, protonRestored);
-  if (!isEmpty(onProton)) {
-    problems.push(`The restore changes Proton itself: ${describe(onProton.differences)}`);
+  const changed = onProton.differences.filter(elsewhere);
+  if (!isEmpty({ ...onProton, differences: changed })) {
+    problems.push(`The restore changes Proton itself: ${describe(changed)}`);
   }
 
   const after = compareCaptures(proton, novaRestored);
   if (!isEmpty({ ...after, differences: [] })) {
     problems.push("Nova with the restore has other elements or properties than Proton.");
   }
-  const wrongTokens = after.differences.filter(isTokenValue);
+  const wrongTokens = after.differences.filter((d) => isTokenValue(d) && elsewhere(d));
   if (wrongTokens.length > 0) {
     problems.push(`With the restore, tokens still differ from Proton's: ${describe(wrongTokens)}`);
+  }
+  const notNovas = compareCaptures(nova, novaRestored).differences.filter(
+    (d) => isTokenValue(d) && !elsewhere(d),
+  );
+  if (notNovas.length > 0) {
+    problems.push(
+      `In a part of the window that is left to Nova, tokens differ from Nova's: ${describe(notNovas)}`,
+    );
   }
 
   const scope = compareCaptures(proton, nova).differences.filter((d) => !isTokenValue(d));
   const inScope = new Set(scope.map(id));
-  const afterStandard = after.differences.filter((d) => !isTokenValue(d));
+  const afterStandard = after.differences.filter((d) => !isTokenValue(d) && elsewhere(d));
   const remaining = afterStandard.filter((d) => inScope.has(id(d)));
   const sideEffects = afterStandard.filter((d) => !inScope.has(id(d)));
 
@@ -85,6 +115,15 @@ export function assessRestore(evidence: RestoreEvidence): RestoreAssessment {
     } else if (stillDiffers.has(known)) {
       problems.push(`The restore no longer puts back the ${sentinel.what}.`);
     }
+  }
+  if (sideEffects.length > 0) {
+    problems.push(`The restore changes what Nova had not: ${describe(sideEffects)}`);
+  }
+  const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter(
+    (d) => !NOT_RESTORED.includes(d.key),
+  );
+  if (unexpected.length > 0) {
+    problems.push(`The restore does not put back what Nova changes: ${describe(unexpected)}`);
   }
   return { scope, remaining, sideEffects, problems };
 }

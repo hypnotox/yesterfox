@@ -3,6 +3,7 @@ import {
   expressSelector,
   flattenNested,
   mayCoincide,
+  restrictToReachable,
   subjectOf,
 } from "../../src/generate/selectors.ts";
 
@@ -108,6 +109,16 @@ describe("flattenNested", () => {
     ]);
   });
 
+  it("keeps a tag name first in its compound", () => {
+    expect(flattenNested(["tab"], ".foo&, .x > &, :not(&)")).toEqual([
+      ".foo:is(tab)",
+      ".x > tab",
+      ":not(tab)",
+    ]);
+    expect(flattenNested([".a"], "&div, .foo&")).toEqual(["div:is(.a)", ".foo.a"]);
+    expect(flattenNested([".a", ".b"], "&div")).toEqual(["div:is(.a, .b)"]);
+  });
+
   it("gives nothing for a rule nested in a pseudo-element's rule, which cannot match", () => {
     expect(flattenNested(["#a::before"], "&:hover")).toEqual([]);
     expect(flattenNested(["#a::before", "#b"], "&:hover, .x")).toEqual(["#b:hover", "#b .x"]);
@@ -126,13 +137,24 @@ describe("subjectOf", () => {
       pseudo: "::before",
       id: undefined,
       type: "toolbarbutton",
+      root: false,
     });
+    expect(subjectOf(":root[lwtheme]").root).toBe(true);
+    expect(subjectOf(":root .x").root).toBe(false);
+    expect(subjectOf(":not(:root)").root).toBe(false);
     expect(subjectOf(".a > #b.c:hover")).toMatchObject({ tail: "", pseudo: "", id: "b" });
     expect(subjectOf(".a::part(b):hover")).toMatchObject({ base: ".a", pseudo: "::part" });
   });
 
   it("requires nothing that the selector only mentions inside a function or of another element", () => {
-    for (const selector of ["#a .b", "tab > *", "*|*:root", ":is(tab, #a)", '[id="a"]']) {
+    for (const selector of [
+      "#a .b",
+      "tab > *",
+      "*|*:root",
+      "html|*:focus",
+      ":is(tab, #a)",
+      '[id="a"]',
+    ]) {
       expect(subjectOf(selector), selector).toMatchObject({ id: undefined, type: undefined });
     }
   });
@@ -153,5 +175,37 @@ describe("mayCoincide", () => {
     expect(coincide("tab#a", "#a.c")).toBe(true);
     expect(coincide("xul|tab", "html|tab")).toBe(true);
     expect(coincide("#a .x::before", "#b .y::before")).toBe(true);
+  });
+});
+
+describe("restrictToReachable", () => {
+  const probed = {
+    elementKinds: ["hbox", "tab"],
+    unprobedHosts: ["sidebar-main"],
+    builtDifferently: [".view"],
+  };
+  const unslotted = ":where(:not(:is(sidebar-main) > *, :is(.view), :is(.view) *))";
+
+  it("lists the known kinds unless the selector names one, and leaves the root element alone", () => {
+    expect(restrictToReachable(".bar::before, #a > tab.x, :root[lwtheme], & > .y", probed)).toBe(
+      [
+        `.bar:where(hbox, tab)${unslotted}::before`,
+        `#a > tab.x${unslotted}`,
+        ":root[lwtheme]",
+        `& > .y:where(hbox, tab)${unslotted}`,
+      ].join(", "),
+    );
+  });
+
+  it("lists the kinds for a tag name that was not there when the sheets were probed", () => {
+    expect(restrictToReachable("notification-message", probed)).toBe(
+      `notification-message:where(hbox, tab)${unslotted}`,
+    );
+  });
+
+  it("adds nothing when nothing is known to be missing", () => {
+    expect(
+      restrictToReachable(".bar", { elementKinds: [], unprobedHosts: [], builtDifferently: [] }),
+    ).toBe(".bar");
   });
 });

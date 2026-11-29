@@ -21,6 +21,8 @@ export function occurrencesOf(spec: {
       Object.entries(spec.shadow ?? {}).map(([host, names]) => [host, [names.map(url)]]),
     ),
     texts: Object.fromEntries(Object.entries(spec.texts).map(([name, text]) => [url(name), text])),
+    elementKinds: [],
+    unprobedHosts: [],
     longhands: {},
     reservedColors: [],
   };

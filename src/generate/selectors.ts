@@ -51,7 +51,7 @@ export function expressSelector(selector: string, tree: Tree, nested: boolean): 
 }
 
 /** Whether a selector names one element, with no combinator leading to another. */
-function isCompound(selector: string): boolean {
+export function isCompound(selector: string): boolean {
   let depth = 0;
   for (const char of selector) {
     if (char === "(" || char === "[") depth++;
@@ -87,24 +87,36 @@ export function flattenNested(outer: readonly string[] | undefined, selector: st
   if (parents.length === 0) return [];
   const [only] = parents;
   const single = parents.length === 1 && only !== undefined ? only : undefined;
-  const whole = single ?? `:is(${parents.join(", ")})`;
   // A selector list stands for `:is()` of the list. One selector can be
-  // written out where it leads, and anywhere if it names a single element.
-  const enclosed =
-    single !== undefined && isCompound(single) ? single : `:is(${parents.join(", ")})`;
+  // written out where it leads the whole selector; one that names a single
+  // element also where it leads a compound, and after other simple selectors
+  // unless it starts with a tag name, which has to come first.
+  const list = `:is(${parents.join(", ")})`;
+  const compound = single !== undefined && isCompound(single) ? single : undefined;
   return parts.map((part) => {
     const at = nestingPositions(part);
-    if (at.length === 0) return `${whole} ${part}`;
+    if (at.length === 0) return `${single ?? list} ${part}`;
     let out = "";
     let from = 0;
     for (const position of at) {
-      const typeFollows = /^[\w*|-]/.test(part.slice(position + 1));
-      out += part.slice(from, position) + (position === 0 && !typeFollows ? whole : enclosed);
+      out += part.slice(from, position);
       from = position + 1;
+      // `&div` means a `div` that the parent matches. The tag name leads.
+      const tag = TAG_NAME.exec(part.slice(from))?.[0];
+      if (tag) {
+        out += tag + list;
+        from += tag.length;
+      } else if (position === 0 && single !== undefined) out += single;
+      else if (compound === undefined) out += list;
+      else if (/[\s>+~(,]/.test(part[position - 1] as string)) out += compound;
+      else out += TAG_NAME.test(compound) ? list : compound;
     }
     return out + part.slice(from);
   });
 }
+
+/** A tag name at the start of a compound selector, with its namespace prefix if any. */
+const TAG_NAME = /^(?:(?:[\w-]+|\*)?\|)?(?:[\w-]+|\*)/;
 
 /** Where a selector refers to its parent rule with `&`. */
 function nestingPositions(selector: string): number[] {
@@ -123,6 +135,64 @@ function nestingPositions(selector: string): number[] {
   return positions;
 }
 
+/** What limits the elements that the restore may reach. */
+export interface Reach {
+  /** The kinds of element, by tag name, whose rules are all among the probed sheets. */
+  readonly elementKinds: readonly string[];
+  /** Kinds of element whose shadow tree was still empty when the sheets were probed. */
+  readonly unprobedHosts: readonly string[];
+  /** Selectors for the parts of the window that script builds differently with Nova. */
+  readonly builtDifferently: readonly string[];
+}
+
+/**
+ * What restricts a selector to the elements the restore may reach, to append
+ * to its last compound. `revert` and `inherit` undo whatever an element has,
+ * read or not, and Proton's rules only fit Proton's elements. So the restore
+ * reaches
+ * - only kinds of element that were there when the sheets were probed: a
+ *   kind that was not may be a custom element with rules in a shadow tree
+ *   of its own,
+ * - no element inside one whose shadow tree was still empty, which may come
+ *   to slot it and have rules for what it slots, and
+ * - no element of a part of the window that script builds differently.
+ *
+ * `kinds` is the first of these and `apart` the other two.
+ */
+export function reachable(reach: Reach): { readonly kinds: string; readonly apart: string } {
+  const { elementKinds, unprobedHosts, builtDifferently } = reach;
+  const not: string[] = [];
+  if (unprobedHosts.length > 0) not.push(`:is(${unprobedHosts.join(", ")}) > *`);
+  if (builtDifferently.length > 0) {
+    const parts = `:is(${builtDifferently.join(", ")})`;
+    not.push(parts, `${parts} *`);
+  }
+  return {
+    kinds: elementKinds.length > 0 ? `:where(${elementKinds.join(", ")})` : "",
+    apart: not.length > 0 ? `:where(:not(${not.join(", ")}))` : "",
+  };
+}
+
+/**
+ * Restricts each selector of a list to the elements the restore may reach.
+ * The root element is one of them, and a selector that names a known kind
+ * needs no list of kinds; neither does the host of a probed shadow tree,
+ * which `ofKnownKind` says the selectors are about.
+ */
+export function restrictToReachable(selector: string, reach: Reach, ofKnownKind = false): string {
+  const { kinds, apart } = reachable(reach);
+  return postcss.list
+    .comma(selector)
+    .map((part) => {
+      const subject = subjectOf(part);
+      if (subject.root) return part;
+      const named =
+        ofKnownKind || (subject.type !== undefined && reach.elementKinds.includes(subject.type));
+      return subject.base + (named ? "" : kinds) + apart + subject.tail;
+    })
+    .join(", ");
+}
+
 /** The element a selector is about, as far as it can be read off the selector. */
 export interface Subject {
   /** The selector up to its pseudo-element. */
@@ -135,6 +205,8 @@ export interface Subject {
   readonly id: string | undefined;
   /** The tag name that the element must have, if the selector says so outright. */
   readonly type: string | undefined;
+  /** Whether the selector says outright that the element is the root element. */
+  readonly root: boolean;
 }
 
 /** Reads what one selector, without commas, says about the element it matches. */
@@ -162,13 +234,15 @@ export function subjectOf(selector: string): Subject {
     if (depth === 0) outer += char;
     if (char === ")" || char === "]") depth--;
   }
-  const type = /^(?:[\w*-]*\|)?([\w-]+)/.exec(outer)?.[1];
+  const tag = TAG_NAME.exec(outer)?.[0].split("|").pop();
+  const type = tag === "*" ? undefined : tag;
   return {
     base,
     tail,
     pseudo: /^::[\w-]+/.exec(tail)?.[0] ?? "",
     id: /#([\w-]+)/.exec(outer)?.[1],
     type,
+    root: /:root(?![\w-])/.test(outer),
   };
 }
 

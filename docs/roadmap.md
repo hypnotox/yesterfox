@@ -25,7 +25,7 @@ Nothing is shippable yet. The restore has only been applied to Firefox 161 with 
 
 Each says who decides. For "owner decides", see the [operating model](decisions/operating-model.md). Record each answer in the decision or topic that owns it and remove the question here.
 
-- **Releases (owner decides, with the site).** What a release consists of (a tag, a build of the site, both) is not settled. Until the owner says otherwise, tagging or publishing one needs their confirmation ([branches and merging](decisions/branching.md)).
+- **Releases (owner decides, with the site).** What a release consists of (a tag, a build of the site, both) is not settled. Until the owner says otherwise, creating a tag or publishing a release needs their confirmation ([branches and merging](decisions/branching.md)).
 - **Outside contributions (owner decides, when the first one arrives).** A pull request from a fork gets only the gate and cannot be merged as it is ([branches and merging](decisions/branching.md)). Whether an agent may take one in, and how its commits get measured, is not decided.
 - **Installed themes (owner decides, before the first release).** An `!important` token override on `:root` beats the values that theme code sets, so installed themes lose some colours under the restore. With the built-in Alpenglow theme the token part changes about 190 values on Proton itself (reported). How the generator keeps theme colours is undecided.
 - **How an agent is woken by a regression (owner decides).** CI can detect a regression and open an issue. The owner agreed on 2026-11-28 that an agent will be woken, and will decide what starts the agent, with which credentials, and at whose cost. Build the detection half without waiting for the answer.

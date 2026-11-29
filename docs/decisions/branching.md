@@ -10,7 +10,7 @@ status: stable
 
 In effect since 2026-11-29: `main` is protected, and the development branch used until then, `smoke-test`, was merged through the first pull request and retired.
 
-The owner decided three things that day: the trunk with short-lived branches, that an agent merges without asking once the checks are green, and that the protection of `main` binds the owner's account too. What is marked "agent's choice" below was chosen by the agent that set this up. An agent may change such a choice and records the reason here.
+The owner decided three things that day: the trunk with short-lived branches, that an agent merges without asking once the checks are green, and that the protection of `main` binds the owner's account too. What is marked "agent's choice" below was chosen by the agent that set this up; an agent may change such a choice in a piece of work of its own and records the reason here. Everything unmarked stands until the owner says otherwise.
 
 ## Context
 
@@ -22,15 +22,15 @@ The owner decided three things that day: the trunk with short-lived branches, th
 ## Decision and rationale
 
 - **`main` is the trunk.** It always holds the current work, and every merge into it has passed the checks on all three systems.
-- **One short-lived branch per piece of work,** cut from current `main`, named after the work, and deleted once merged.
+- **One short-lived branch per piece of work,** cut from current `main`. It is named after the work and deleted once merged (agent's choice).
 - **Work reaches `main` only through a pull request.** It may be merged when all of these hold:
   - the gate and the Reference job on Linux, Windows, and macOS have passed for the branch's last commit;
   - the branch contains current `main`, so that what was measured is what `main` becomes;
-  - an independent review has run where AWF calls for one, and its material findings are addressed. The pull request says which review ran, so that an agent who finds it green can tell.
+  - an independent review has run where AWF calls for one, and its material findings are addressed. The pull request says which review ran, or that none was called for, so that an agent who finds it green can tell.
 - **An agent merges without asking the owner** once that holds, and reads the Reference run of the merge on `main` afterwards. Pushing a branch other than `main` and opening its pull request need no confirmation either.
 - **A release is not a merge.** Merging publishes nothing to the people who use the restore. Creating a tag or publishing a release needs the owner's confirmation; what a release consists of is settled when the site is built ([roadmap](../roadmap.md)).
 - **Merge with a merge commit** (agent's choice). The commits of a branch keep their messages, and each commit on `main`'s first-parent line (`git log --first-parent main`) is a state that was measured on three systems. The repository allows no other merge method.
-- **A failed job is read, and not run again until the failure is explained** (agent's choice). Running again includes a re-run, a new run started by hand, and a commit made to start one. If the change caused the failure, fix the change. If it did not, something in the check or in what it measures is not repeatable, and that is a defect: fix it, or record it in the roadmap as an open one. A green run after that permits the merge like any other. Only a failure before the checks start, such as a runner or a download that failed, may be run again once its log is read. Since an agent merges on green alone, a check that sometimes fails would otherwise teach agents to run it until it passes.
+- **A green run after a failed one counts only once the failure is explained** (agent's choice). Read the failed job's report first. If the change caused the failure, fix the change. If it did not, something in the check or in what it measures is not repeatable, and that is a defect: fix it, or record it in the roadmap as an open one. Runs made to find the cause are fine, since Windows and macOS can only be looked at by pushing; what is ruled out is merging on a later green run while the earlier failure is unexplained. Only a failure that is not a result of the checks, such as a lost runner or a failed download or upload, may simply be run again once its log is read. Since an agent merges on green alone, a check that sometimes fails would otherwise teach agents to run it until it passes.
 - **GitHub enforces this on `main`,** for the owner's account too, because agents act with it. The settings are listed in [automation](../topics/automation.md). Changing them, or the repository's merge settings, needs the owner's confirmation.
 
 ## Consequences

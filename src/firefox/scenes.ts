@@ -23,6 +23,7 @@ export interface Scene {
  * so every result comes from the fresh profile and none from the network.
  */
 export const URLBAR_RESULTS: Scene = {
+  // Marionette already sets this under automation; the scene depends on it.
   prefs: { "browser.search.suggest.enabled": false },
   open: async () => {
     const urlbar = (

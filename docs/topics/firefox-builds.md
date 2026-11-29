@@ -35,12 +35,13 @@ No request left the browser during a normal capture (reported). A browser kept o
 
 A scene is what the window shows beyond the idle window: something opened by script before anyone looks. `src/firefox/scenes.ts` defines them and lists, in `SCENES`, those that the generator reads stylesheets in and every check measures: the idle window, the URL bar's results open (`urlbarResults`), and split view with a notification bar (`splitViewNotification`).
 
-A scene has the prefs it needs, set before the browser starts, and an `open` function that `withBrowser` runs in the browser before handing over the client. When adding one:
+A scene has the prefs it needs, set before the browser starts, and an `open` function that `withBrowser` runs in the browser before handing over the client. Checks start several browsers at once and wait for them with `allEnded`, so that a failure in one does not end the process while the others are open; the launcher also kills whatever is still running when the process exits. When adding a scene:
 
 - `open` is sent as source, so it must be self-contained and an arrow function or function expression; a method written as `async open() {}` does not parse on the other side.
 - `open` must wait until the scene is there and throw if it does not come: a scene that silently stays idle measures nothing new.
-- Keep it from depending on the network or on timing. The URL-bar scene switches search suggestions off so that every result comes from the fresh profile.
+- Keep it from depending on the network or on timing. Every result of the URL-bar scene comes from the fresh profile: Marionette's own automation prefs already keep search suggestions off, and the scene's pref only says so. Split view is on by default in 161.0, so that scene's pref changes nothing either.
 - A scene must come out the same each time; the instrument check captures every scene twice ([measurement](measurement.md)).
+- Give it a known difference that only shows while it is open, in `RESTORED_IN` ([restore check](restore-check.md)); `open` runs once, and nothing else would notice a scene that closed again before the capture.
 - A scene also widens what the generator reads and reaches ([restore generation](restore-generation.md)), so adding one can change the restore itself.
 
 ## Marionette

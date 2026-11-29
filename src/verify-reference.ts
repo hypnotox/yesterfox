@@ -13,6 +13,7 @@ import { compareCaptures, countElements, ownDifferences } from "./compare/compar
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
+import { allEnded } from "./firefox/session.ts";
 import {
   checkInstrument,
   checkRepeatable,
@@ -98,7 +99,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   const elements: Record<string, { elements: number }> = {};
   for (const [stateName, state] of Object.entries(STATES)) {
     const capture = () => captureWindow(binary, platform, { ...state, nova: false, scene });
-    const [proton, protonAgain] = await Promise.all([capture(), capture()]);
+    const [proton, protonAgain] = await allEnded([capture(), capture()]);
     const found = checkRepeatable(proton, protonAgain);
     problems.push(...found.map((problem) => `${sceneName}, ${stateName}: ${problem}`));
     elements[stateName] = { elements: proton.elements.length };

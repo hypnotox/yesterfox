@@ -13,14 +13,14 @@ import {
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
-import { withBrowser } from "./firefox/session.ts";
+import { allEnded, withBrowser } from "./firefox/session.ts";
 import { derivePropertyRestore } from "./generate/properties.ts";
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { deriveTokenRestore } from "./generate/tokens.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
-import { assessRestore, RESTORED } from "./verify/restore.ts";
+import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -76,6 +76,8 @@ const empty: Comparison = {
   differences: [],
 };
 for (const [sceneName, scene] of Object.entries(SCENES)) {
+  const known = RESTORED_IN[sceneName];
+  if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
   const counts: Record<string, unknown> = {};
   for (const [stateName, state] of Object.entries(STATES)) {
     const capture = (nova: boolean, restored: boolean) =>
@@ -87,17 +89,13 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
         BUILT_DIFFERENTLY.join(", "),
       );
     // The four browsers run at once; each waits for its own window to settle.
-    const [proton, nova, protonRestored, novaRestored] = await Promise.all([
+    const [proton, nova, protonRestored, novaRestored] = await allEnded([
       capture(false, false),
       capture(true, false),
       capture(false, true),
       capture(true, true),
     ]);
-    const assessment = assessRestore(
-      { proton, nova, protonRestored, novaRestored },
-      // The known differences are named by where their elements are in the idle window.
-      scene ? [] : RESTORED,
-    );
+    const assessment = assessRestore({ proton, nova, protonRestored, novaRestored }, known);
     const where = `${sceneName}, ${stateName}`;
     problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
 

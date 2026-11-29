@@ -22,6 +22,43 @@ export const RESTORED: readonly Sentinel[] = [
   PAGE_SHADOW,
 ];
 
+// Each scene has a known difference of its own that only shows while the
+// scene is open, so that a scene which has quietly fallen back to the idle
+// window fails instead of passing as one.
+export const URLBAR_HEIGHT: Sentinel = {
+  what: "height of the URL bar's field above its open results",
+  key: "#urlbar/div:1",
+  name: "height",
+};
+export const NOTIFICATION_BORDER: Sentinel = {
+  what: "border of a notification bar in split view",
+  key: "#tabpanel-1/box:1/vbox:1/notification-message:1",
+  name: "border-top-style",
+};
+
+/** For each scene, by its name in `SCENES`, the known differences that the restore must put back there. */
+export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
+  idle: RESTORED,
+  urlbarResults: [...RESTORED, URLBAR_HEIGHT],
+  // In split view the tabs are inside a wrapper, so the known differences of
+  // the tab are elsewhere.
+  splitViewNotification: [PAGE_SHADOW, NOTIFICATION_BORDER],
+};
+
+// Inside a part of the window that is left to Nova, Nova with the restore
+// may differ from Nova only in what follows from the Proton-shaped
+// surroundings: where the part is and how wide. Anything else there is
+// Proton's rules applied to Nova's elements.
+export const FOLLOWS_SURROUNDINGS: readonly string[] = [
+  "box.x",
+  "box.y",
+  "box.width",
+  "width",
+  "right",
+  "perspective-origin",
+  "transform-origin",
+];
+
 // Elements that the restore knowingly leaves with Nova's rules. Anything
 // else that Nova changes and the restore does not put back is a failure.
 export const NOT_RESTORED: readonly string[] = [
@@ -73,7 +110,8 @@ const isTokenValue = (difference: Difference) => difference.name.startsWith("--"
  * Marked elements are those of the parts of the window that the restore
  * leaves to Nova. Nothing above is asked of them, and only there may the two
  * designs have different elements. With the restore they must have Nova's
- * tokens, as the rules they keep expect.
+ * tokens, as the rules they keep expect, and on Nova be as Nova has them
+ * except for where they are and how wide (`FOLLOWS_SURROUNDINGS`).
  */
 export function assessRestore(
   evidence: RestoreEvidence,
@@ -112,12 +150,17 @@ export function assessRestore(
   if (wrongTokens.length > 0) {
     problems.push(`With the restore, tokens still differ from Proton's: ${describe(wrongTokens)}`);
   }
-  const notNovas = compareCaptures(nova, novaRestored).differences.filter(
-    (d) => isTokenValue(d) && !elsewhere(d),
-  );
+  const inParts = compareCaptures(nova, novaRestored).differences.filter((d) => !elsewhere(d));
+  const notNovas = inParts.filter(isTokenValue);
   if (notNovas.length > 0) {
     problems.push(
       `In a part of the window that is left to Nova, tokens differ from Nova's: ${describe(notNovas)}`,
+    );
+  }
+  const reached = inParts.filter((d) => !isTokenValue(d) && !FOLLOWS_SURROUNDINGS.includes(d.name));
+  if (reached.length > 0) {
+    problems.push(
+      `The restore changes a part of the window that is left to Nova: ${describe(reached)}`,
     );
   }
 

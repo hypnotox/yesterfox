@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { assessRestore, NOT_RESTORED, RESTORED } from "../../src/verify/restore.ts";
+import { SCENES } from "../../src/firefox/scenes.ts";
+import { assessRestore, NOT_RESTORED, RESTORED, RESTORED_IN } from "../../src/verify/restore.ts";
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 type Design = Record<string, string>;
@@ -128,6 +129,35 @@ describe("assessRestore", () => {
     });
     expect(restored.problems).toHaveLength(1);
     expect(restored.problems[0]).toMatch(/left to Nova, tokens differ from Nova's.*--tab-radius/);
+  });
+
+  it("lets a part that is left to Nova move and change width with the restore, and nothing else", () => {
+    const withPart = (design: Design, x: number, height: number, display: string) =>
+      makeCapture({
+        ...elementsOf(design),
+        "#view": { marked: true, box: [x, 0, 100, height], style: { display } },
+      });
+    const scene = (x: number, height: number, display: string) => ({
+      proton: withPart(PROTON, 10, 20, "flex"),
+      nova: withPart(NOVA, 4, 40, "grid"),
+      protonRestored: withPart(PROTON, 10, 20, "flex"),
+      novaRestored: withPart(PROTON, x, height, display),
+    });
+    expect(assessRestore(scene(4, 40, "grid")).problems).toEqual([]);
+    expect(assessRestore(scene(9, 40, "grid")).problems).toEqual([]);
+    for (const reached of [scene(4, 60, "grid"), scene(4, 40, "flex")]) {
+      const { problems } = assessRestore(reached);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/changes a part of the window that is left to Nova: #view/);
+    }
+  });
+
+  it("has, for every scene, a known difference that only that scene shows", () => {
+    expect(Object.keys(RESTORED_IN).sort()).toEqual(Object.keys(SCENES).sort());
+    for (const [name, known] of Object.entries(RESTORED_IN)) {
+      if (name === "idle") continue;
+      expect(known.some((sentinel) => !RESTORED.includes(sentinel))).toBe(true);
+    }
   });
 
   it("lets the two designs have different elements only in a part that is left to Nova", () => {

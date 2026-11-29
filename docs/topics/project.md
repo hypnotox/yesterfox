@@ -31,7 +31,7 @@ Why the project is built this way is in `docs/decisions/`: [how the restore is d
 Keep this list true; it becomes the published "not restorable" list.
 
 - **Behaviour.** CSS cannot reach what Firefox's scripts do differently with Nova.
-- **The list of results under the URL bar** keeps Nova's look entirely. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`).
+- **The list of results under the URL bar** keeps Nova's look entirely. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`). Under the Proton-shaped field it is placed as neither design places it: Nova's rounded panel, about 9 px wider than the field on each side (161.0 on Linux).
 - **The tab-group editor** gets Proton's styling on Nova's order of elements: the colour swatches above the name field.
 - **The inside of some components.** Where Nova styles an element inside a component's own tree with a rule of that component, a user stylesheet cannot undo it for that component alone. This leaves Nova's values on the find bar's fields and buttons, a row of the sidebar's tab preview, and the placing of the icon in a notification bar ([restore generation](restore-generation.md)).
 - **The sidebar** keeps Nova's rules for its box, outline, splitter, and header, because their Proton rules take colours that a user stylesheet cannot use ([user stylesheets](user-stylesheets.md)).

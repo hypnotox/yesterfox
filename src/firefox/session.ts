@@ -46,6 +46,22 @@ const FIXED_UI_PREFS = {
 };
 
 /**
+ * Waits for every one of several things done with browsers at once, and
+ * fails with the first failure only when all have ended, so that each
+ * browser has quit by then.
+ */
+export async function allEnded<Results extends readonly unknown[]>(
+  started: {
+    readonly [Index in keyof Results]: Promise<Results[Index]>;
+  },
+): Promise<Results> {
+  const ended = await Promise.allSettled(started);
+  const failed = ended.find((each) => each.status === "rejected");
+  if (failed) throw failed.reason;
+  return ended.map((each) => (each as PromiseFulfilledResult<unknown>).value) as never;
+}
+
+/**
  * Starts Firefox in the given state, brings its window into the scene asked
  * for, runs `use` with a client whose scripts run in the browser UI, and
  * quits Firefox whatever happens.

@@ -56,22 +56,29 @@ interface Instance {
 }
 
 // Browsers started by this process, so that none outlives it when it is
-// interrupted or terminated.
+// interrupted or terminated, or ends while another browser is still open,
+// as happens when one of several at once fails.
 const running = new Set<Instance>();
 let signalsHandled = false;
 
 function handleSignals(): void {
   if (signalsHandled) return;
   signalsHandled = true;
+  const endAll = () => {
+    for (const instance of running) {
+      killNow(instance);
+      removeProfile(instance.profile);
+    }
+    running.clear();
+  };
+  process.once("exit", endAll);
   for (const [signal, code] of [
     ["SIGINT", 130],
     ["SIGTERM", 143],
+    ["SIGHUP", 129],
   ] as const) {
     process.once(signal, () => {
-      for (const instance of running) {
-        killNow(instance);
-        removeProfile(instance.profile);
-      }
+      endAll();
       process.exit(code);
     });
   }

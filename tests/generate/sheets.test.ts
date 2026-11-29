@@ -136,6 +136,15 @@ describe("mergeLoadedSheets", () => {
     }
   });
 
+  it("keeps a kind unread that is a plain element in one scene and an empty host in another", () => {
+    const merged = mergeLoadedSheets([
+      probe({ elementKinds: ["sidebar-main"] }),
+      probe({ unprobedHosts: ["sidebar-main"], shadow: { "sidebar-main": [] } }),
+    ]);
+    expect(merged.unprobedHosts).toEqual(["sidebar-main"]);
+    expect(merged.elementKinds).toEqual([]);
+  });
+
   it("tells sheets without a URL apart by their text, whatever each scene called them", () => {
     const merged = mergeLoadedSheets([
       probe({
@@ -162,6 +171,12 @@ describe("mergeLoadedSheets", () => {
     expect(() =>
       mergeLoadedSheets([probe({}), probe({ texts: { "a.css": ":root { x: y }" } })]),
     ).toThrow(/different text/);
+    expect(() => mergeLoadedSheets([probe({}), probe({ documentUrl: "chrome://other" })])).toThrow(
+      /differ in the document/,
+    );
+    expect(() => mergeLoadedSheets([probe({}), probe({ longhands: {} })])).toThrow(
+      /differ in the document/,
+    );
     expect(() => mergeLoadedSheets([])).toThrow(/Nothing was probed/);
   });
 });

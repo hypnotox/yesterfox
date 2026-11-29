@@ -29,9 +29,9 @@ export interface PropertyRestore {
   readonly layers: readonly string[];
   readonly css: string;
   readonly report: {
-    /** Declarations in the stylesheet that undo one of Nova's. */
+    /** Declarations in the stylesheet that undo one of Nova's, counted once for each selector. */
     readonly cancelling: number;
-    /** Declarations in the stylesheet that state one of Proton's again. */
+    /** Declarations in the stylesheet that state one of Proton's again, counted likewise. */
     readonly replayed: number;
     /** Declarations that depend on the pref and could not be carried over. */
     readonly unsupported: readonly { url: string; selector: string; reason: string }[];
@@ -157,7 +157,7 @@ export function derivePropertyRestore(
     ) => {
       if (node.type === "decl") {
         const prop = node.prop.toLowerCase();
-        if (prop.startsWith("--") || !parents || !(prop in longhands)) return;
+        if (prop.startsWith("--") || !parents?.length || !(prop in longhands)) return;
         const sides = sidesOf(wrappers);
         const subjects: Subject[] = [];
         for (const part of parents) {
@@ -310,12 +310,14 @@ export function derivePropertyRestore(
   // Rules are written inside a rule that says which elements they are for at
   // all, once for each layer and group of properties. Rules for different
   // groups never compete, so only the order within a group has to be kept.
-  const nested = new Map<string, Map<string, Line[]>>();
+  const nested = new Map<string, Map<string, { parent: string; lines: Line[] }>>();
   const nest = (layer: string, group: string, parent: string, line: Line) => {
-    const lines = nested.get(layer) ?? new Map<string, Line[]>();
-    nested.set(layer, lines);
+    const rules = nested.get(layer) ?? new Map<string, { parent: string; lines: Line[] }>();
+    nested.set(layer, rules);
     const key = `${group}\n${parent}`;
-    lines.set(key, [...(lines.get(key) ?? []), line]);
+    const rule = rules.get(key) ?? { parent, lines: [] };
+    rules.set(key, rule);
+    rule.lines.push(line);
   };
 
   // Whatever Nova applies differently is undone wherever Nova applies it. If
@@ -347,7 +349,7 @@ export function derivePropertyRestore(
     const value = valueFor(each);
     if (!wrappers || !known || value === undefined) return;
     const layer = layerName(each.occurrence.tree, each.layer, each.important);
-    let stated = false;
+    let written = 0;
     for (const subject of each.subjects) {
       const coinciding = [...known.values()].filter((other) => mayCoincide(subject, other.subject));
       for (const kind of new Set(coinciding.map((other) => kindOf(other.tree)))) {
@@ -362,16 +364,16 @@ export function derivePropertyRestore(
           selector: `${subject.base}&${own}${subject.tail}`,
           declaration: `${each.prop}: ${value} !important`,
         });
-        stated = true;
+        written++;
       }
     }
-    if (!stated) return;
+    if (written === 0) return;
     if (each.unmodelled) {
       throw new Error(
         `A rule inside ${each.unmodelled} would have to be stated again, which is not modelled (${each.occurrence.url}).`,
       );
     }
-    replayed++;
+    replayed += written;
     if (value !== each.value) substituted.push(each);
   };
   const proton = stated.filter((each) => each.sides.proton);
@@ -393,8 +395,7 @@ export function derivePropertyRestore(
 
   let css = "";
   for (const layer of order) {
-    for (const [key, lines] of nested.get(layer) ?? []) {
-      const parent = key.slice(key.indexOf("\n") + 1);
+    for (const { parent, lines } of nested.get(layer)?.values() ?? []) {
       css += `@layer ${layer} {\n${parent} {\n${write(lines)}}\n}\n`;
     }
   }

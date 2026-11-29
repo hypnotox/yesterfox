@@ -5,7 +5,16 @@
 
 import postcss, { type Container } from "postcss";
 
-const DESCRIPTORS = new Set(["property", "font-face", "counter-style", "page"]);
+// At-rules that hold rules, and so declarations of properties. Others, such
+// as `@property` and `@keyframes`, hold descriptors or keyframes.
+const HOLDING_RULES = new Set([
+  "media",
+  "supports",
+  "container",
+  "layer",
+  "starting-style",
+  "-moz-document",
+]);
 
 /**
  * For each longhand property, how many blocks of declarations in a
@@ -36,14 +45,18 @@ export function loadedUserChrome(): DeclarationCounts | null {
         style?: CSSStyleDeclaration;
         cssRules?: CSSRuleList;
       };
-      // Descriptors of at-rules such as `@property` are not declarations of properties.
+      // Only style rules hold declarations of properties. What a rule declares
+      // after a nested rule, or inside a nested at-rule, is a rule of its own kind.
       if (style && ["CSSStyleRule", "CSSNestedDeclarations"].includes(rule.constructor.name)) {
         for (let i = 0; i < style.length; i++) {
           const name = style.item(i);
           counts[name] = (counts[name] ?? 0) + 1;
         }
       }
-      if (cssRules) walk(cssRules);
+      const holdsRules = !["CSSKeyframesRule", "CSSFontFeatureValuesRule"].includes(
+        rule.constructor.name,
+      );
+      if (cssRules && holdsRules) walk(cssRules);
     }
   };
   for (const sheet of sheets) walk(sheet.cssRules);
@@ -58,7 +71,7 @@ export function loadedUserChrome(): DeclarationCounts | null {
 export function checkLoaded(
   css: string,
   loaded: DeclarationCounts | null,
-  longhands: Readonly<Record<string, readonly string[]>> = {},
+  longhands: Readonly<Record<string, readonly string[]>>,
 ): string[] {
   if (loaded === null) return ["Firefox has not loaded the restore's stylesheet."];
   const written: Record<string, number> = {};
@@ -75,8 +88,7 @@ export function checkLoaded(
         for (const name of longhands[prop] ?? [prop]) block.add(name);
       } else if (node.type !== "comment") {
         endBlock();
-        // Descriptors of at-rules such as `@property` are not declarations of properties.
-        if (node.type === "rule" || !DESCRIPTORS.has(node.name)) walk(node);
+        if (node.type === "rule" || HOLDING_RULES.has(node.name)) walk(node);
         endBlock();
       }
     }

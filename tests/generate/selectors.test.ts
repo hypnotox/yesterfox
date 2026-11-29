@@ -108,6 +108,11 @@ describe("flattenNested", () => {
     ]);
   });
 
+  it("gives nothing for a rule nested in a pseudo-element's rule, which cannot match", () => {
+    expect(flattenNested(["#a::before"], "&:hover")).toEqual([]);
+    expect(flattenNested(["#a::before", "#b"], "&:hover, .x")).toEqual(["#b:hover", "#b .x"]);
+  });
+
   it("does not take an ampersand in an attribute value for the parent", () => {
     expect(flattenNested(["#a"], '[label="a&b"]')).toEqual(['#a [label="a&b"]']);
   });

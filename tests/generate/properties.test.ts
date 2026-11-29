@@ -50,6 +50,9 @@ describe("derivePropertyRestore", () => {
       `${DOCUMENT} | #nav-bar& { padding-inline: 8px !important }`,
     ]);
     expect(report).toMatchObject({ cancelling: 1, replayed: 2, unsupported: [], leftAlone: [] });
+    expect(
+      fromDocument(`.a, .b { color: red; } @media ${NOVA} { .a, .b { color: blue; } }`).report,
+    ).toMatchObject({ cancelling: 2, replayed: 2 });
   });
 
   it("states Proton's declarations only for elements that Nova's rules are about, in the document", () => {
@@ -163,6 +166,17 @@ describe("derivePropertyRestore", () => {
       `${DOCUMENT} | .tab > .icon&::before { content: "a" !important }`,
     ]);
     expect(nestedDeclarationsOf(css)[3]?.among).toBe(`:where(.tab > .icon)${IN_DOCUMENT}`);
+  });
+
+  it("leaves out a rule nested in a pseudo-element's rule, as Firefox does", () => {
+    const { css } = fromDocument(`
+      .tab::before { content: "a"; &:hover { content: "b"; } }
+      @media ${NOVA} { .tab::before { content: "c"; &:hover { content: "d"; } } }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .tab&::before { content: revert !important }`,
+      `${DOCUMENT} | .tab&::before { content: "a" !important }`,
+    ]);
   });
 
   it("keeps Firefox's order of precedence: its layers, then unlayered rules, then important ones the other way round", () => {

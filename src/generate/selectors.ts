@@ -76,11 +76,15 @@ function requiresHost(selector: string): boolean {
 /**
  * Writes the selector of a rule nested in another rule as one that stands on
  * its own. `parents` are the parent rule's selectors, already standing on
- * their own; undefined for a rule that is not nested.
+ * their own; undefined for a rule that is not nested. Returns nothing for a
+ * rule that cannot match: a nested rule refers to its parent's elements,
+ * never to a pseudo-element, so inside `a::before` nothing matches.
  */
-export function flattenNested(parents: readonly string[] | undefined, selector: string): string[] {
+export function flattenNested(outer: readonly string[] | undefined, selector: string): string[] {
   const parts = postcss.list.comma(selector);
-  if (!parents) return parts;
+  if (!outer) return parts;
+  const parents = outer.filter((parent) => subjectOf(parent).tail === "");
+  if (parents.length === 0) return [];
   const [only] = parents;
   const single = parents.length === 1 && only !== undefined ? only : undefined;
   const whole = single ?? `:is(${parents.join(", ")})`;

@@ -2,7 +2,13 @@
 // thing that differs from Proton.
 
 import type { Capture } from "../capture/model.ts";
-import { compareCaptures, type Difference, isEmpty, ownDifferences } from "../compare/compare.ts";
+import {
+  type Comparison,
+  compareCaptures,
+  type Difference,
+  isEmpty,
+  ownDifferences,
+} from "../compare/compare.ts";
 import {
   CLOSE_BUTTON_HEIGHT,
   PAGE_SHADOW,
@@ -58,11 +64,14 @@ export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
 // may differ from Nova only in what follows from the Proton-shaped
 // surroundings: where the part is and how wide, and what its elements
 // inherit from outside, such as the text colour that the restore puts back
-// on the root element on Windows and macOS. A paint that is worked out from
-// the element's text colour, such as the background of the selected result,
-// follows that too; it cannot be told from another change of colour, so on
-// an element whose text colour differs any one colour may. Anything else
-// there is Proton's rules applied to Nova's elements.
+// on the root element on Windows and macOS. An element's text colour follows
+// the surroundings where the element it inherits from has another text
+// colour too, and so on all the way out of the part: Nova works some text
+// colours out from the inherited one. A paint that is worked out from such
+// an element's text colour, such as the background of the selected result,
+// follows as well; it cannot be told from another change of colour, so on
+// such an element any one colour may differ. Anything else there is
+// Proton's rules applied to Nova's elements.
 export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "box.x",
   "box.y",
@@ -103,11 +112,15 @@ export interface RestoreAssessment {
   readonly sideEffects: readonly Difference[];
   /** What must not be: nothing if the restore can be relied on as far as it goes. */
   readonly problems: readonly string[];
-  /** For each problem that is about differences, all of them; a problem names only the first few. */
-  readonly evidence: readonly {
-    readonly problem: string;
-    readonly differences: readonly Difference[];
-  }[];
+  /** Everything behind each problem that comes from comparing two captures; a problem names only the first few. */
+  readonly evidence: readonly Evidence[];
+}
+
+/** What two captures differ in, behind one problem. */
+export interface Evidence extends Comparison {
+  readonly problem: string;
+  /** The two captures compared: `a` is of the first, `b` of the second. */
+  readonly between: readonly [string, string];
 }
 
 const isTokenValue = (difference: Difference) => difference.name.startsWith("--");
@@ -126,8 +139,8 @@ const isColour = (value: string) => COLOUR.test(value);
  * leaves to Nova. Nothing above is asked of them, and only there may the two
  * designs have different elements. With the restore they must have Nova's
  * tokens, as the rules they keep expect, and on Nova be as Nova has them
- * except for where they are and how wide (`FOLLOWS_SURROUNDINGS`) and for
- * what they inherit.
+ * except for what follows from the restored surroundings: see
+ * `FOLLOWS_SURROUNDINGS`.
  */
 export function assessRestore(
   evidence: RestoreEvidence,
@@ -135,11 +148,18 @@ export function assessRestore(
 ): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
   const problems: string[] = [];
-  const behind: { problem: string; differences: readonly Difference[] }[] = [];
-  const object = (problem: string, differences: readonly Difference[]) => {
-    problems.push(`${problem}: ${describe(differences)}`);
-    behind.push({ problem, differences });
+  const behind: Evidence[] = [];
+  const object = (
+    problem: string,
+    between: readonly [string, string],
+    found: Partial<Comparison>,
+  ) => {
+    const comparison = { ...NOTHING, ...found };
+    problems.push(`${problem}: ${describe(comparison, between)}`);
+    behind.push({ problem, between, ...comparison });
   };
+  const [PROTON, NOVA] = ["Proton", "Nova"];
+  const [PROTON_RESTORED, NOVA_RESTORED] = ["Proton with the restore", "Nova with the restore"];
   const id = (d: Difference) => `${d.key}\n${d.name}`;
   const leftToNova = new Set(
     [proton, nova, protonRestored, novaRestored].flatMap((capture) =>
@@ -151,36 +171,67 @@ export function assessRestore(
   const onProton = compareCaptures(proton, protonRestored);
   const changed = onProton.differences.filter(elsewhere);
   if (!isEmpty({ ...onProton, differences: changed })) {
-    object("The restore changes Proton itself", changed);
+    object("The restore changes Proton itself", [PROTON, PROTON_RESTORED], {
+      ...onProton,
+      differences: changed,
+    });
   }
 
   // A stylesheet neither adds nor removes an element.
-  if (!isEmpty({ ...compareCaptures(nova, novaRestored), differences: [] })) {
-    problems.push("Nova with the restore has other elements or properties than Nova.");
+  const onNova = compareCaptures(nova, novaRestored);
+  const otherThanNovas = { ...onNova, differences: [] };
+  if (!isEmpty(otherThanNovas)) {
+    object(
+      "Nova with the restore has other elements or properties than Nova",
+      [NOVA, NOVA_RESTORED],
+      otherThanNovas,
+    );
   }
   const after = compareCaptures(proton, novaRestored);
-  const apart = [...after.elementsOnlyInA, ...after.elementsOnlyInB].filter(
-    (key) => !leftToNova.has(key),
-  );
-  if (apart.length > 0 || after.propertiesOnlyInA.length + after.propertiesOnlyInB.length > 0) {
-    problems.push(
-      `Nova with the restore has other elements or properties than Proton: ${apart.slice(0, 3).join("; ")}.`,
+  const otherThanProtons = {
+    ...after,
+    elementsOnlyInA: after.elementsOnlyInA.filter((key) => !leftToNova.has(key)),
+    elementsOnlyInB: after.elementsOnlyInB.filter((key) => !leftToNova.has(key)),
+    differences: [],
+  };
+  if (!isEmpty(otherThanProtons)) {
+    object(
+      "Nova with the restore has other elements or properties than Proton",
+      [PROTON, NOVA_RESTORED],
+      otherThanProtons,
     );
   }
   const wrongTokens = after.differences.filter((d) => isTokenValue(d) && elsewhere(d));
   if (wrongTokens.length > 0) {
-    object("With the restore, tokens still differ from Proton's", wrongTokens);
+    object("With the restore, tokens still differ from Proton's", [PROTON, NOVA_RESTORED], {
+      differences: wrongTokens,
+    });
   }
-  const onNova = compareCaptures(nova, novaRestored);
   const inParts = onNova.differences.filter((d) => !elsewhere(d));
   const notNovas = inParts.filter(isTokenValue);
   if (notNovas.length > 0) {
-    object("In a part of the window that is left to Nova, tokens differ from Nova's", notNovas);
+    object(
+      "In a part of the window that is left to Nova, tokens differ from Nova's",
+      [NOVA, NOVA_RESTORED],
+      { differences: notNovas },
+    );
   }
-  const recoloured = new Set(
+  const otherTextColour = new Set(
     onNova.differences.filter((d) => d.name === "color").map((d) => d.key),
   );
-  const followsColour = (d: Difference) => recoloured.has(d.key) && isColour(d.a) && isColour(d.b);
+  const inheritsFrom = new Map(
+    nova.elements.map((element) => [element.key, nova.elements[element.parent]?.key]),
+  );
+  // Whether the element's text colour differs, and that of everything it
+  // inherits from up to and including the first element outside the part.
+  const recoloured = (key: string) => {
+    for (let each: string | undefined = key; each !== undefined; each = inheritsFrom.get(each)) {
+      if (!otherTextColour.has(each)) return false;
+      if (!leftToNova.has(each)) return true;
+    }
+    return false;
+  };
+  const followsColour = (d: Difference) => recoloured(d.key) && isColour(d.a) && isColour(d.b);
   const reached = ownDifferences(onNova, nova).filter(
     (d) =>
       !elsewhere(d) &&
@@ -189,7 +240,9 @@ export function assessRestore(
       !followsColour(d),
   );
   if (reached.length > 0) {
-    object("The restore changes a part of the window that is left to Nova", reached);
+    object("The restore changes a part of the window that is left to Nova", [NOVA, NOVA_RESTORED], {
+      differences: reached,
+    });
   }
 
   const scope = compareCaptures(proton, nova).differences.filter((d) => !isTokenValue(d));
@@ -210,23 +263,46 @@ export function assessRestore(
     }
   }
   if (sideEffects.length > 0) {
-    object("The restore changes what Nova had not", sideEffects);
+    object("The restore changes what Nova had not", [PROTON, NOVA_RESTORED], {
+      differences: sideEffects,
+    });
   }
   const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter(
     (d) => !NOT_RESTORED.includes(d.key),
   );
   if (unexpected.length > 0) {
-    object("The restore does not put back what Nova changes", unexpected);
+    object("The restore does not put back what Nova changes", [PROTON, NOVA_RESTORED], {
+      differences: unexpected,
+    });
   }
   return { scope, remaining, sideEffects, problems, evidence: behind };
 }
 
-function describe(differences: readonly Difference[]): string {
-  if (differences.length === 0) return "it has other elements or properties.";
+const NOTHING: Comparison = {
+  elementsOnlyInA: [],
+  elementsOnlyInB: [],
+  propertiesOnlyInA: [],
+  propertiesOnlyInB: [],
+  differences: [],
+};
+
+/** The first three of each kind of thing that two captures differ in. */
+function describe(found: Comparison, [first, second]: readonly [string, string]): string {
   const short = (value: string) => (value.length > 60 ? `${value.slice(0, 60)}…` : value);
-  const shown = differences
-    .slice(0, 3)
-    .map((d) => `${d.key} ${d.name}: ${short(d.a)} / ${short(d.b)}`);
-  const more = differences.length > 3 ? ` and ${differences.length - 3} more` : "";
-  return `${shown.join("; ")}${more}.`;
+  const some = (what: string, all: readonly string[]) =>
+    all.length === 0
+      ? []
+      : [
+          `${what}${all.slice(0, 3).join("; ")}${all.length > 3 ? ` and ${all.length - 3} more` : ""}`,
+        ];
+  return `${[
+    ...some(`elements only ${first} has: `, found.elementsOnlyInA),
+    ...some(`elements only ${second} has: `, found.elementsOnlyInB),
+    ...some(`properties only ${first} has: `, found.propertiesOnlyInA),
+    ...some(`properties only ${second} has: `, found.propertiesOnlyInB),
+    ...some(
+      "",
+      found.differences.map((d) => `${d.key} ${d.name}: ${short(d.a)} / ${short(d.b)}`),
+    ),
+  ].join(". ")}.`;
 }

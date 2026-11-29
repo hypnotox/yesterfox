@@ -132,30 +132,38 @@ describe("assessRestore", () => {
   });
 
   it("lets a part that is left to Nova move and change width with the restore, and nothing else", () => {
-    const withPart = (design: Design, x: number, height: number, display: string) =>
-      makeCapture({
-        ...elementsOf(design),
-        "#view": { marked: true, box: [x, 0, 100, height], style: { display } },
-      });
-    const scene = (x: number, height: number, display: string) => ({
-      proton: withPart(PROTON, 10, 20, "flex"),
-      nova: withPart(NOVA, 4, 40, "grid"),
-      protonRestored: withPart(PROTON, 10, 20, "flex"),
-      novaRestored: withPart(PROTON, x, height, display),
+    type Box = [number, number, number, number];
+    const withPart = (design: Design, box: Box, style: Record<string, string>) =>
+      makeCapture({ ...elementsOf(design), "#view": { marked: true, box, style } });
+    const novas = { display: "grid", width: "100px", right: "0px", height: "40px" };
+    const scene = (box: Box, style: Record<string, string>) => ({
+      proton: withPart(PROTON, [10, 5, 80, 20], { ...novas, display: "flex" }),
+      nova: withPart(NOVA, [4, 0, 100, 40], novas),
+      protonRestored: withPart(PROTON, [10, 5, 80, 20], { ...novas, display: "flex" }),
+      novaRestored: withPart(PROTON, box, { ...novas, ...style }),
     });
-    expect(assessRestore(scene(4, 40, "grid")).problems).toEqual([]);
-    expect(assessRestore(scene(9, 40, "grid")).problems).toEqual([]);
-    for (const reached of [scene(4, 60, "grid"), scene(4, 40, "flex")]) {
+    expect(assessRestore(scene([4, 0, 100, 40], {})).problems).toEqual([]);
+    const moved = scene([9, 3, 90, 40], { width: "90px", right: "10px" });
+    expect(assessRestore(moved).problems).toEqual([]);
+    for (const reached of [
+      scene([4, 0, 100, 60], {}),
+      scene([4, 0, 100, 40], { display: "flex" }),
+      scene([4, 0, 100, 40], { height: "60px" }),
+    ]) {
       const { problems, evidence } = assessRestore(reached);
       expect(problems).toHaveLength(1);
       expect(problems[0]).toMatch(/changes a part of the window that is left to Nova: #view/);
       expect(evidence).toHaveLength(1);
+      expect(evidence[0]?.between).toEqual(["Nova", "Nova with the restore"]);
       expect(evidence[0]?.differences.every((d) => d.key === "#view")).toBe(true);
     }
+  });
 
-    // What the part inherits from outside follows the restore too, and so does
-    // a paint worked out from the text colour, but only where that differs.
-    const coloured = (design: Design, outside: string, row: string, paint: string) =>
+  it("lets a text colour in a part that is left to Nova follow the surroundings, and a paint follow it", () => {
+    // The values are as a computed style gives them.
+    const [black, purple, red] = ["rgb(0, 0, 0)", "rgb(91, 91, 102)", "rgb(255, 0, 0)"];
+    const [faint, tinted, none] = ["rgba(0, 0, 0, 0.27)", "rgba(91, 91, 102, 0.27)", "none"];
+    const coloured = (design: Design, outside: string, row: string, paint: string, edge = none) =>
       makeCapture(
         {
           ...elementsOf(design),
@@ -164,25 +172,78 @@ describe("assessRestore", () => {
           "#view/row": {
             marked: true,
             parent: "#view",
-            style: { color: row, "background-color": paint },
+            style: { color: row, "background-color": paint, "border-style": edge },
           },
         },
         { inherited: ["color"] },
       );
-    const [tinted, plain] = ["color(srgb 0.2 0.1 0.3 / 0.27)", "color(srgb 0 0 0 / 0.27)"];
-    const inherited = (outside: string, row: string, paint: string) => ({
-      proton: coloured(PROTON, "black", "black", "transparent"),
-      nova: coloured(NOVA, "purple", "purple", tinted),
-      protonRestored: coloured(PROTON, "black", "black", "transparent"),
-      novaRestored: coloured(PROTON, outside, row, paint),
+    const scene = (outside: string, row: string, paint: string, edge = none) => ({
+      proton: coloured(PROTON, black, black, "rgba(0, 0, 0, 0)"),
+      nova: coloured(NOVA, purple, purple, tinted),
+      protonRestored: coloured(PROTON, black, black, "rgba(0, 0, 0, 0)"),
+      novaRestored: coloured(PROTON, outside, row, paint, edge),
     });
-    expect(assessRestore(inherited("black", "black", plain)).problems).toEqual([]);
-    expect(assessRestore(inherited("black", "red", plain)).problems.join()).toMatch(
-      /left to Nova: #view\/row color/,
-    );
-    expect(assessRestore(inherited("purple", "purple", plain)).problems.join()).toMatch(
+    const problems = (...of: Parameters<typeof scene>) => assessRestore(scene(...of)).problems;
+    // As on Windows and macOS: the restore puts the surroundings' text colour
+    // back, the row inherits it, and the row's paint is worked out from it.
+    expect(problems(black, black, faint)).toEqual([]);
+    // A text colour that Nova works out from the inherited one counts as the
+    // row's own, and follows the surroundings all the same.
+    expect(problems(black, "rgba(0, 0, 0, 0.73)", faint)).toEqual([]);
+    // As on Linux: the surroundings keep their colour, so nothing in the
+    // part may change colour.
+    expect(problems(purple, red, tinted).join()).toMatch(/left to Nova: #view\/row color/);
+    expect(problems(purple, purple, faint).join()).toMatch(
       /left to Nova: #view\/row background-color/,
     );
+    // Only colours follow a text colour, and only a value that is one colour.
+    expect(problems(black, black, faint, "solid").join()).toMatch(
+      /left to Nova: #view\/row border-style/,
+    );
+    expect(problems(black, black, `linear-gradient(${black}, ${faint})`).join()).toMatch(
+      /left to Nova: #view\/row background-color/,
+    );
+  });
+
+  it("puts everything behind a problem into the evidence, also elements that only one capture has", () => {
+    const rows = (design: Design, display: string, extra: Record<string, ElementSpec> = {}) =>
+      makeCapture({
+        ...elementsOf(design),
+        ...Object.fromEntries(
+          [1, 2, 3, 4, 5].map((n) => [`#view/row:${n}`, { marked: true, style: { display } }]),
+        ),
+        ...extra,
+      });
+    const reached = assessRestore({
+      proton: rows(PROTON, "flex"),
+      nova: rows(NOVA, "grid"),
+      protonRestored: rows(PROTON, "flex"),
+      novaRestored: rows(PROTON, "block"),
+    });
+    expect(reached.problems).toHaveLength(1);
+    expect(reached.problems[0]).toMatch(/#view\/row:3 display: grid \/ block and 2 more\.$/);
+    expect(reached.evidence[0]?.differences).toHaveLength(5);
+
+    // Two captures of Proton whose rows have other keys, as when the list
+    // was built differently in the two browsers.
+    const renamed = { "#row-9": { marked: true, style: { display: "flex" } } };
+    const onProton = assessRestore({
+      proton: rows(PROTON, "flex", { "#row-2": { marked: true, style: { display: "flex" } } }),
+      nova: rows(NOVA, "grid"),
+      protonRestored: rows(PROTON, "flex", renamed),
+      novaRestored: rows(PROTON, "grid"),
+    });
+    expect(onProton.problems).toEqual([
+      "The restore changes Proton itself: elements only Proton has: #row-2. elements only Proton with the restore has: #row-9.",
+    ]);
+    expect(onProton.evidence).toEqual([
+      expect.objectContaining({
+        between: ["Proton", "Proton with the restore"],
+        elementsOnlyInA: ["#row-2"],
+        elementsOnlyInB: ["#row-9"],
+        differences: [],
+      }),
+    ]);
   });
 
   it("has, for every scene, a known difference that only that scene shows", () => {
@@ -206,7 +267,9 @@ describe("assessRestore", () => {
     expect(assessRestore(scene(true)).problems).toEqual([]);
     const outside = assessRestore(scene(false));
     expect(outside.problems).toHaveLength(1);
-    expect(outside.problems[0]).toMatch(/other elements or properties than Proton: #view/);
+    expect(outside.problems[0]).toBe(
+      "Nova with the restore has other elements or properties than Proton: elements only Proton has: #view/span:1. elements only Nova with the restore has: #view/div:1.",
+    );
   });
 
   it("rejects captures in which the restore seems to add or remove an element", () => {

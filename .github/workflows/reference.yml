@@ -21,10 +21,16 @@ concurrency:
 
 jobs:
   reference:
+    # The name is what the protection of main requires; it does not hold the
+    # runner, so that a newer runner changes nothing there.
+    name: reference (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-2025 }
+          - { system: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

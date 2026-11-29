@@ -22,7 +22,7 @@ Two workflows run on every push to the repository; CI also runs on pull requests
 The artifact is how Windows and macOS results reach an agent, who can run only the Linux build locally:
 
 - `out/reference/`: the instrument check's reports, including the `elements.txt` and `properties.txt` from which the Windows and macOS lists under `reference/` are refreshed ([measurement](measurement.md)).
-- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a check found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
+- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a comparison of two captures found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
 
 Download a run's artifacts with `gh run download <run id>`.
 
@@ -31,9 +31,9 @@ Download a run's artifacts with `gh run download <run id>`.
 Work reaches `main` through a pull request that an agent merges once it is green ([branches and merging](../decisions/branching.md)). GitHub enforces it with branch protection on `main`, read with `gh api repos/{owner}/{repo}/branches/main/protection`:
 
 - a pull request, with no approving review;
-- the checks `gate`, `reference (ubuntu-24.04)`, `reference (windows-2025)`, and `reference (macos-15)`, each from GitHub Actions, on a branch that contains current `main`;
+- the checks `gate`, `reference (linux)`, `reference (windows)`, and `reference (macos)`, each from GitHub Actions, on a branch that contains current `main`;
 - no force-push and no deletion, for administrators too.
 
-The repository allows merge commits only and deletes a branch when its pull request is merged. The checks are those of the push to the branch; a check is named after its job and runner, so a changed runner or job name needs the protection changed with it.
+The repository allows merge commits only and deletes a branch when its pull request is merged. The checks are those of the push to the branch. A check is named after its job and not its runner, so a newer runner changes nothing here; renaming a job would, and changing these settings needs the owner's confirmation.
 
 The scheduled runs against Beta and Nightly and the guards still to build are in the [roadmap](../roadmap.md).

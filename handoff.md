@@ -29,7 +29,7 @@ Decisions made while building this, beyond the Settled direction:
 - **Sentinels** are in `src/verify/instrument.ts`: one difference each for shape, size inside a shadow tree, geometry, and paint, chosen from the differences Nova makes in all three states on all three systems.
 - **Counting.** Reports count an element's own differences: those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
 
-Next is the first generator milestone: token overrides read from the 161 files, applied to 161 with Nova on, with the Gate and No-op comparisons in default, compact, and dark states. Before it, two inputs are missing: the launcher cannot yet put a `chrome/` folder into the profile, and the installer does not expose where a build's `omni.ja` archives are.
+Next is the first generator milestone: token overrides derived from 161's own stylesheets, applied to 161 with Nova on, with the No-op comparison in default, compact, and dark states. The proposed design (a probe of the running browser for the stylesheets, then a pure "replay" derivation) and its review are under [Evidence](#evidence); the owner has seen the outline and not yet confirmed it. The launcher cannot yet put a `chrome/` folder into the profile.
 
 ## The reference
 
@@ -205,6 +205,41 @@ Not re-run, except the first item.
 - No request left the browser during a normal capture, and the dummy settings server gives the same window as the bundled settings data.
 - On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
 - The id-less `key` children of `#mainKeyset` sit at different positions on Linux and Windows, so one key names different elements on the two systems. That is harmless across systems, which are never compared, and shows what an inserted element will do across versions.
+
+### Observed while designing the generator (Linux, 161.0 release, idle window; 2026-11-29)
+
+- A script run in the browser returns every stylesheet the window loads, and `fetch` on each `chrome://` URL returns its source text. That is 317 sheet entries: 93 in the document (87 distinct URLs) and 224 in shadow roots (46 distinct URLs, 20 kinds of host element). 206 arrive through `@import`, and 26 are constructed sheets without a URL. The 103 distinct texts total about 1 MB and all parse with `postcss`. The list is the same with Nova on and off.
+- In those sheets, Nova-on blocks hold 630 token declarations (401 distinct tokens) and 406 plain-property declarations; Nova-off blocks hold 65 and 89. 352 of the 401 tokens are also declared outside Nova blocks; 49 exist only under Nova.
+- Only 14 of the 630 Nova token declarations are on `:root` alone. 524 are on selectors containing `:host`, mostly in the design-system token sheets that the document and components each load, and 524 sit inside `@layer`.
+
+### Reported by a design review of the generator (Linux, 161.0 release, idle window; not re-run)
+
+The proposed derivation is "replay": for every token Nova touches, re-emit Proton's own declarations as written, in order, with their conditions, marked `!important`. A scratch prototype gave these results, as elements with differences of their own, against a scope of 283 / 318 / 279:
+
+| Prototype | No-op: elements | Remaining: default / compact / dark |
+|---|---|---|
+| Replay as first proposed | 4 | 219 / 199 / not read |
+| Plus tokens declared only in Nova-off blocks | 4 | 82 / 82 / 82 |
+| Plus a layer for author `!important`, and `:root` dropped for shadow-only sheets | 0 | 78 / 78 / 78 |
+| Plus Nova's own declarations cancelled | 0 | 73 / 73 / 72 |
+
+What the corrections are, and other facts the generator has to respect:
+
+- **Select tokens by either polarity.** 55 tokens have their Proton value only in a `not -moz-pref` block over a base that already holds Nova's value, among them `--tab-min-height`, `--link-color`, and `--focus-outline-color`. Selecting only tokens that a Nova-on block declares leaves the tab at 32px, and can be worse than no restore: `--urlbarview-margin-inline` computes to empty when the token it refers to is declared only in `view-proton.css`.
+- **Do not flatten author `!important`.** Three replayed declarations were already important; `popup.css` sets `--panel-border-radius: 0px !important`, which then loses to `#PopupAutoComplete`. A generator-owned `@layer` order with a last layer for originally important declarations fixed it.
+- **Layers.** In `userChrome.css`, later layers and unlayered rules win among `!important` declarations; an author sheet reverses them as the specification requires (tested). Replay relies on this. Mozilla may fix it, which would invert every winner, so pin it with a two-rule guard run on each target build.
+- **A selector means different things in different trees.** The unit of replay is a sheet in a tree, not a sheet.
+  - `:root, :host` in sheets that only shadow trees load matches nothing as `:root` in the browser but is live in `userChrome.css`; 19 tokens leaked onto the root. Drop `:root` there and translate `:host` to the host's tag name, which reproduced Proton's values.
+  - 403 of the Nova-on declarations "on `:host`" are on `:root, :host(.anonymous-content-host)`, which matches no host in this window; they are in effect `:root` rules.
+  - `::part()` does not match from `userChrome.css`; `[part~=…]` does.
+  - Rules on inner selectors of shadow-only sheets would apply in every tree. Skip and list them.
+- **Nova conditions are not two-valued.** The loaded sheets hold 8 compound forms, such as `(not nova) and (-moz-platform: macos) and (prefers-contrast)` and `sidebar.verticalTabs or nova`, plus two conditional imports. One function should reduce a condition to always, never, or a remaining condition, and fail on a form it does not know.
+- **Other prefs.** 14 replayed declarations sit in media on four other prefs (`sidebar.verticalTabs`, `sidebar.revamp`, `browser.urlbar.richSuggestions.featureGate`, `widget.macos.native-popovers`). Unwrapping them would force horizontal-tab values on vertical-tab users.
+- **Token values compared within one build** located every defect above; the standard-property No-op missed the root leak.
+- **Cancelling Nova's own declarations** with `inherit !important` in a lowest layer took differing token values from 78,513 to 0.
+- **Other chrome documents.** In the Library window No-op is empty and Nova's 19 differing elements are restored, but 123 main-window tokens leak in. `@-moz-document url(chrome://browser/content/browser.xhtml)` works in `userChrome.css` if scoping is wanted.
+- **The probe matches the archives.** All 103 probed texts are byte-identical to archive files; opening the app menu, sidebar, and URL-bar view added no sheet URL; none of the 26 constructed sheets declares a token or names the pref. The probe covers 33 of the 99 CSS files that mention the pref; the rest belong to content pages, the sidebar's own document, the AI window, and similar.
+- **`env(hairline)`.** One replayed declaration uses it. Proton's value is `0.5px` at 2x.
 
 ### Reported by third-party coverage (not confirmed against Mozilla sources)
 

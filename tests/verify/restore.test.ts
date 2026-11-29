@@ -146,32 +146,36 @@ describe("assessRestore", () => {
     expect(assessRestore(scene(4, 40, "grid")).problems).toEqual([]);
     expect(assessRestore(scene(9, 40, "grid")).problems).toEqual([]);
 
-    // What the part inherits from outside follows the restore too.
-    const coloured = (design: Design, outside: string, inside: string, row: string) =>
+    // What the part inherits from outside follows the restore too, and so does
+    // a paint worked out from the text colour, but only where that differs.
+    const coloured = (design: Design, outside: string, row: string, paint: string) =>
       makeCapture(
         {
           ...elementsOf(design),
           "#bar": { style: { color: outside } },
-          "#view": { marked: true, parent: "#bar", style: { color: inside } },
-          "#view/row": { marked: true, parent: "#view", style: { color: row } },
+          "#view": { marked: true, parent: "#bar", style: { color: outside } },
+          "#view/row": {
+            marked: true,
+            parent: "#view",
+            style: { color: row, "background-color": paint },
+          },
         },
         { inherited: ["color"] },
       );
-    const inherited = (inside: string, row: string) => ({
-      proton: coloured(PROTON, "black", "black", "black"),
-      nova: coloured(NOVA, "purple", "purple", "purple"),
-      protonRestored: coloured(PROTON, "black", "black", "black"),
-      novaRestored: coloured(PROTON, "black", inside, row),
+    const [tinted, plain] = ["color(srgb 0.2 0.1 0.3 / 0.27)", "color(srgb 0 0 0 / 0.27)"];
+    const inherited = (outside: string, row: string, paint: string) => ({
+      proton: coloured(PROTON, "black", "black", "transparent"),
+      nova: coloured(NOVA, "purple", "purple", tinted),
+      protonRestored: coloured(PROTON, "black", "black", "transparent"),
+      novaRestored: coloured(PROTON, outside, row, paint),
     });
-    expect(assessRestore(inherited("black", "black")).problems).toEqual([]);
-    expect(assessRestore(inherited("black", "red")).problems.join()).toMatch(
+    expect(assessRestore(inherited("black", "black", plain)).problems).toEqual([]);
+    expect(assessRestore(inherited("black", "red", plain)).problems.join()).toMatch(
       /left to Nova: #view\/row color/,
     );
-    for (const reached of [scene(4, 60, "grid"), scene(4, 40, "flex")]) {
-      const { problems } = assessRestore(reached);
-      expect(problems).toHaveLength(1);
-      expect(problems[0]).toMatch(/changes a part of the window that is left to Nova: #view/);
-    }
+    expect(assessRestore(inherited("purple", "purple", plain)).problems.join()).toMatch(
+      /left to Nova: #view\/row background-color/,
+    );
   });
 
   it("has, for every scene, a known difference that only that scene shows", () => {

@@ -58,8 +58,11 @@ export const RESTORED_IN: Readonly<Record<string, readonly Sentinel[]>> = {
 // may differ from Nova only in what follows from the Proton-shaped
 // surroundings: where the part is and how wide, and what its elements
 // inherit from outside, such as the text colour that the restore puts back
-// on the root element on Windows and macOS. Anything else there is Proton's
-// rules applied to Nova's elements.
+// on the root element on Windows and macOS. A paint that is worked out from
+// the element's text colour, such as the background of the selected result,
+// follows that too; it cannot be told from another change of colour, so on
+// an element whose text colour differs any one colour may. Anything else
+// there is Proton's rules applied to Nova's elements.
 export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "box.x",
   "box.y",
@@ -103,6 +106,9 @@ export interface RestoreAssessment {
 }
 
 const isTokenValue = (difference: Difference) => difference.name.startsWith("--");
+const COLOUR =
+  /^(?:(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|transparent|currentcolor)$/i;
+const isColour = (value: string) => COLOUR.test(value);
 
 /**
  * Requires that the restore changes nothing on Proton, that with it every
@@ -163,8 +169,16 @@ export function assessRestore(
       `In a part of the window that is left to Nova, tokens differ from Nova's: ${describe(notNovas)}`,
     );
   }
+  const recoloured = new Set(
+    onNova.differences.filter((d) => d.name === "color").map((d) => d.key),
+  );
+  const followsColour = (d: Difference) => recoloured.has(d.key) && isColour(d.a) && isColour(d.b);
   const reached = ownDifferences(onNova, nova).filter(
-    (d) => !elsewhere(d) && !isTokenValue(d) && !FOLLOWS_SURROUNDINGS.includes(d.name),
+    (d) =>
+      !elsewhere(d) &&
+      !isTokenValue(d) &&
+      !FOLLOWS_SURROUNDINGS.includes(d.name) &&
+      !followsColour(d),
   );
   if (reached.length > 0) {
     problems.push(

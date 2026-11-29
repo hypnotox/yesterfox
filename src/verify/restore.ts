@@ -103,6 +103,11 @@ export interface RestoreAssessment {
   readonly sideEffects: readonly Difference[];
   /** What must not be: nothing if the restore can be relied on as far as it goes. */
   readonly problems: readonly string[];
+  /** For each problem that is about differences, all of them; a problem names only the first few. */
+  readonly evidence: readonly {
+    readonly problem: string;
+    readonly differences: readonly Difference[];
+  }[];
 }
 
 const isTokenValue = (difference: Difference) => difference.name.startsWith("--");
@@ -130,6 +135,11 @@ export function assessRestore(
 ): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
   const problems: string[] = [];
+  const behind: { problem: string; differences: readonly Difference[] }[] = [];
+  const object = (problem: string, differences: readonly Difference[]) => {
+    problems.push(`${problem}: ${describe(differences)}`);
+    behind.push({ problem, differences });
+  };
   const id = (d: Difference) => `${d.key}\n${d.name}`;
   const leftToNova = new Set(
     [proton, nova, protonRestored, novaRestored].flatMap((capture) =>
@@ -141,7 +151,7 @@ export function assessRestore(
   const onProton = compareCaptures(proton, protonRestored);
   const changed = onProton.differences.filter(elsewhere);
   if (!isEmpty({ ...onProton, differences: changed })) {
-    problems.push(`The restore changes Proton itself: ${describe(changed)}`);
+    object("The restore changes Proton itself", changed);
   }
 
   // A stylesheet neither adds nor removes an element.
@@ -159,15 +169,13 @@ export function assessRestore(
   }
   const wrongTokens = after.differences.filter((d) => isTokenValue(d) && elsewhere(d));
   if (wrongTokens.length > 0) {
-    problems.push(`With the restore, tokens still differ from Proton's: ${describe(wrongTokens)}`);
+    object("With the restore, tokens still differ from Proton's", wrongTokens);
   }
   const onNova = compareCaptures(nova, novaRestored);
   const inParts = onNova.differences.filter((d) => !elsewhere(d));
   const notNovas = inParts.filter(isTokenValue);
   if (notNovas.length > 0) {
-    problems.push(
-      `In a part of the window that is left to Nova, tokens differ from Nova's: ${describe(notNovas)}`,
-    );
+    object("In a part of the window that is left to Nova, tokens differ from Nova's", notNovas);
   }
   const recoloured = new Set(
     onNova.differences.filter((d) => d.name === "color").map((d) => d.key),
@@ -181,9 +189,7 @@ export function assessRestore(
       !followsColour(d),
   );
   if (reached.length > 0) {
-    problems.push(
-      `The restore changes a part of the window that is left to Nova: ${describe(reached)}`,
-    );
+    object("The restore changes a part of the window that is left to Nova", reached);
   }
 
   const scope = compareCaptures(proton, nova).differences.filter((d) => !isTokenValue(d));
@@ -204,15 +210,15 @@ export function assessRestore(
     }
   }
   if (sideEffects.length > 0) {
-    problems.push(`The restore changes what Nova had not: ${describe(sideEffects)}`);
+    object("The restore changes what Nova had not", sideEffects);
   }
   const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter(
     (d) => !NOT_RESTORED.includes(d.key),
   );
   if (unexpected.length > 0) {
-    problems.push(`The restore does not put back what Nova changes: ${describe(unexpected)}`);
+    object("The restore does not put back what Nova changes", unexpected);
   }
-  return { scope, remaining, sideEffects, problems };
+  return { scope, remaining, sideEffects, problems, evidence: behind };
 }
 
 function describe(differences: readonly Difference[]): string {

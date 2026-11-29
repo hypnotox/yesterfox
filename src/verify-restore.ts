@@ -92,6 +92,14 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
     const assessment = assessRestore({ proton, nova, protonRestored, novaRestored }, known);
     const where = `${sceneName}, ${stateName}`;
     problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
+    // A problem names its first few differences. All of them go here, since
+    // another system's failure can only be read from its reports.
+    if (assessment.evidence.length > 0) {
+      await writeFile(
+        join(outDir, `problems-${sceneName}-${stateName}.json`),
+        JSON.stringify(assessment.evidence, null, 1),
+      );
+    }
 
     const own = (differences: readonly Difference[]) =>
       ownDifferences({ ...empty, differences }, proton);

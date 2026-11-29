@@ -145,6 +145,13 @@ describe("assessRestore", () => {
     });
     expect(assessRestore(scene(4, 40, "grid")).problems).toEqual([]);
     expect(assessRestore(scene(9, 40, "grid")).problems).toEqual([]);
+    for (const reached of [scene(4, 60, "grid"), scene(4, 40, "flex")]) {
+      const { problems, evidence } = assessRestore(reached);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/changes a part of the window that is left to Nova: #view/);
+      expect(evidence).toHaveLength(1);
+      expect(evidence[0]?.differences.every((d) => d.key === "#view")).toBe(true);
+    }
 
     // What the part inherits from outside follows the restore too, and so does
     // a paint worked out from the text colour, but only where that differs.

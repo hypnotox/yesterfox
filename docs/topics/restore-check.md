@@ -1,0 +1,62 @@
+---
+type: Project Topic
+title: Restore check
+description: What npm run verify:restore enforces on the generated restore in each scene and state, what its reports hold, the results, and what the check cannot see; read before changing the check, its lists of known and unrestored differences, or relying on a pass.
+paths:
+  - 'src/verify/restore.ts'
+  - 'src/verify/loaded.ts'
+  - 'src/verify-restore.ts'
+  - 'tests/verify/restore.test.ts'
+  - 'tests/verify/loaded.test.ts'
+---
+
+# Restore check
+
+`npm run verify:restore` (`src/verify-restore.ts`) generates the restore from the pinned build on this system, installs it there, and judges what it does. It takes about two minutes on a Linux desktop. The reference build is the one place where Nova is the only thing that differs from Proton. The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
+
+## What is enforced
+
+Once, with Nova and the restore (`src/verify/loaded.ts`):
+
+- **Firefox loaded every declaration as written.** For each longhand property and each token, the number of blocks of declarations that declare it must be the same in the written stylesheet and in what Firefox parsed from `userChrome.css`. This caught a selector that Firefox rejected on Windows only.
+
+In each scene of `SCENES` ([Firefox builds](firefox-builds.md)) and each of the three states, from four captures taken at once (Proton and Nova, each with and without the restore; `assessRestore` in `src/verify/restore.ts`):
+
+- **The restore changes nothing on Proton.**
+- **Every token has Proton's value on every element,** on Proton and on Nova alike. The captures record every token the restore bears on, asked for by name. This is what catches a wrong restore whose effect is not visible in the captured scenes.
+- **The known differences are put back:** `RESTORED_IN` lists them for each scene. In the idle window they are `RESTORED`, the four sentinels of the instrument check; the page shadow is the one that only the property part restores. Every other scene also has one that shows only while the scene is open (the height of the URL bar's field above its results, the border of the notification bar, the close button in the open sidebar's header), so a scene that has quietly fallen back to the idle window fails. A scene without an entry is refused.
+- **Everything else Nova changes is put back,** except on the elements listed in `NOT_RESTORED`: the icon of a notification bar with the box around it.
+- **The restore changes nothing that Nova had not.**
+- **The restore adds and removes no element,** and Proton and Nova with the restore have the same elements except inside the parts left to Nova, where Nova's script builds others.
+- **The parts left to Nova are as Nova has them.** Elements inside a part listed in `src/generate/structure.ts` are marked in the captures and exempt from everything else above. With the restore they must have Nova's tokens, and on Nova their standard properties and boxes must be Nova's, with three exceptions that follow from the Proton-shaped surroundings. On every element of the part, where it is and how wide (`FOLLOWS_SURROUNDINGS`) may differ. So may what an element merely inherits, such as the text and accent colour that the restore puts back on the root element on Windows and macOS. And an element's text colour follows the surroundings where the element it inherits from has another text colour too, and so on up to and including the first element outside the part, since Nova works some text colours out from the inherited one; on such an element any property whose two values are each one colour may differ, text colour included, since a paint worked out from the text colour cannot be told from another change of colour. On Proton with the restore such a part is compared with nothing: it has Nova's tokens under Proton's rules there, which no user sees.
+
+When adding or changing a rule of the check, prove it by breaking the generator, not the list the check reads: emptying `BUILT_DIFFERENTLY` once seemed to show that a scene catches broken result rows, when it only removed the mark with the part. And a rule about colours is not proven on Linux, where Nova leaves the inherited colours alone; read the other systems' `problems-*.json` after the first push, all of it, before changing the rule again.
+
+`NOT_RESTORED` stands in for the accepted-differences file until that exists ([later targets](../decisions/later-targets.md)). An entry is a claim to users that something is not restored: add one only with the reason, and add it to the list in the [project topic](project.md).
+
+## Reports
+
+In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
+
+## Results
+
+On hosted runners with the 161.0 release (2026-11-29), as elements with differences of their own against Proton, with Nova alone and with the restore, in the default, compact, and dark states:
+
+| System | Idle window | URL bar's results open | Split view with a notification bar | Sidebar open |
+|---|---|---|---|---|
+| Linux | 283, 318, 279 to 0, 0, 0 | 331, 366, 327 to 0, 0, 0 | 331, 364, 327 to 1, 1, 1 | 295, 331, 291 to 0, 0, 0 |
+| Windows | 362, 394, 354 to 0, 0, 0 | 412, 444, 404 to 0, 0, 0 | 411, 441, 402 to 2, 2, 2 | 374, 407, 366 to 0, 0, 0 |
+| macOS | 378, 384, 370 to 0, 0, 0 | 428, 434, 420 to 0, 0, 0 | 427, 431, 418 to 2, 2, 2 | 390, 397, 382 to 0, 0, 0 |
+
+The first numbers count every element Nova changes, those in a part left to Nova included (57 of the 331 with the results open on Linux). The numbers after "to" leave such parts out, where the list of results stays Nova's altogether, with elements that Proton does not have. Outside them, what remains are the elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system; before reserved colours were taken through style queries, the sidebar's 3 to 5.
+
+## What the check cannot see
+
+- **Colours inside a part left to Nova, on Windows and macOS.** Nearly every element of the results list has another text colour there than on Nova, inherited from the restored surroundings, so the third exception above lets any change of a text, background or border colour inside the list pass. On Linux the surroundings keep their text colour and no colour in the list may change: red rows injected into the stylesheet fail there (tested).
+- **A scene shows little beyond itself.** Of the elements Nova changes with the URL bar's results open, only 8 outside the list differ in a way the idle window does not show; the scene reads no further stylesheet.
+- **Only four scenes are captured** ([measurement](measurement.md)). The property rules are derived for every state of the window but checked in these. Every defect an independent review found was outside the idle window, which is why the URL-bar and split-view scenes exist: a notification bar in split view that lost its borders and background, an element in the open URL bar that an inline style should have hidden, and rows of the open URL bar's results broken into three lines. Put back one at a time on Linux, each fails its scene while the idle window passes: the first fails split view, and the broken rows fail the URL-bar scene whether the list is no longer left to Nova at all or only the property part reaches into it. The hidden element is now prevented twice, by leaving alike declarations be and by leaving the results to Nova, so undoing only the first of those goes unseen.
+- **Numbers can hide a broken layout.** The broken result rows were first seen in a screenshot, not in the comparison of that time, where differing element keys hid them. Look at a screenshot of a scene before trusting its numbers, in all four variants.
+- **The check passes for wrong generators.** The review mutated the generator 21 ways. Nine mutants gave the same counts as the right generator in the idle window: the colour group's replay dropped, either order of layers reversed, important layers below normal ones, no restriction to the document, no `@-moz-document`, and the replay of Firefox's important declarations, of shadow hosts, or of pseudo-elements dropped. Whether the newer scenes tell any of them apart has not been tried; unit tests cover them.
+- **States measured once by that review and clean** for the property part, as changes to Proton, side effects, and values that are neither design's: app menu, pinned and grouped tabs, hover locks, customize mode; also the find bar and `(prefers-contrast)` for token values. With vertical tabs such values are inside `sidebar-main`, which was not probed. None of these states is in the check.
+- **Themes.** With the built-in Alpenglow theme the token part changes about 190 values on Proton itself ([roadmap](../roadmap.md)).
+- **States measured once by the review of the style queries and clean** on Linux, with the sidebar open, as nothing wrong that was right before and nothing changed on Proton: installed themes with and without sidebar colours, Alpenglow, the built-in dark theme, `prefers-contrast`, an inactive window, and `sidebar.revamp` on and off. Forced colours could not be brought about on Linux and are unmeasured, as is everything of this kind on Windows and macOS.

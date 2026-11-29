@@ -1,0 +1,127 @@
+// Checks the measuring instrument against the pinned Proton reference build
+// on this machine, in each state, and writes the comparison reports. In the
+// scenes other than the idle window it checks that captures can be repeated.
+//
+// Run with --update-reference to record this system's element and property
+// lists from the default state instead of only checking them.
+
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { captureWindow } from "./capture/capture.ts";
+import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
+import { installBuild } from "./firefox/install.ts";
+import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { SCENES, type Scene } from "./firefox/scenes.ts";
+import { allEnded } from "./firefox/session.ts";
+import {
+  checkInstrument,
+  checkRepeatable,
+  elementKeys,
+  type RecordedReference,
+} from "./verify/instrument.ts";
+import { STATES } from "./verify/states.ts";
+
+const { values: options } = parseArgs({ options: { "update-reference": { type: "boolean" } } });
+
+const root = join(import.meta.dirname, "..");
+const platform = currentPlatform();
+const pin = REFERENCE_BUILD[platform];
+const recordedDir = join(root, "reference", pin.version, platform);
+const outDir = join(root, "out", "reference");
+const binary = await installBuild(pin, platform, join(root, ".cache"));
+await rm(outDir, { recursive: true, force: true });
+await mkdir(outDir, { recursive: true });
+
+const lines = (items: readonly string[]) => `${items.join("\n")}\n`;
+const readLines = async (file: string) => (await readFile(file, "utf8")).trimEnd().split("\n");
+const readRecorded = async (): Promise<RecordedReference | undefined> => {
+  try {
+    return {
+      elements: await readLines(join(recordedDir, "elements.txt")),
+      properties: await readLines(join(recordedDir, "properties.txt")),
+    };
+  } catch {
+    return undefined;
+  }
+};
+
+const problems: string[] = [];
+const summary: Record<string, unknown> = { platform, version: pin.version };
+for (const [name, state] of Object.entries(STATES)) {
+  const proton = await captureWindow(binary, platform, { ...state, nova: false });
+  const protonAgain = await captureWindow(binary, platform, { ...state, nova: false });
+  const nova = await captureWindow(binary, platform, { ...state, nova: true });
+
+  if (name === "default") {
+    await writeFile(join(outDir, "elements.txt"), lines(elementKeys(proton)));
+    await writeFile(join(outDir, "properties.txt"), lines(proton.properties));
+    if (options["update-reference"]) {
+      await mkdir(recordedDir, { recursive: true });
+      await writeFile(join(recordedDir, "elements.txt"), lines(elementKeys(proton)));
+      await writeFile(join(recordedDir, "properties.txt"), lines(proton.properties));
+    }
+  }
+
+  const recorded = await readRecorded();
+  const found = checkInstrument({ version: pin.version, proton, protonAgain, nova, recorded });
+  problems.push(...found.map((problem) => `${name}: ${problem}`));
+
+  const scope = compareCaptures(proton, nova);
+  const own = ownDifferences(scope, proton);
+  summary[name] = {
+    elements: proton.elements.length,
+    // Elements that are not drawn, such as the content of closed menus, have
+    // no computed style. Nothing here says anything about them.
+    elementsWithoutStyle: proton.elements.filter((element) =>
+      element.style.every((value) => proton.values[value] === ""),
+    ).length,
+    properties: proton.properties.length,
+    novaDiffersFromProton: {
+      elements: countElements(scope.differences),
+      elementsNotCountingInherited: countElements(own),
+      differences: scope.differences.length,
+      differencesNotCountingInherited: own.length,
+    },
+  };
+  await writeFile(
+    join(outDir, `scope-${name}.json`),
+    JSON.stringify({ ...scope, differences: own }, null, 1),
+  );
+}
+
+// The recorded lists and the known differences are those of the idle window.
+// What the restore check needs of another scene is that the scene comes out
+// the same each time, with two browsers running at once as they do there,
+// and by another way into the scene where the scene has one.
+const scenes: Record<string, Record<string, { elements: number }>> = {};
+for (const [sceneName, scene] of Object.entries(SCENES)) {
+  if (!scene) continue;
+  const elements: Record<string, { elements: number }> = {};
+  for (const [stateName, state] of Object.entries(STATES)) {
+    const capture = (open: Scene["open"]) =>
+      captureWindow(binary, platform, { ...state, nova: false, scene: { ...scene, open } });
+    const [proton, protonAgain] = await allEnded([
+      capture(scene.open),
+      capture(scene.openOtherwise ?? scene.open),
+    ]);
+    const found = checkRepeatable(proton, protonAgain);
+    problems.push(...found.map((problem) => `${sceneName}, ${stateName}: ${problem}`));
+    // A problem names the first few things; all of them go here, since
+    // another system's failure can only be read from its reports.
+    if (found.length > 0) {
+      await writeFile(
+        join(outDir, `noise-${sceneName}-${stateName}.json`),
+        JSON.stringify(compareCaptures(proton, protonAgain), null, 1),
+      );
+    }
+    elements[stateName] = { elements: proton.elements.length };
+  }
+  scenes[sceneName] = elements;
+}
+summary.scenes = scenes;
+
+summary.problems = problems;
+await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
+console.log(JSON.stringify(summary, null, 2));
+if (problems.length > 0) process.exitCode = 1;

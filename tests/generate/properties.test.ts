@@ -1,0 +1,496 @@
+import { describe, expect, it } from "vitest";
+import { derivePropertyRestore } from "../../src/generate/properties.ts";
+import { nestedDeclarationsOf, occurrencesOf } from "../helpers/sheets.ts";
+
+const NOVA = '-moz-pref("browser.nova.enabled")';
+const CANCEL = "yesterfox-properties-cancel";
+const DOCUMENT = "yesterfox-properties-document-unlayered";
+const IN_DOCUMENT = ":where(:root, :root *)";
+
+const sides = (name: string) => ["top", "right", "bottom", "left"].map((side) => `${name}-${side}`);
+const own = (...names: string[]) => Object.fromEntries(names.map((name) => [name, [name]]));
+const LONGHANDS: Record<string, string[]> = {
+  ...own("color", "display", "content", "width", "height", "inline-size", "min-width", "opacity"),
+  ...own(...sides("padding"), ...sides("margin"), "padding-inline-start", "padding-inline-end"),
+  ...own("outline-color", "outline-style", "outline-width", "background-color"),
+  padding: sides("padding"),
+  margin: sides("margin"),
+  "padding-inline": ["padding-inline-start", "padding-inline-end"],
+  outline: ["outline-color", "outline-style", "outline-width"],
+};
+
+const derive = (
+  spec: Parameters<typeof occurrencesOf>[0],
+  reservedColors: string[] = [],
+  probed: { elementKinds?: string[]; unprobedHosts?: string[]; builtDifferently?: string[] } = {},
+) =>
+  derivePropertyRestore(occurrencesOf(spec), {
+    documentUrl: "chrome://test/content/window.xhtml",
+    elementKinds: [],
+    unprobedHosts: [],
+    builtDifferently: [],
+    longhands: LONGHANDS,
+    reservedColors,
+    ...probed,
+  });
+const fromDocument = (css: string, reservedColors: string[] = []) =>
+  derive({ document: ["browser.css"], texts: { "browser.css": css } }, reservedColors);
+/** The declarations as `layer | conditions | selector { declaration }`, without the elements they are among. */
+const lines = (css: string) =>
+  nestedDeclarationsOf(css).map(
+    (d) => `${d.layer} | ${[...d.conditions, d.selector].join(" ")} { ${d.prop}: ${d.value} }`,
+  );
+
+describe("derivePropertyRestore", () => {
+  it("undoes Nova's declaration and states again what Proton declares for those elements", () => {
+    const { css, report } = fromDocument(`
+      toolbar { padding: 4px; }
+      #nav-bar { padding-inline: 8px; }
+      @media ${NOVA} { #nav-bar { padding: 0; } }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | #nav-bar& { padding: revert !important }`,
+      `${DOCUMENT} | toolbar& { padding: 4px !important }`,
+      `${DOCUMENT} | #nav-bar& { padding-inline: 8px !important }`,
+    ]);
+    expect(report).toMatchObject({ cancelling: 1, replayed: 2, unsupported: [], leftAlone: [] });
+    expect(
+      fromDocument(`.a, .b { color: red; } @media ${NOVA} { .a, .b { color: blue; } }`).report,
+    ).toMatchObject({ cancelling: 2, replayed: 2 });
+  });
+
+  it("states Proton's declarations only for elements that Nova's rules are about, in the document", () => {
+    const { css } = fromDocument(`
+      toolbar { padding: 4px; }
+      @media ${NOVA} { #nav-bar, .tab-content[selected] { padding: 0; } }
+    `);
+    const declarations = nestedDeclarationsOf(css);
+    expect(declarations[0]?.among).toBe(IN_DOCUMENT);
+    expect(declarations.at(-1)?.among).toBe(
+      `:where(#nav-bar,\n.tab-content[selected])${IN_DOCUMENT}`,
+    );
+    expect(css.startsWith('@-moz-document url("chrome://test/content/window.xhtml") {')).toBe(true);
+  });
+
+  it("leaves out rules that cannot be about the same element, or are about other properties", () => {
+    const { css } = fromDocument(`
+      #urlbar { padding: 1px; }
+      tab { padding: 2px; }
+      toolbar { padding: 3px; margin: 4px; color: red; }
+      .any { padding: 5px; }
+      toolbar::before { padding: 6px; }
+      @media ${NOVA} { toolbar#nav-bar { padding: 0; } }
+    `);
+    expect(lines(css).slice(1)).toEqual([
+      `${DOCUMENT} | toolbar& { padding: 3px !important }`,
+      `${DOCUMENT} | .any& { padding: 5px !important }`,
+    ]);
+  });
+
+  it("treats a shorthand, its longhands, and their logical names as one thing", () => {
+    const { css } = fromDocument(`
+      .tab { padding-left: 1px; padding-inline-start: 2px; padding: 3px; margin: 4px; }
+      @media ${NOVA} { .tab { padding-inline: 0; } }
+    `);
+    expect(lines(css).map((line) => line.split("{ ")[1])).toEqual([
+      "padding-inline: revert !important }",
+      "padding-left: 1px !important }",
+      "padding-inline-start: 2px !important }",
+      "padding: 3px !important }",
+    ]);
+  });
+
+  it("gives elements that only Proton has a rule for the same replay, without undoing anything", () => {
+    const { css, report } = fromDocument(`
+      .tab { width: 10px; }
+      @media not ${NOVA} { .tab-content { inline-size: 20px; } }
+    `);
+    expect(lines(css)).toEqual([
+      `${DOCUMENT} | .tab& { width: 10px !important }`,
+      `${DOCUMENT} | .tab-content& { inline-size: 20px !important }`,
+    ]);
+    expect(report.cancelling).toBe(0);
+  });
+
+  it("never mentions the Nova pref, and keeps every other condition as written", () => {
+    const vertical = '-moz-pref("sidebar.verticalTabs")';
+    const { css } = fromDocument(`
+      @media ${NOVA} and (not ${vertical}) { .tab { color: red; } }
+      @media (prefers-contrast) { @media not ${NOVA} { .tab { color: blue; } } }
+      @supports (color: red) { @container (width > 1px) { .tab { color: green; } } }
+    `);
+    expect(css).not.toContain("browser.nova.enabled");
+    expect(lines(css)).toEqual([
+      `${CANCEL} | @media (not ${vertical}) .tab& { color: revert !important }`,
+      `${DOCUMENT} | @media (prefers-contrast) .tab& { color: blue !important }`,
+      `${DOCUMENT} | @supports (color: red) @container (width > 1px) .tab& { color: green !important }`,
+    ]);
+  });
+
+  it("undoes a declaration that Nova applies always and Proton only under a condition", () => {
+    const vertical = '-moz-pref("sidebar.verticalTabs")';
+    const { css } = fromDocument(`@media ${vertical} or ${NOVA} { .tab { color: red; } }`);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .tab& { color: revert !important }`,
+      `${DOCUMENT} | @media ${vertical} .tab& { color: red !important }`,
+    ]);
+  });
+
+  it("follows a sheet imported only with Nova off, and undoes one imported only with Nova on", () => {
+    const { css } = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { display: grid; }",
+        "view-proton.css": ".row { display: flex; }",
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .row& { display: revert !important }`,
+      `${DOCUMENT} | .row& { display: flex !important }`,
+    ]);
+  });
+
+  it("leaves be what such a pair of sheets declares alike", () => {
+    const { css, report } = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { color: red; display: grid; } .row { color: red; }",
+        "view-proton.css": ".row { color: red; display: flex; } .cell { color: red; }",
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .row& { display: revert !important }`,
+      `${CANCEL} | .row& { color: revert !important }`,
+      `${DOCUMENT} | .row& { color: red !important }`,
+      `${DOCUMENT} | .cell& { color: red !important }`,
+      `${DOCUMENT} | .row& { display: flex !important }`,
+    ]);
+    expect(report.alike).toBe(1);
+    const alone = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { color: red; }",
+        "view-proton.css": ".row { color: red; }",
+      },
+    });
+    expect(lines(alone.css)).toEqual([]);
+  });
+
+  it("reaches only kinds of element that were there when the sheets were probed", () => {
+    const { css } = derive(
+      {
+        document: ["browser.css"],
+        shadow: { "moz-button": ["button.css"] },
+        texts: {
+          "browser.css": `.tab { color: red; } @media ${NOVA} { .tab { color: blue; } }`,
+          "button.css": `:host { color: red; } @media ${NOVA} { :host { color: blue; } }`,
+        },
+      },
+      [],
+      {
+        elementKinds: ["hbox", "tab"],
+        unprobedHosts: ["sidebar-main"],
+        builtDifferently: [".view"],
+      },
+    );
+    const unslotted = ":where(:not(:is(sidebar-main) > *, :is(.view), :is(.view) *))";
+    // A `.tab` may be a `moz-button`, so each rule is also stated among the other's elements.
+    expect([...new Set(nestedDeclarationsOf(css).map((d) => d.among))]).toEqual([
+      `${IN_DOCUMENT}:where(hbox, tab)${unslotted}`,
+      `:where(*)${unslotted}`,
+      `:where(.tab)${IN_DOCUMENT}:where(hbox, tab)${unslotted}`,
+      `:where(:is(moz-button))${unslotted}`,
+    ]);
+  });
+
+  it("writes nested rules out, and keeps pseudo-elements apart from elements", () => {
+    const { css } = fromDocument(`
+      .tab {
+        &:hover { color: red; }
+        > .icon::before { content: "a"; }
+        @media ${NOVA} {
+          :root[lwtheme] & { color: blue; }
+          > .icon::before { content: "b"; }
+        }
+      }
+      .icon { content: "c"; }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | :root[lwtheme] .tab& { color: revert !important }`,
+      `${CANCEL} | .tab > .icon&::before { content: revert !important }`,
+      `${DOCUMENT} | .tab:hover& { color: red !important }`,
+      `${DOCUMENT} | .tab > .icon&::before { content: "a" !important }`,
+    ]);
+    expect(nestedDeclarationsOf(css)[3]?.among).toBe(`:where(.tab > .icon)${IN_DOCUMENT}`);
+  });
+
+  it("leaves out a rule nested in a pseudo-element's rule, as Firefox does", () => {
+    const { css } = fromDocument(`
+      .tab::before { content: "a"; &:hover { content: "b"; } }
+      @media ${NOVA} { .tab::before { content: "c"; &:hover { content: "d"; } } }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .tab&::before { content: revert !important }`,
+      `${DOCUMENT} | .tab&::before { content: "a" !important }`,
+    ]);
+  });
+
+  it("keeps Firefox's order of precedence: its layers, then unlayered rules, then important ones the other way round", () => {
+    const { css, layers } = fromDocument(`
+      @layer base, theme;
+      .tab { opacity: 1; }
+      @layer theme { .tab { opacity: 0.2; } .tab { opacity: 0.8 !important; } }
+      @layer base { .tab { opacity: 0.3; } }
+      .tab { opacity: 0.9 !important; }
+      @media ${NOVA} { .tab { opacity: 0.5; } }
+    `);
+    expect(layers).toEqual([
+      CANCEL,
+      "yesterfox-properties-document-base",
+      "yesterfox-properties-document-theme",
+      DOCUMENT,
+      "yesterfox-properties-important-document-unlayered",
+      "yesterfox-properties-important-document-theme",
+    ]);
+    const layerOf = (value: string) =>
+      nestedDeclarationsOf(css).find((d) => d.value === `${value} !important`)?.layer;
+    expect(layerOf("0.3")).toBe("yesterfox-properties-document-base");
+    expect(layerOf("0.8")).toBe("yesterfox-properties-important-document-theme");
+    expect(layerOf("0.9")).toBe("yesterfox-properties-important-document-unlayered");
+  });
+
+  it("names a shadow tree's host from the outside, below the rules of the tree around it", () => {
+    const { css, layers, report } = derive({
+      document: ["browser.css"],
+      shadow: { "moz-button": ["button.css"] },
+      texts: {
+        "browser.css": "moz-button { display: flex; }",
+        "button.css": `
+          :host { display: inline-block; }
+          .label { display: block; }
+          @media ${NOVA} { :host([type="icon"]) { display: grid; } .label { display: none; } }
+        `,
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | :is(moz-button):is([type="icon"])& { display: revert !important }`,
+      `yesterfox-properties-shadow-unlayered | :is(moz-button)& { display: inline-block !important }`,
+      `${DOCUMENT} | moz-button&${IN_DOCUMENT} { display: flex !important }`,
+    ]);
+    expect(nestedDeclarationsOf(css).map((d) => d.among)).toEqual([
+      ":where(*)",
+      ':where(:is(moz-button):is([type="icon"]))',
+      ':where(:is(moz-button):is([type="icon"]))',
+    ]);
+    expect(layers.indexOf("yesterfox-properties-shadow-unlayered")).toBeLessThan(
+      layers.indexOf(DOCUMENT),
+    );
+    expect(report.unsupported.map((u) => u.selector)).toEqual([".label"]);
+  });
+
+  it("keeps out what a shadow tree's rules reach in ways that cannot be expressed", () => {
+    const { css, report } = derive({
+      document: ["browser.css"],
+      shadow: { "moz-button": ["button.css"] },
+      texts: {
+        "browser.css": `
+          .icon { margin: 1px; }
+          moz-button { padding: 1px; }
+          @media ${NOVA} { .icon { margin: 0; } moz-button { padding: 0; } }
+        `,
+        "button.css": "::slotted(img) { margin: 2px; } :host-context(panel) { padding: 2px; }",
+      },
+    });
+    expect(nestedDeclarationsOf(css).map((d) => `${d.among} | ${d.selector}`)).toEqual([
+      `${IN_DOCUMENT}:where(:not(:is(moz-button) > *)) | .icon&`,
+      `${IN_DOCUMENT}:where(:not(:is(moz-button))) | moz-button&`,
+      `:where(.icon)${IN_DOCUMENT}:where(:not(:is(moz-button) > *)) | .icon&`,
+      `:where(moz-button)${IN_DOCUMENT}:where(:not(:is(moz-button))) | moz-button&`,
+    ]);
+    expect(report.leftAlone.map((left) => left.selector)).toEqual([
+      "::slotted(img)",
+      ":host-context(panel)",
+    ]);
+  });
+
+  it("keeps the elements of a declaration it cannot state out of the replay", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --mixed: color-mix(in srgb, -moz-headerbartext 50%, transparent); --tab-color: var(--mixed); --plain: red; }
+      .tab { color: var(--tab-color); }
+      .tab-label { color: var(--plain); }
+      body { color: -moz-headerbartext; width: env(-moz-gtk-csd-titlebar-radius); }
+      .icon { width: calc(2 * env(hairline)); }
+      @media ${NOVA} { .tab-label { color: blue; width: 0; } }
+    `,
+      ["-moz-headerbartext"],
+    );
+    const except = (selector: string) => `:where(:not(${selector}))`;
+    expect(
+      nestedDeclarationsOf(css).map((d) => `${d.among} | ${d.selector} { ${d.prop}: ${d.value} }`),
+    ).toEqual([
+      `${IN_DOCUMENT}${except(".tab")} | .tab-label& { color: revert !important }`,
+      `${IN_DOCUMENT}${except("body")} | .tab-label& { width: revert !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | .tab-label& { color: var(--plain) !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | body& { color: -moz-headerbartext !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except("body")} | .icon& { width: calc(2 * 1.0px) !important }`,
+    ]);
+    expect(report.leftAlone.map((left) => left.declaration)).toEqual([
+      "color: var(--tab-color)",
+      "width: env(-moz-gtk-csd-titlebar-radius)",
+    ]);
+    expect(report.substituted.map((changed) => changed.selector)).toEqual([".icon"]);
+    expect(report.queried).toEqual([]);
+  });
+
+  it("states a declaration that takes a possibly reserved colour once more for each such colour, under a query", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --toolbox-color: -moz-headerbartext; --tab-color: var(--toolbox-color); }
+      :root[lwtheme] { --toolbox-color: var(--lwt-text-color, currentColor); }
+      @media (forced-colors) { :root { --toolbox-color: -moz-headerbar; } }
+      .tab { color: var(--tab-color); }
+      #bar > .tab { outline: 1px solid var(--tab-color); }
+      @media ${NOVA} { .tab { color: blue; outline-color: red; } }
+    `,
+      ["-moz-headerbar", "-moz-headerbartext"],
+    );
+    // The root element has no parent to ask, so it is kept out if the rule could be about it.
+    const among = `:where(.tab)${IN_DOCUMENT}:where(:not(.tab:root))`;
+    expect(
+      nestedDeclarationsOf(css)
+        .filter((d) => d.layer === DOCUMENT)
+        .map((d) => `${d.conditions.join(" ")} | ${d.selector} { ${d.prop}: ${d.value} }`),
+    ).toEqual([
+      " | .tab& { color: var(--tab-color) !important }",
+      "@container style(--tab-color: -moz-headerbar) | .tab& { color: -moz-headerbar !important }",
+      "@container style(--tab-color: -moz-headerbartext) | .tab& { color: -moz-headerbartext !important }",
+      " | #bar > .tab& { outline: 1px solid var(--tab-color) !important }",
+      "@container style(--tab-color: -moz-headerbar) | #bar > .tab& { outline: 1px solid -moz-headerbar !important }",
+      "@container style(--tab-color: -moz-headerbartext) | #bar > .tab& { outline: 1px solid -moz-headerbartext !important }",
+    ]);
+    expect(
+      nestedDeclarationsOf(css).find((d) => d.prop === "color" && d.layer === DOCUMENT)?.among,
+    ).toBe(among);
+    // A selector with a combinator is about an element that has a parent.
+    expect(nestedDeclarationsOf(css).find((d) => d.prop === "outline")?.among).toBe(
+      `:where(.tab)${IN_DOCUMENT}`,
+    );
+    expect(report.leftAlone).toEqual([]);
+    expect(report.queried.map((each) => each.declaration)).toEqual([
+      "color: var(--tab-color)",
+      "outline: 1px solid var(--tab-color)",
+    ]);
+  });
+
+  it("keeps out the elements that declare such a token themselves, whose value need not be their parent's", () => {
+    const { css } = fromDocument(
+      `
+      :root { --bar-color: -moz-headerbar; }
+      .mini { --bar-color: white; }
+      #bar { background-color: var(--bar-color); }
+      @media ${NOVA} { #bar { background-color: blue; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    expect(nestedDeclarationsOf(css).map((d) => d.among)).toEqual([
+      `${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+      `:where(#bar)${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+      `:where(#bar)${IN_DOCUMENT}:where(:not(.mini, #bar:root))`,
+    ]);
+  });
+
+  it("does not trust a token whose value it cannot account for", () => {
+    const reserved = ["-moz-headerbar"];
+    const rule = `#a { background-color: var(--t); } @media ${NOVA} { #a { background-color: blue; } }`;
+    const leftAlone = (css: string, spec = {}) =>
+      derive(
+        { document: ["browser.css"], texts: { "browser.css": `${css} ${rule}` }, ...spec },
+        reserved,
+      ).report.leftAlone.map((left) => left.selector);
+    // A cycle, a fallback, and a declaration outside any rule that was read.
+    expect(
+      leftAlone(":root { --t: var(--u); --u: var(--t); } .x { --u: -moz-headerbar; }"),
+    ).toEqual(["#a"]);
+    expect(leftAlone(":root { --s: -moz-headerbar; --t: var(--s, var(--r)); }")).toEqual(["#a"]);
+    expect(
+      leftAlone(":root { --t: var(--s); } @keyframes k { from { --s: -moz-headerbar; } }"),
+    ).toEqual(["#a"]);
+    // A declaration on elements that a user stylesheet cannot name.
+    expect(
+      leftAlone(":root { --t: -moz-headerbar; }", {
+        shadow: { "moz-button": ["button.css"] },
+        texts: {
+          "browser.css": `:root { --t: -moz-headerbar; } ${rule}`,
+          "button.css": ".label { --t: white; }",
+        },
+      }),
+    ).toEqual(["#a"]);
+    expect(leftAlone(":root { --t: -moz-headerbar; }")).toEqual([]);
+  });
+
+  it("keeps out a pseudo-element that declares the token, and the root element only for rules about elements", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --t: -moz-headerbar; }
+      #a::before, :root::before, #other { --t: white; }
+      #a, #a::before, *::selection { background-color: var(--t); }
+      @media ${NOVA} { #a, #a::before, *::selection { background-color: blue; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    // #other cannot be the element that the queried rules are about.
+    expect(report.keptOutForQueries).toEqual(["#a::before", "#a:root", ":root::before"]);
+    const among = (pseudo: string) =>
+      nestedDeclarationsOf(css).find(
+        (d) => d.selector.endsWith(`&${pseudo}`) && d.layer === DOCUMENT,
+      )?.among;
+    expect(among("")).toContain(":where(:not(#a:root))");
+    expect(among("::before")).toContain(":where(:not(#a, :root))");
+    expect(among("::selection")).not.toContain(":not(");
+  });
+
+  it("leaves alone what a query cannot stand in for", () => {
+    const { report } = fromDocument(
+      `
+      :root { --bar-color: -moz-headerbar; --mixed: color-mix(in srgb, var(--bar-color) 50%, white); --other: red; }
+      #a { background-color: var(--mixed); }
+      #b { outline: 1px solid var(--bar-color, red); }
+      #c { background-color: color-mix(in srgb, var(--bar-color) 50%, var(--other)); }
+      #d { background-color: var(--bar-color); }
+      @media ${NOVA} { #a, #b, #c, #d { background-color: blue; outline-color: red; } }
+    `,
+      ["-moz-headerbar"],
+    );
+    expect(report.leftAlone.map((left) => left.selector)).toEqual(["#a", "#c", "#b"]);
+    expect(report.queried.map((each) => each.selector)).toEqual(["#d"]);
+  });
+
+  it("ignores properties the build does not know and declarations outside rules", () => {
+    const { css } = fromDocument(`
+      @font-face { font-family: x; }
+      @keyframes spin { to { opacity: 0; } }
+      .tab { -webkit-unknown: 1; --token: 2px; }
+      @media ${NOVA} { .tab { -webkit-unknown: 2; --token: 3px; } }
+    `);
+    expect(lines(css)).toEqual([]);
+  });
+
+  it("refuses what it does not model", () => {
+    expect(() => fromDocument(`@scope (.a) { @media ${NOVA} { .tab { color: red; } } }`)).toThrow(
+      /inside @scope/,
+    );
+    expect(() =>
+      fromDocument(`@scope (.a) { .tab { color: red; } } @media ${NOVA} { .tab { color: blue; } }`),
+    ).toThrow(/inside @scope/);
+    expect(() => fromDocument(`@layer a { @layer b { .tab { color: red; } } }`)).toThrow(
+      /Nested or unnamed cascade layers/,
+    );
+    expect(() =>
+      fromDocument(`@media not ${NOVA} { .tab { width: env(titlebar-area-width); } }`),
+    ).toThrow(/cannot be stated/);
+  });
+});

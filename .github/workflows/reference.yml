@@ -1,0 +1,61 @@
+name: Reference
+
+# On each supported system, with the pinned Firefox reference build:
+#
+# - Checks the measuring instrument: repeat captures must agree, Nova must
+#   differ from Proton in known places, and Proton's elements and properties
+#   must be exactly the recorded ones.
+# - Generates the restore from that build's own stylesheets and checks what
+#   it does to that build.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    # The name is what the protection of main requires; it does not hold the
+    # runner, so that a newer runner changes nothing there.
+    name: reference (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-2025 }
+          - { system: macos, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Restore the pinned Firefox build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: firefox-${{ runner.os }}-${{ hashFiles('src/firefox/pins.ts') }}
+      - name: Verify the reference build
+        run: npm run verify:reference
+      - name: Generate and verify the restore
+        run: npm run verify:restore
+      - name: Upload the reports and the restore
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reference-${{ matrix.os }}
+          path: out
+          if-no-files-found: ignore

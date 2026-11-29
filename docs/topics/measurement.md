@@ -1,0 +1,76 @@
+---
+type: Project Topic
+title: Measurement
+description: What a capture records, how elements are keyed and differences counted, and how the instrument check and the recorded lists under reference/ guard the instrument; read before changing capture, compare, the sentinels, the states, or the recorded lists.
+paths:
+  - 'src/capture/**'
+  - 'src/compare/**'
+  - 'src/verify/instrument.ts'
+  - 'src/verify/states.ts'
+  - 'src/verify-reference.ts'
+  - 'reference/**'
+  - 'tests/compare/**'
+  - 'tests/verify/instrument.test.ts'
+  - 'tests/helpers/capture.ts'
+---
+
+# Measurement
+
+The instrument is capture and compare. Every check of the restore has the form "this comparison is empty", so the instrument has a check of its own, `npm run verify:reference`. The reasons for measuring instead of comparing pixels are in [verification by measurement](../decisions/measured-verification.md).
+
+## What a capture records
+
+`captureWindow` in `src/capture/capture.ts` starts one browser in one state and scene and records every element of the main window, including those in shadow trees. `src/capture/model.ts` documents the format.
+
+- **Per element:** its bounding box and its computed standard properties, without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Custom properties are not recorded unless the caller names them, as the restore check does for tokens. Asking by name matters: listing custom properties through the computed style is lossy in this build (on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns; reported). Token counts from before 2026-11-29 that came from such listings may be off.
+- **Inheritance:** each element records the element it inherits from, and the capture records which properties inherit.
+- **Element keys:** the nearest ancestor with an id that is unique in its tree and that Firefox does not count up, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
+- **A mark:** elements inside a part named by a selector the caller passes are marked, which the restore check uses for the parts left to Nova.
+- **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
+- **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
+
+The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme. The scenes are `SCENES` in `src/firefox/scenes.ts` ([Firefox builds](firefox-builds.md)).
+
+## Differences
+
+`compareCaptures` in `src/compare/compare.ts` is a pure function from two captures to the elements and properties only one of them has and a flat list of differences. The unit of a difference is one element and one name: a property, or one of `box.x`, `box.y`, `box.width`, `box.height`.
+
+Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. The checks compare every difference, except that the restore check asks only for an element's own differences when it decides whether something Nova changed was left unrestored.
+
+## The instrument check
+
+In the idle window, `npm run verify:reference` captures Proton twice and Nova once in each state and requires (`src/verify/instrument.ts`):
+
+- **Repeatability:** the two captures of Proton are identical.
+- **Sensitivity:** Nova differs from Proton in the sentinels, one known difference per kind of measurement: shape (the selected tab's corner radius), size inside a shadow tree (the tab close button), geometry (the selected tab's height), and paint (the shadow around the page). They were chosen from the differences Nova makes in all three states on all three systems.
+- **Completeness:** Proton's element keys and properties are exactly those recorded in `reference/161.0/<system>/elements.txt` and `properties.txt`. The lists are complete, so they also catch a pinned build whose UI changed.
+
+In every other scene it captures Proton twice in each state, with both browsers running at once, and requires the two captures to be identical (`checkRepeatable`). The second capture enters the scene by its other way where it has one (`openOtherwise`), so that whatever depends on how the scene came about differs every time, and not only when two browsers happen to differ. When they differ, `out/reference/noise-<scene>-<state>.json` holds every element and property only one capture has and every differing value. The sentinels and the recorded lists are those of the idle window only: their keys name where elements are in that window. That a scene really shows what it claims is the scene's own duty when it opens.
+
+Refresh the recorded lists with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
+
+## What is known about the instrument
+
+On hosted runners with the 161.0 release (observed 2026-11-29):
+
+- **Ids that Firefox counts up are not identity.** The URL bar's list gives a row the next number of a counter each time it updates the row (`getUniqueId` in `UrlbarView.mjs`), so the same row is `urlbarView-row-2` in one browser and `urlbarView-row-13` in another, depending on how the results came in. Keys built on those ids made two Reference runs fail on an unchanged check, once on macOS and once on Windows, and never on Linux; an extra search before the capture reproduced it there, changing 159 keys and no value (tested). Such ids are now left out of keys, and the instrument check's second capture of that scene searches twice, which fails on every system when such an id is used in a key (tested on Linux by putting them back). When two captures of one scene hold different elements and no differing value, look for another id of this kind.
+- Two captures of Proton were identical in all three states on all three systems, and a settled window stayed identical for a further 75 seconds in both designs. Six browsers running at once on one Linux machine also gave identical captures (reported). The hosted Ubuntu runner produced the same lists and counts as a CachyOS desktop.
+- How much Nova changes, as elements with differences of their own, with all differing elements in brackets:
+
+  | System | Elements | Default | Compact | Dark |
+  |---|---|---|---|---|
+  | Linux | 2,250 | 283 (314) | 318 (349) | 279 (287) |
+  | Windows | 2,249 | 362 (1,559) | 394 (1,559) | 354 (1,559) |
+  | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
+
+- Nova changes inherited colours on Windows and macOS but not on Linux: there the accent colour and the text colour differ on the root, which every element below inherits. Work checked on Linux alone will not surface the colour restore.
+- A Reference job, with both checks in four scenes, takes about seven minutes on Linux, ten on macOS, and eleven on Windows, against a limit of twenty in the workflow. Each further scene adds one to two minutes.
+
+## Limits
+
+- **Only a few scenes of the main window.** In the idle window, 689 of the 2,250 captured elements on Linux have no computed style: the content of closed menus and panels. The other scenes open the URL bar's results, a notification bar in split view, and the sidebar. Comparisons say nothing about anything else that is closed, nor about hover and active states, the customise view, vertical tabs, or other windows.
+- **Pseudo-elements are not captured.** On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
+- **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
+- **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.
+- **Headless only.** A headed run under Xvfb differed from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element (reported, Linux). Whether headless matches a real window on Windows and macOS is unchecked.
+- **Icons need pixels.** Computed values cannot tell whether an icon renders ([verification by measurement](../decisions/measured-verification.md)).

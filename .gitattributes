@@ -1,0 +1,2 @@
+# Check out with LF on every platform, including Windows CI runners.
+* text=auto eol=lf

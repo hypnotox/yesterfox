@@ -1,0 +1,126 @@
+// Generates the restore from the pinned reference build on this machine and
+// checks, in each scene and state, what it does to that build.
+
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { captureWindow } from "./capture/capture.ts";
+import {
+  type Comparison,
+  countElements,
+  type Difference,
+  ownDifferences,
+} from "./compare/compare.ts";
+import { installBuild } from "./firefox/install.ts";
+import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { SCENES } from "./firefox/scenes.ts";
+import { allEnded, withBrowser } from "./firefox/session.ts";
+import { deriveRestore, probeBuild } from "./generate/derive.ts";
+import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
+import { writeRestore } from "./restore/restore.ts";
+import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
+import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
+import { STATES } from "./verify/states.ts";
+
+const root = join(import.meta.dirname, "..");
+const platform = currentPlatform();
+const pin = REFERENCE_BUILD[platform];
+const outDir = join(root, "out", "restore");
+const binary = await installBuild(pin, platform, join(root, ".cache"));
+await rm(outDir, { recursive: true, force: true });
+await mkdir(outDir, { recursive: true });
+
+// The probe is written first: it is what reproduces a generator that refuses.
+const probe = await probeBuild(binary, platform);
+await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
+const derived = deriveRestore(probe);
+const restore = await writeRestore(join(outDir, "chrome"), derived.parts);
+await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
+const { tokens, properties } = derived.report;
+
+const problems: string[] = [];
+const summary: Record<string, unknown> = {
+  platform,
+  version: pin.version,
+  restore: restore.marker,
+  tokensPutBack: tokens.restored,
+  tokensOnlyNovaHas: tokens.novaOnly.length,
+  tokenRulesNotCarriedOver: tokens.unsupported.length,
+  declarationsUndone: properties.cancelling,
+  declarationsStatedAgain: properties.replayed,
+  declarationsNotCarriedOver: properties.unsupported.length,
+  declarationsThatLeaveTheirElementsAlone: properties.leftAlone.length,
+  stylesheetBytes: 0,
+};
+
+const loaded = await withBrowser(
+  binary,
+  platform,
+  { nova: true, density: "normal", scheme: "light", restore },
+  (client) => client.executeScript(loadedUserChrome, []),
+);
+const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
+summary.stylesheetBytes = Buffer.byteLength(written);
+problems.push(...checkLoaded(written, loaded, probe.longhands));
+
+const empty: Comparison = {
+  elementsOnlyInA: [],
+  elementsOnlyInB: [],
+  propertiesOnlyInA: [],
+  propertiesOnlyInB: [],
+  differences: [],
+};
+for (const [sceneName, scene] of Object.entries(SCENES)) {
+  const known = RESTORED_IN[sceneName];
+  if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
+  const counts: Record<string, unknown> = {};
+  for (const [stateName, state] of Object.entries(STATES)) {
+    const capture = (nova: boolean, restored: boolean) =>
+      captureWindow(
+        binary,
+        platform,
+        { ...state, nova, ...(scene ? { scene } : {}), ...(restored ? { restore } : {}) },
+        derived.tokens,
+        BUILT_DIFFERENTLY.join(", "),
+      );
+    // The four browsers run at once; each waits for its own window to settle.
+    const [proton, nova, protonRestored, novaRestored] = await allEnded([
+      capture(false, false),
+      capture(true, false),
+      capture(false, true),
+      capture(true, true),
+    ]);
+    const assessment = assessRestore({ proton, nova, protonRestored, novaRestored }, known);
+    const where = `${sceneName}, ${stateName}`;
+    problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
+    // A problem names its first few differences. All of them go here, since
+    // another system's failure can only be read from its reports.
+    if (assessment.evidence.length > 0) {
+      await writeFile(
+        join(outDir, `problems-${sceneName}-${stateName}.json`),
+        JSON.stringify(assessment.evidence, null, 1),
+      );
+    }
+
+    const own = (differences: readonly Difference[]) =>
+      ownDifferences({ ...empty, differences }, proton);
+    counts[stateName] = {
+      elementsNovaChanges: countElements(own(assessment.scope)),
+      elementsStillDifferent: countElements(own(assessment.remaining)),
+      elementsMovedByWhatRemains: countElements(assessment.sideEffects),
+    };
+    await writeFile(
+      join(outDir, `remaining-${sceneName}-${stateName}.json`),
+      JSON.stringify(
+        { remaining: own(assessment.remaining), sideEffects: assessment.sideEffects },
+        null,
+        1,
+      ),
+    );
+  }
+  summary[sceneName] = counts;
+}
+
+summary.problems = problems;
+await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
+console.log(JSON.stringify(summary, null, 2));
+if (problems.length > 0) process.exitCode = 1;

@@ -1,0 +1,51 @@
+/** Geometry and computed style of every element of the browser UI, in one state. */
+export interface Capture {
+  readonly firefox: { readonly version: string; readonly buildId: string; readonly os: string };
+  /** What the browser reports about its own state, to check against what was asked for. */
+  readonly state: {
+    readonly novaEnabled: boolean;
+    readonly density: string;
+    readonly darkScheme: boolean;
+    /** The marker of the restore the browser has loaded; empty if it has loaded none. */
+    readonly restoreMarker: string;
+    readonly width: number;
+    readonly height: number;
+  };
+  /**
+   * Names of the CSS properties recorded for every element: every standard
+   * property except logical aliases such as `block-size`, whose values the
+   * physical properties already carry, sorted, and then any custom
+   * properties the capture was asked to record as well.
+   */
+  readonly properties: readonly string[];
+  /** For each entry of `properties`, whether an element inherits it from its parent by default. */
+  readonly inherited: readonly boolean[];
+  /** Every distinct property value; elements refer to values by index. */
+  readonly values: readonly string[];
+  readonly elements: readonly CapturedElement[];
+}
+
+export interface CapturedElement {
+  /**
+   * Identifies the element across captures: the nearest ancestor with an id
+   * that is unique in its tree and that Firefox does not count up, then a
+   * path of tag names and positions.
+   * `>>` steps into a shadow tree. Unique within a capture.
+   */
+  readonly key: string;
+  /** Index in `elements` of the element this one inherits from; -1 for the root. */
+  readonly parent: number;
+  /** x, y, width, height of the bounding box, in CSS pixels. */
+  readonly box: readonly [number, number, number, number];
+  /** For each entry of `properties`, the index of its computed value in `values`. */
+  readonly style: readonly number[];
+  /**
+   * Whether the element, or one that it is inside of, matches the selector
+   * the capture was asked to mark. Being inside includes being in the shadow
+   * tree of such an element.
+   */
+  readonly marked: boolean;
+}
+
+/** The names under which the four numbers of `box` appear in comparisons. */
+export const BOX_NAMES = ["box.x", "box.y", "box.width", "box.height"] as const;

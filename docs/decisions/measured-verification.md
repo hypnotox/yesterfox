@@ -1,0 +1,33 @@
+---
+type: Architecture Decision
+title: Verification by measurement
+description: A harness measures headless Firefox and compares computed properties and boxes against the hash-pinned Proton reference captured in the same job, never pixels and never committed fixtures; read before changing what is captured, compared, or enforced.
+decision_status: active
+status: stable
+---
+
+# Decision: verification by measurement
+
+Agreed with the owner in outline on 2026-11-28, revised the same day after an independent check, and in effect for Firefox 161: `npm run verify:reference` and `npm run verify:restore` pass on Linux, Windows, and macOS. What applies to targets after 161 is in [later targets](later-targets.md).
+
+## Decision and rationale
+
+- **Verification is the core of the project.** A harness drives headless Firefox, measures the UI, and asserts that Nova plus the generated restore matches the pinned Proton reference.
+- **Compare measurements, not pixels.** "Tab height expected 36, got 32" is actionable; a pixel difference between two Firefox versions never is.
+- **Three building blocks.** *Generate* writes the restore. *Capture* starts one Firefox in one state and records its measurements. *Compare* is a pure function from two captures to a list of differences.
+- **The reference is captured live** from the hash-pinned 161.0 build in the same job as what is compared with it, not read from committed fixtures.
+- **Standard properties, not custom properties,** are what is compared between builds. Token values are compared only within the reference build, where they locate a wrong restore whose effect is not visible in the captured states.
+- **The comparisons.** *Noise*: Proton against Proton, must be empty. *Scope*: Nova against Proton, what there is to restore. *Remaining*: Nova with the restore against Proton. *Gate*: Remaining minus what is accepted as not restored, must be empty. *No-op*: Proton with the restore against Proton, must be empty.
+- **Three states from the start:** default, compact density, and dark scheme.
+- **Guard against an instrument that measures nothing.** Every check has the form "this comparison is empty", which an instrument that measures nothing also satisfies. So each capture proves the restore loaded through a marker property, Scope must contain known differences, and committed lists of the reference's elements and properties keep the capture from shrinking unnoticed.
+
+## Consequences
+
+- A fix can be judged by a number, and a regression report can name the element and the property.
+- Only what a capture shows is verified. So far that is the main window in a few scenes; most closed menus and panels, hover states, and other windows are not measured ([measurement](../topics/measurement.md), [restore check](../topics/restore-check.md)).
+- Computed values cannot tell whether an icon renders. An SVG served from the profile's `chrome/` folder rendered black as a toolbar icon unless `svg.context-properties.content.enabled` was true, with an identical computed `list-style-image` (reported). The icon part needs a pixel probe; a canvas `drawWindow` probe worked headless in the browser UI (reported).
+
+## Material alternatives
+
+- **Pixel comparison of screenshots:** rejected as above. Screenshots stay useful to a person or agent looking at one state, and found a defect the numbers hid ([restore check](../topics/restore-check.md)).
+- **Committed fixtures of the reference:** not chosen; the reference is captured live instead. A full capture including custom properties was 94 MB per state, and about 1.2 MB with tokens stored once and only differing standard properties per element (reported).

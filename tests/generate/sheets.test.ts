@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { nameOf, occurrencesOf } from "../helpers/sheets.ts";
+
+describe("sheetOccurrences", () => {
+  it("puts an imported sheet ahead of the sheet that imports it, with the import's condition", () => {
+    const occurrences = occurrencesOf({
+      document: ["browser.css"],
+      texts: {
+        "browser.css":
+          '@import url("urlbar/view.css") not -moz-pref("browser.nova.enabled");\n@import "tokens.css";\n:root {}',
+        "urlbar/view.css": '@import url("../shared.css");',
+        "shared.css": "",
+        "tokens.css": "",
+      },
+    });
+    expect(occurrences.map(nameOf)).toEqual([
+      "shared.css",
+      "urlbar/view.css",
+      "tokens.css",
+      "browser.css",
+    ]);
+    expect(occurrences.map((o) => o.importConditions)).toEqual([
+      ['not -moz-pref("browser.nova.enabled")'],
+      ['not -moz-pref("browser.nova.enabled")'],
+      [],
+      [],
+    ]);
+    expect(occurrences.every((o) => o.tree === "document")).toBe(true);
+  });
+
+  it("lists a sheet of several kinds of shadow tree once, in an order all of them agree with", () => {
+    const occurrences = occurrencesOf({
+      shadow: {
+        "moz-button": ["moz-button.css", "shared.css"],
+        "moz-checkbox": ["common.css", "shared.css"],
+        "moz-toggle": ["common.css", "moz-toggle.css", "shared.css"],
+      },
+      texts: { "moz-button.css": "", "shared.css": "", "common.css": "", "moz-toggle.css": "" },
+    });
+    expect(occurrences.map(nameOf)).toEqual([
+      "moz-button.css",
+      "common.css",
+      "moz-toggle.css",
+      "shared.css",
+    ]);
+    expect(occurrences.map((o) => o.tree)).toEqual([
+      { hosts: ["moz-button"] },
+      { hosts: ["moz-checkbox", "moz-toggle"] },
+      { hosts: ["moz-toggle"] },
+      { hosts: ["moz-button", "moz-checkbox", "moz-toggle"] },
+    ]);
+  });
+
+  it("refuses what it cannot lay out", () => {
+    const texts = { "a.css": "", "b.css": "" };
+    expect(() =>
+      occurrencesOf({ shadow: { one: ["a.css", "b.css"], two: ["b.css", "a.css"] }, texts }),
+    ).toThrow(/conflicting orders/);
+    expect(() =>
+      occurrencesOf({
+        document: ["a.css"],
+        texts: { "a.css": '@import "b.css" layer(x);', "b.css": "" },
+      }),
+    ).toThrow(/not modelled/);
+    expect(() =>
+      occurrencesOf({ document: ["a.css"], texts: { "a.css": '@import "missing.css";' } }),
+    ).toThrow(/no text/);
+  });
+});

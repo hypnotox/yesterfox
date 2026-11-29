@@ -1,5 +1,6 @@
 import type { Platform } from "../firefox/pins.ts";
 import { type BrowserConfig, SCRIPT_TIMEOUT_MS, withBrowser } from "../firefox/session.ts";
+import { MARKER_PROPERTY } from "../restore/restore.ts";
 import type { Capture } from "./model.ts";
 import { snapshotWhenStable } from "./snapshot.ts";
 
@@ -11,8 +12,9 @@ const SETTLE_BUDGET_MS = SCRIPT_TIMEOUT_MS / 2;
 
 /**
  * Starts Firefox in the given state and captures its idle main window once
- * the UI has settled. Fails if the browser is not in the state asked for, or
- * if two elements share a key.
+ * the UI has settled. Fails if the browser is not in the state asked for,
+ * which includes having loaded the restore asked for and no other, or if two
+ * elements share a key.
  */
 export async function captureWindow(
   binary: string,
@@ -24,6 +26,7 @@ export async function captureWindow(
       SETTLE_INTERVAL_MS,
       SETTLE_REPEATS,
       SETTLE_BUDGET_MS,
+      MARKER_PROPERTY,
     ]),
   );
 
@@ -31,9 +34,11 @@ export async function captureWindow(
   if (
     state.novaEnabled !== config.nova ||
     state.density !== config.density ||
-    state.darkScheme !== (config.scheme === "dark")
+    state.darkScheme !== (config.scheme === "dark") ||
+    state.restoreMarker !== (config.restore?.marker ?? "")
   ) {
-    const asked = `nova ${config.nova}, density ${config.density}, scheme ${config.scheme}`;
+    const restore = config.restore ? `restore ${config.restore.marker}` : "no restore";
+    const asked = `nova ${config.nova}, density ${config.density}, scheme ${config.scheme}, ${restore}`;
     throw new Error(`Asked for ${asked}; the browser reports ${JSON.stringify(state)}.`);
   }
   const keys = new Set<string>();

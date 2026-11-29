@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -14,6 +14,8 @@ export interface LaunchOptions {
   readonly prefs: Readonly<Record<string, PrefValue>>;
   /** Extra environment variables for the browser process. */
   readonly env?: Readonly<Record<string, string>>;
+  /** A folder to copy into the profile as its `chrome` folder. */
+  readonly chromeDir?: string;
   readonly startupTimeoutMs?: number;
 }
 
@@ -87,6 +89,7 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
     .map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`)
     .join("");
   await writeFile(join(profile, "user.js"), userJs);
+  if (options.chromeDir) await cp(options.chromeDir, join(profile, "chrome"), { recursive: true });
 
   const child = spawn(
     options.binary,

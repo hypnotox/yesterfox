@@ -26,6 +26,7 @@ npm ci
 npm run check              # lint, type check, tests
 npm run format             # apply formatting and safe lint fixes
 npm run verify:reference   # check the measuring instrument against Firefox 161.0
+npm run verify:restore     # generate the restore from Firefox 161.0 and check it there
 ```
 
 TypeScript files run directly under Node, with no build step.

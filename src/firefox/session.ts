@@ -1,4 +1,5 @@
 import { MarionetteClient } from "../marionette/client.ts";
+import type { Restore } from "../restore/restore.ts";
 import { launchFirefox } from "./launch.ts";
 import type { Platform } from "./pins.ts";
 
@@ -7,6 +8,8 @@ export interface BrowserConfig {
   readonly nova: boolean;
   readonly density: "normal" | "compact";
   readonly scheme: "light" | "dark";
+  /** A restore to install in the profile. */
+  readonly restore?: Restore;
 }
 
 /** How long one script may run in the browser. */
@@ -53,6 +56,7 @@ export async function withBrowser<Result>(
     binary,
     platform,
     env: FIXED_UI_ENV,
+    ...(config.restore ? { chromeDir: config.restore.dir } : {}),
     prefs: {
       ...FIXED_UI_PREFS,
       "browser.nova.enabled": config.nova,

@@ -19,6 +19,7 @@ export async function snapshotWhenStable(
   intervalMs: number,
   repeats: number,
   budgetMs: number,
+  markerProperty: string,
 ): Promise<Capture> {
   const snapshot = (): Capture => {
     const rootStyle = getComputedStyle(document.documentElement);
@@ -108,6 +109,7 @@ export async function snapshotWhenStable(
         novaEnabled: Services.prefs.getBoolPref("browser.nova.enabled"),
         density: document.documentElement.getAttribute("uidensity") ?? "normal",
         darkScheme: matchMedia("(prefers-color-scheme: dark)").matches,
+        restoreMarker: rootStyle.getPropertyValue(markerProperty).trim(),
         width: innerWidth,
         height: innerHeight,
       },

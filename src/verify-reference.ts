@@ -11,14 +11,8 @@ import { captureWindow } from "./capture/capture.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
-import type { BrowserConfig } from "./firefox/session.ts";
 import { checkInstrument, elementKeys, type RecordedReference } from "./verify/instrument.ts";
-
-const STATES: Readonly<Record<string, Omit<BrowserConfig, "nova">>> = {
-  default: { density: "normal", scheme: "light" },
-  compact: { density: "compact", scheme: "light" },
-  dark: { density: "normal", scheme: "dark" },
-};
+import { STATES } from "./verify/states.ts";
 
 const { values: options } = parseArgs({ options: { "update-reference": { type: "boolean" } } });
 

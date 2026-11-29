@@ -14,12 +14,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test",
-    "verify:reference": "node src/verify-reference.ts"
+    "verify:reference": "node src/verify-reference.ts",
+    "verify:restore": "node src/verify-restore.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "postcss": "^8.5.34"
   }
 }

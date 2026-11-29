@@ -6,6 +6,8 @@ export interface Capture {
     readonly novaEnabled: boolean;
     readonly density: string;
     readonly darkScheme: boolean;
+    /** The marker of the restore the browser has loaded; empty if it has loaded none. */
+    readonly restoreMarker: string;
     readonly width: number;
     readonly height: number;
   };

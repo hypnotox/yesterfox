@@ -37,6 +37,7 @@ export function makeCapture(
       novaEnabled: false,
       density: "normal",
       darkScheme: false,
+      restoreMarker: "",
       width: spec.width ?? 1280,
       height: 800,
     },

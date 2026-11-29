@@ -16,34 +16,39 @@ export interface Sentinel {
   readonly nova?: string;
 }
 
+export const TAB_RADIUS: Sentinel = {
+  what: "corner radius of the selected tab",
+  key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/vbox:1",
+  name: "border-top-left-radius",
+  proton: "8px",
+  nova: "24px",
+};
+export const CLOSE_BUTTON_HEIGHT: Sentinel = {
+  what: "minimum height of the tab close button, in a shadow tree",
+  key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/hbox:1/moz-button:1>>#main-button/span:1",
+  name: "min-height",
+  proton: "24px",
+  nova: "20px",
+};
+export const TAB_BOX_HEIGHT: Sentinel = {
+  what: "height of the selected tab's box",
+  key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/vbox:1",
+  name: "box.height",
+};
+export const PAGE_SHADOW: Sentinel = {
+  what: "shadow around the page",
+  key: "#tabbrowser-tabpanels/hbox:2/box:1",
+  name: "box-shadow",
+  nova: "none",
+};
+
 // One per kind of measurement: shape, size inside a shadow tree, geometry
 // and paint. Losing a whole kind then fails the check.
 export const SENTINELS: readonly Sentinel[] = [
-  {
-    what: "corner radius of the selected tab",
-    key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/vbox:1",
-    name: "border-top-left-radius",
-    proton: "8px",
-    nova: "24px",
-  },
-  {
-    what: "minimum height of the tab close button, in a shadow tree",
-    key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/hbox:1/moz-button:1>>#main-button/span:1",
-    name: "min-height",
-    proton: "24px",
-    nova: "20px",
-  },
-  {
-    what: "height of the selected tab's box",
-    key: "#tabbrowser-arrowscrollbox/tab:1/stack:1/vbox:1",
-    name: "box.height",
-  },
-  {
-    what: "shadow around the page",
-    key: "#tabbrowser-tabpanels/hbox:2/box:1",
-    name: "box-shadow",
-    nova: "none",
-  },
+  TAB_RADIUS,
+  CLOSE_BUTTON_HEIGHT,
+  TAB_BOX_HEIGHT,
+  PAGE_SHADOW,
 ];
 
 /** What the repository records about the reference build on one system. */

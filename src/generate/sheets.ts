@@ -5,8 +5,8 @@ import postcss, { type Root } from "postcss";
 import type { Platform } from "../firefox/pins.ts";
 import { withBrowser } from "../firefox/session.ts";
 
-/** What the browser reports. Sheets are named by URL; those without one get a made-up name. */
-export interface SheetProbe {
+/** What the browser reports about its stylesheets. Sheets are named by URL; those without one get a made-up name. */
+export interface LoadedSheets {
   readonly documentUrl: string;
   /** The document's own stylesheets, in the order they apply. */
   readonly document: readonly string[];
@@ -18,7 +18,33 @@ export interface SheetProbe {
   readonly shadow: Readonly<Record<string, readonly (readonly string[])[]>>;
   /** Source text of every sheet named above and of every sheet one of them imports. */
   readonly texts: Readonly<Record<string, string>>;
+  /**
+   * For every CSS property name the build knows, aliases and shorthands
+   * included, the longhand properties that a declaration of it sets.
+   */
+  readonly longhands: Readonly<Record<string, readonly string[]>>;
 }
+
+/** Everything the generator asks a running browser. */
+export interface SheetProbe extends LoadedSheets {
+  /**
+   * Colour keywords in the sheets that only Firefox's own stylesheets may
+   * use, such as `-moz-headerbar`. A user stylesheet may write them out, but
+   * a declaration of its own that receives one through `var()` is invalid.
+   */
+  readonly reservedColors: readonly string[];
+}
+
+// Provided by Firefox to scripts that run in the browser UI.
+declare const InspectorUtils: {
+  getCSSPropertyNames(options: {
+    includeAliases: boolean;
+    includeShorthands: boolean;
+    includeExperimentals: boolean;
+  }): string[];
+  getSubpropertiesForCSSProperty(name: string): string[];
+  supports(declaration: string, options: { chrome: boolean }): boolean;
+};
 
 /** The tree a sheet applies in: the document, or the shadow trees of these kinds of element. */
 export type Tree = "document" | { readonly hosts: readonly string[] };
@@ -33,7 +59,7 @@ export interface SheetOccurrence {
 }
 
 /** Runs inside Firefox, in the browser window. */
-export async function collectSheets(): Promise<SheetProbe> {
+export async function collectSheets(): Promise<LoadedSheets> {
   const texts: Record<string, string> = {};
   const toFetch = new Set<string>();
   const unnamed = new Map<CSSStyleSheet, string>();
@@ -82,7 +108,43 @@ export async function collectSheets(): Promise<SheetProbe> {
   visit(document);
 
   for (const url of toFetch) texts[url] = await (await fetch(url)).text();
-  return { documentUrl: document.documentURI, document: ofDocument, shadow, texts };
+
+  const longhands: Record<string, string[]> = {};
+  const names = InspectorUtils.getCSSPropertyNames({
+    includeAliases: true,
+    includeShorthands: true,
+    includeExperimentals: true,
+  });
+  for (const name of names) {
+    try {
+      longhands[name] = InspectorUtils.getSubpropertiesForCSSProperty(name);
+    } catch {
+      // Firefox does not answer for some properties of its own, which are longhands.
+      longhands[name] = [name];
+    }
+  }
+  return { documentUrl: document.documentURI, document: ofDocument, shadow, texts, longhands };
+}
+
+/** Returns those of the words that are colours in Firefox's own stylesheets only. Runs inside Firefox. */
+export function reservedColorsAmong(words: string[]): string[] {
+  const isColor = (word: string, chrome: boolean) =>
+    InspectorUtils.supports(`color: ${word}`, { chrome });
+  return words.filter((word) => isColor(word, true) && !isColor(word, false));
+}
+
+/** Every word that stands in the value of some declaration of the sheets. */
+export function wordsInValues(texts: Readonly<Record<string, string>>): string[] {
+  const words = new Set<string>();
+  for (const [url, text] of Object.entries(texts)) {
+    postcss.parse(text, { from: url }).walkDecls((declaration) => {
+      const bare = declaration.value.replace(/"[^"]*"|'[^']*'|url\([^)]*\)/g, " ");
+      for (const [word] of bare.matchAll(/(?<![\w#.-])-?[a-zA-Z_][\w-]*(?![\w-]*\()/g)) {
+        words.add(word);
+      }
+    });
+  }
+  return [...words].sort();
 }
 
 /** Asks the given build, with Proton showing, which stylesheets its main window loads. */
@@ -91,7 +153,13 @@ export function probeSheets(binary: string, platform: Platform): Promise<SheetPr
     binary,
     platform,
     { nova: false, density: "normal", scheme: "light" },
-    (client) => client.executeScript(collectSheets, []),
+    async (client) => {
+      const sheets = await client.executeScript(collectSheets, []);
+      const reservedColors = await client.executeScript(reservedColorsAmong, [
+        wordsInValues(sheets.texts),
+      ]);
+      return { ...sheets, reservedColors };
+    },
   );
 }
 
@@ -189,4 +257,27 @@ export function sheetOccurrences(probe: SheetProbe): SheetOccurrence[] {
     });
   }
   return occurrences;
+}
+
+/** The namespace prefixes that the sheets declare. Their selectors are carried over with them. */
+export function namespacesOf(occurrences: readonly SheetOccurrence[]): Record<string, string> {
+  const namespaces: Record<string, string> = {};
+  for (const occurrence of occurrences) {
+    occurrence.root.walkAtRules("namespace", (rule) => {
+      const match = /^(?:([\w-]+)\s+)?(?:url\(\s*)?["']?([^"')\s]+)["']?\s*\)?$/.exec(
+        rule.params.trim(),
+      );
+      if (!match?.[2])
+        throw new Error(`Cannot read @namespace ${rule.params} in ${occurrence.url}`);
+      const [, prefix, url] = match;
+      // A default namespace narrows unprefixed selectors to its elements. That
+      // is not carried over: such selectors match any namespace in the restore.
+      if (prefix === undefined) return;
+      if ((namespaces[prefix] ?? url) !== url) {
+        throw new Error(`Stylesheets declare the namespace prefix ${prefix} differently.`);
+      }
+      namespaces[prefix] = url;
+    });
+  }
+  return namespaces;
 }

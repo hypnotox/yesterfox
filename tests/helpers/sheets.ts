@@ -21,6 +21,8 @@ export function occurrencesOf(spec: {
       Object.entries(spec.shadow ?? {}).map(([host, names]) => [host, [names.map(url)]]),
     ),
     texts: Object.fromEntries(Object.entries(spec.texts).map(([name, text]) => [url(name), text])),
+    longhands: {},
+    reservedColors: [],
   };
   return sheetOccurrences(probe);
 }
@@ -61,6 +63,49 @@ export function declarationsOf(css: string): FlatDeclaration[] {
         flat.media.unshift((node as postcss.AtRule).params);
     }
     flat.selector = selectors.join(" ");
+    found.push(flat);
+  });
+  return found;
+}
+
+export interface NestedDeclaration {
+  layer: string | undefined;
+  /** The conditions around the rule, outermost first, such as `@media (prefers-contrast)`. */
+  conditions: string[];
+  /** The selector of the rule that the declaration's own rule is nested in. */
+  among: string;
+  selector: string;
+  prop: string;
+  value: string;
+}
+
+/** Every declaration of rules that are nested in a rule saying which elements they are for. */
+export function nestedDeclarationsOf(css: string): NestedDeclaration[] {
+  const found: NestedDeclaration[] = [];
+  postcss.parse(css).walkDecls((declaration) => {
+    const flat: NestedDeclaration = {
+      layer: undefined,
+      conditions: [],
+      among: "",
+      selector: "",
+      prop: declaration.prop,
+      value: declaration.value + (declaration.important ? " !important" : ""),
+    };
+    const selectors: string[] = [];
+    for (
+      let node = declaration.parent;
+      node && node.type !== "root";
+      node = node.parent as typeof node
+    ) {
+      if (node.type === "rule") selectors.unshift((node as postcss.Rule).selector);
+      else if ((node as postcss.AtRule).name === "layer")
+        flat.layer = (node as postcss.AtRule).params;
+      else if ((node as postcss.AtRule).name !== "-moz-document")
+        flat.conditions.unshift(
+          `@${(node as postcss.AtRule).name} ${(node as postcss.AtRule).params}`.trim(),
+        );
+    }
+    [flat.among, flat.selector] = [selectors[0] ?? "", selectors[1] ?? ""];
     found.push(flat);
   });
   return found;

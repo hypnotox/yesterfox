@@ -3,10 +3,16 @@
 // prefix, without a word, and the UI that the rule was for may not be on
 // screen in any captured state.
 
-import postcss from "postcss";
+import postcss, { type Container } from "postcss";
 
-/** For each custom property, how many declarations of it a stylesheet holds. */
-export type TokenCounts = Readonly<Record<string, number>>;
+const DESCRIPTORS = new Set(["property", "font-face", "counter-style", "page"]);
+
+/**
+ * For each longhand property, how many blocks of declarations in a
+ * stylesheet declare it. A block is what a rule declares up to its first
+ * nested rule, or between two nested rules, or after the last.
+ */
+export type DeclarationCounts = Readonly<Record<string, number>>;
 
 // Provided by Firefox to scripts that run in the browser UI.
 declare const InspectorUtils: {
@@ -14,10 +20,11 @@ declare const InspectorUtils: {
 };
 
 /**
- * Counts the custom property declarations of the profile's userChrome.css as
- * Firefox has parsed it; null if it has loaded none. Runs inside Firefox.
+ * Counts, for each property, the rules of the profile's userChrome.css that
+ * declare it, as Firefox has parsed the stylesheet; null if it has loaded
+ * none. Runs inside Firefox.
  */
-export function loadedUserChrome(): TokenCounts | null {
+export function loadedUserChrome(): DeclarationCounts | null {
   const sheets = InspectorUtils.getAllStyleSheets(document, false).filter((sheet) =>
     (sheet.href ?? "").endsWith("/chrome/userChrome.css"),
   );
@@ -29,9 +36,12 @@ export function loadedUserChrome(): TokenCounts | null {
         style?: CSSStyleDeclaration;
         cssRules?: CSSRuleList;
       };
-      for (let i = 0; i < (style?.length ?? 0); i++) {
-        const name = style?.item(i) ?? "";
-        if (name.startsWith("--")) counts[name] = (counts[name] ?? 0) + 1;
+      // Descriptors of at-rules such as `@property` are not declarations of properties.
+      if (style && ["CSSStyleRule", "CSSNestedDeclarations"].includes(rule.constructor.name)) {
+        for (let i = 0; i < style.length; i++) {
+          const name = style.item(i);
+          counts[name] = (counts[name] ?? 0) + 1;
+        }
       }
       if (cssRules) walk(cssRules);
     }
@@ -40,14 +50,39 @@ export function loadedUserChrome(): TokenCounts | null {
   return counts;
 }
 
-/** Returns what Firefox did not take from the stylesheet as written; nothing if it took all of it. */
-export function checkLoaded(css: string, loaded: TokenCounts | null): string[] {
+/**
+ * Returns what Firefox did not take from the stylesheet as written; nothing
+ * if it took all of it. `longhands` gives, for every property name, the
+ * longhand properties that a declaration of it sets.
+ */
+export function checkLoaded(
+  css: string,
+  loaded: DeclarationCounts | null,
+  longhands: Readonly<Record<string, readonly string[]>> = {},
+): string[] {
   if (loaded === null) return ["Firefox has not loaded the restore's stylesheet."];
   const written: Record<string, number> = {};
-  postcss.parse(css).walkDecls((declaration) => {
-    if (declaration.prop.startsWith("--"))
-      written[declaration.prop] = (written[declaration.prop] ?? 0) + 1;
-  });
+  // Firefox lists a property once for a block, however often the block declares it.
+  let block = new Set<string>();
+  const endBlock = () => {
+    for (const name of block) written[name] = (written[name] ?? 0) + 1;
+    block = new Set();
+  };
+  const walk = (container: Container) => {
+    for (const node of container.nodes ?? []) {
+      if (node.type === "decl") {
+        const prop = node.prop.startsWith("--") ? node.prop : node.prop.toLowerCase();
+        for (const name of longhands[prop] ?? [prop]) block.add(name);
+      } else if (node.type !== "comment") {
+        endBlock();
+        // Descriptors of at-rules such as `@property` are not declarations of properties.
+        if (node.type === "rule" || !DESCRIPTORS.has(node.name)) walk(node);
+        endBlock();
+      }
+    }
+    endBlock();
+  };
+  walk(postcss.parse(css));
   const names = [...new Set([...Object.keys(written), ...Object.keys(loaded)])].sort();
   const off = names.filter((name) => (written[name] ?? 0) !== (loaded[name] ?? 0));
   if (off.length === 0) return [];
@@ -55,6 +90,6 @@ export function checkLoaded(css: string, loaded: TokenCounts | null): string[] {
     .slice(0, 5)
     .map((name) => `${name} (${written[name] ?? 0} written, ${loaded[name] ?? 0} loaded)`);
   return [
-    `Firefox did not take the stylesheet as written for ${off.length} tokens: ${shown.join(", ")}.`,
+    `Firefox did not take the stylesheet as written for ${off.length} properties: ${shown.join(", ")}.`,
   ];
 }

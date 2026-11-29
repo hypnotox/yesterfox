@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { namespacesOf, wordsInValues } from "../../src/generate/sheets.ts";
 import { nameOf, occurrencesOf } from "../helpers/sheets.ts";
 
 describe("sheetOccurrences", () => {
@@ -81,5 +82,42 @@ describe("sheetOccurrences", () => {
     expect(() =>
       occurrencesOf({ document: ["a.css"], texts: { "a.css": '@import "missing.css";' } }),
     ).toThrow(/no text/);
+  });
+});
+
+describe("wordsInValues", () => {
+  it("lists the words of declaration values, without functions, strings, and URLs", () => {
+    expect(
+      wordsInValues({
+        "chrome://test/skin/a.css": `
+          :root { --a: -moz-headerbar; color: light-dark(Canvas, var(--b, #fff)); }
+          .tab { background: url(chrome://x/y.svg) no-repeat; content: "hidden text"; }
+        `,
+      }),
+    ).toEqual(["-moz-headerbar", "Canvas", "no-repeat"]);
+  });
+});
+
+describe("namespacesOf", () => {
+  it("collects the prefixes the sheets declare and leaves default namespaces out", () => {
+    const occurrences = occurrencesOf({
+      document: ["a.css", "b.css"],
+      texts: {
+        "a.css": '@namespace url("http://www.w3.org/1999/xhtml");\n@namespace xul url("xul");',
+        "b.css": '@namespace html "http://www.w3.org/1999/xhtml";',
+      },
+    });
+    expect(namespacesOf(occurrences)).toEqual({
+      xul: "xul",
+      html: "http://www.w3.org/1999/xhtml",
+    });
+  });
+
+  it("refuses two meanings for one prefix", () => {
+    const occurrences = occurrencesOf({
+      document: ["a.css", "b.css"],
+      texts: { "a.css": '@namespace x url("one");', "b.css": '@namespace x url("two");' },
+    });
+    expect(() => namespacesOf(occurrences)).toThrow(/prefix x differently/);
   });
 });

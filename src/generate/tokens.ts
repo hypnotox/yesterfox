@@ -11,7 +11,7 @@
 import postcss, { type AtRule, type ChildNode, type Declaration, type Rule } from "postcss";
 import { mentionsNova, reduceNovaCondition } from "./condition.ts";
 import { EVERY_TREE, expressSelector } from "./selectors.ts";
-import type { SheetOccurrence, Tree } from "./sheets.ts";
+import { namespacesOf, type SheetOccurrence, type Tree } from "./sheets.ts";
 
 export interface Unsupported {
   readonly url: string;
@@ -135,29 +135,6 @@ function withoutOverridden(nodes: ChildNode[]): ChildNode[] {
     }
     return true;
   });
-}
-
-/** The namespace prefixes that the sheets declare. Their selectors are carried over with them. */
-function namespacesOf(occurrences: readonly SheetOccurrence[]): Record<string, string> {
-  const namespaces: Record<string, string> = {};
-  for (const occurrence of occurrences) {
-    occurrence.root.walkAtRules("namespace", (rule) => {
-      const match = /^(?:([\w-]+)\s+)?(?:url\(\s*)?["']?([^"')\s]+)["']?\s*\)?$/.exec(
-        rule.params.trim(),
-      );
-      if (!match?.[2])
-        throw new Error(`Cannot read @namespace ${rule.params} in ${occurrence.url}`);
-      const [, prefix, url] = match;
-      // A default namespace narrows unprefixed selectors to its elements. That
-      // is not carried over: such selectors match any namespace in the restore.
-      if (prefix === undefined) return;
-      if ((namespaces[prefix] ?? url) !== url) {
-        throw new Error(`Stylesheets declare the namespace prefix ${prefix} differently.`);
-      }
-      namespaces[prefix] = url;
-    });
-  }
-  return namespaces;
 }
 
 export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): TokenRestore {

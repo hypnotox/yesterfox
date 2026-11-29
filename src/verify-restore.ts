@@ -13,6 +13,7 @@ import {
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { withBrowser } from "./firefox/session.ts";
+import { derivePropertyRestore } from "./generate/properties.ts";
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
 import { deriveTokenRestore } from "./generate/tokens.ts";
 import { writeRestore } from "./restore/restore.ts";
@@ -30,9 +31,14 @@ await mkdir(outDir, { recursive: true });
 
 const probe = await probeSheets(binary, platform);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
-const tokens = deriveTokenRestore(sheetOccurrences(probe));
-const restore = await writeRestore(join(outDir, "chrome"), [tokens]);
-await writeFile(join(outDir, "derivation.json"), JSON.stringify(tokens.report, null, 2));
+const occurrences = sheetOccurrences(probe);
+const tokens = deriveTokenRestore(occurrences);
+const properties = derivePropertyRestore(occurrences, probe);
+const restore = await writeRestore(join(outDir, "chrome"), [tokens, properties]);
+await writeFile(
+  join(outDir, "derivation.json"),
+  JSON.stringify({ tokens: tokens.report, properties: properties.report }, null, 2),
+);
 
 const problems: string[] = [];
 const summary: Record<string, unknown> = {
@@ -41,7 +47,12 @@ const summary: Record<string, unknown> = {
   restore: restore.marker,
   tokensPutBack: tokens.report.restored,
   tokensOnlyNovaHas: tokens.report.novaOnly.length,
-  rulesNotCarriedOver: tokens.report.unsupported.length,
+  tokenRulesNotCarriedOver: tokens.report.unsupported.length,
+  declarationsUndone: properties.report.cancelling,
+  declarationsStatedAgain: properties.report.replayed,
+  declarationsNotCarriedOver: properties.report.unsupported.length,
+  declarationsThatLeaveTheirElementsAlone: properties.report.leftAlone.length,
+  stylesheetBytes: 0,
 };
 
 const loaded = await withBrowser(
@@ -51,7 +62,8 @@ const loaded = await withBrowser(
   (client) => client.executeScript(loadedUserChrome, []),
 );
 const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
-problems.push(...checkLoaded(written, loaded));
+summary.stylesheetBytes = Buffer.byteLength(written);
+problems.push(...checkLoaded(written, loaded, probe.longhands));
 
 for (const [name, state] of Object.entries(STATES)) {
   const capture = (nova: boolean, restored: boolean) =>

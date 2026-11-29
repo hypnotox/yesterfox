@@ -3,11 +3,24 @@
 
 import type { Capture } from "../capture/model.ts";
 import { compareCaptures, type Difference, isEmpty } from "../compare/compare.ts";
-import { CLOSE_BUTTON_HEIGHT, type Sentinel, TAB_BOX_HEIGHT, TAB_RADIUS } from "./instrument.ts";
+import {
+  CLOSE_BUTTON_HEIGHT,
+  PAGE_SHADOW,
+  type Sentinel,
+  TAB_BOX_HEIGHT,
+  TAB_RADIUS,
+} from "./instrument.ts";
 
 // Known Nova differences that the restore undoes. If one is still there, the
-// restore has stopped working, however empty the other checks are.
-export const RESTORED: readonly Sentinel[] = [TAB_RADIUS, CLOSE_BUTTON_HEIGHT, TAB_BOX_HEIGHT];
+// restore has stopped working, however empty the other checks are. The first
+// three come back with the tokens; the shadow around the page is a rule of
+// Nova's own, which only the rules for standard properties undo.
+export const RESTORED: readonly Sentinel[] = [
+  TAB_RADIUS,
+  CLOSE_BUTTON_HEIGHT,
+  TAB_BOX_HEIGHT,
+  PAGE_SHADOW,
+];
 
 export interface RestoreEvidence {
   readonly proton: Capture;

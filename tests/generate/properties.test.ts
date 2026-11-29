@@ -1,0 +1,274 @@
+import { describe, expect, it } from "vitest";
+import { derivePropertyRestore } from "../../src/generate/properties.ts";
+import { nestedDeclarationsOf, occurrencesOf } from "../helpers/sheets.ts";
+
+const NOVA = '-moz-pref("browser.nova.enabled")';
+const CANCEL = "yesterfox-properties-cancel";
+const DOCUMENT = "yesterfox-properties-document-unlayered";
+const IN_DOCUMENT = ":where(:root, :root *)";
+
+const sides = (name: string) => ["top", "right", "bottom", "left"].map((side) => `${name}-${side}`);
+const own = (...names: string[]) => Object.fromEntries(names.map((name) => [name, [name]]));
+const LONGHANDS: Record<string, string[]> = {
+  ...own("color", "display", "content", "width", "height", "inline-size", "min-width", "opacity"),
+  ...own(...sides("padding"), ...sides("margin"), "padding-inline-start", "padding-inline-end"),
+  ...own("outline-color", "outline-style", "outline-width", "background-color"),
+  padding: sides("padding"),
+  margin: sides("margin"),
+  "padding-inline": ["padding-inline-start", "padding-inline-end"],
+  outline: ["outline-color", "outline-style", "outline-width"],
+};
+
+const derive = (
+  spec: Parameters<typeof occurrencesOf>[0],
+  reservedColors: string[] = [],
+  longhands = LONGHANDS,
+) =>
+  derivePropertyRestore(occurrencesOf(spec), {
+    documentUrl: "chrome://test/content/window.xhtml",
+    longhands,
+    reservedColors,
+  });
+const fromDocument = (css: string, reservedColors: string[] = []) =>
+  derive({ document: ["browser.css"], texts: { "browser.css": css } }, reservedColors);
+/** The declarations as `layer | conditions | selector { declaration }`, without the elements they are among. */
+const lines = (css: string) =>
+  nestedDeclarationsOf(css).map(
+    (d) => `${d.layer} | ${[...d.conditions, d.selector].join(" ")} { ${d.prop}: ${d.value} }`,
+  );
+
+describe("derivePropertyRestore", () => {
+  it("undoes Nova's declaration and states again what Proton declares for those elements", () => {
+    const { css, report } = fromDocument(`
+      toolbar { padding: 4px; }
+      #nav-bar { padding-inline: 8px; }
+      @media ${NOVA} { #nav-bar { padding: 0; } }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | #nav-bar& { padding: revert !important }`,
+      `${DOCUMENT} | toolbar& { padding: 4px !important }`,
+      `${DOCUMENT} | #nav-bar& { padding-inline: 8px !important }`,
+    ]);
+    expect(report).toMatchObject({ cancelling: 1, replayed: 2, unsupported: [], leftAlone: [] });
+  });
+
+  it("states Proton's declarations only for elements that Nova's rules are about, in the document", () => {
+    const { css } = fromDocument(`
+      toolbar { padding: 4px; }
+      @media ${NOVA} { #nav-bar, .tab-content[selected] { padding: 0; } }
+    `);
+    const declarations = nestedDeclarationsOf(css);
+    expect(declarations[0]?.among).toBe(IN_DOCUMENT);
+    expect(declarations.at(-1)?.among).toBe(
+      `:where(#nav-bar,\n.tab-content[selected])${IN_DOCUMENT}`,
+    );
+    expect(css.startsWith('@-moz-document url("chrome://test/content/window.xhtml") {')).toBe(true);
+  });
+
+  it("leaves out rules that cannot be about the same element, or are about other properties", () => {
+    const { css } = fromDocument(`
+      #urlbar { padding: 1px; }
+      tab { padding: 2px; }
+      toolbar { padding: 3px; margin: 4px; color: red; }
+      .any { padding: 5px; }
+      toolbar::before { padding: 6px; }
+      @media ${NOVA} { toolbar#nav-bar { padding: 0; } }
+    `);
+    expect(lines(css).slice(1)).toEqual([
+      `${DOCUMENT} | toolbar& { padding: 3px !important }`,
+      `${DOCUMENT} | .any& { padding: 5px !important }`,
+    ]);
+  });
+
+  it("treats a shorthand, its longhands, and their logical names as one thing", () => {
+    const { css } = fromDocument(`
+      .tab { padding-left: 1px; padding-inline-start: 2px; padding: 3px; margin: 4px; }
+      @media ${NOVA} { .tab { padding-inline: 0; } }
+    `);
+    expect(lines(css).map((line) => line.split("{ ")[1])).toEqual([
+      "padding-inline: revert !important }",
+      "padding-left: 1px !important }",
+      "padding-inline-start: 2px !important }",
+      "padding: 3px !important }",
+    ]);
+  });
+
+  it("gives elements that only Proton has a rule for the same replay, without undoing anything", () => {
+    const { css, report } = fromDocument(`
+      .tab { width: 10px; }
+      @media not ${NOVA} { .tab-content { inline-size: 20px; } }
+    `);
+    expect(lines(css)).toEqual([
+      `${DOCUMENT} | .tab& { width: 10px !important }`,
+      `${DOCUMENT} | .tab-content& { inline-size: 20px !important }`,
+    ]);
+    expect(report.cancelling).toBe(0);
+  });
+
+  it("never mentions the Nova pref, and keeps every other condition as written", () => {
+    const vertical = '-moz-pref("sidebar.verticalTabs")';
+    const { css } = fromDocument(`
+      @media ${NOVA} and (not ${vertical}) { .tab { color: red; } }
+      @media (prefers-contrast) { @media not ${NOVA} { .tab { color: blue; } } }
+      @supports (color: red) { @container (width > 1px) { .tab { color: green; } } }
+    `);
+    expect(css).not.toContain("browser.nova.enabled");
+    expect(lines(css)).toEqual([
+      `${CANCEL} | @media (not ${vertical}) .tab& { color: revert !important }`,
+      `${DOCUMENT} | @media (prefers-contrast) .tab& { color: blue !important }`,
+      `${DOCUMENT} | @supports (color: red) @container (width > 1px) .tab& { color: green !important }`,
+    ]);
+  });
+
+  it("undoes a declaration that Nova applies always and Proton only under a condition", () => {
+    const vertical = '-moz-pref("sidebar.verticalTabs")';
+    const { css } = fromDocument(`@media ${vertical} or ${NOVA} { .tab { color: red; } }`);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .tab& { color: revert !important }`,
+      `${DOCUMENT} | @media ${vertical} .tab& { color: red !important }`,
+    ]);
+  });
+
+  it("follows a sheet imported only with Nova off, and undoes one imported only with Nova on", () => {
+    const { css } = derive({
+      document: ["browser.css"],
+      texts: {
+        "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};`,
+        "view-nova.css": ".row { display: grid; }",
+        "view-proton.css": ".row { display: flex; }",
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .row& { display: revert !important }`,
+      `${DOCUMENT} | .row& { display: flex !important }`,
+    ]);
+  });
+
+  it("writes nested rules out, and keeps pseudo-elements apart from elements", () => {
+    const { css } = fromDocument(`
+      .tab {
+        &:hover { color: red; }
+        > .icon::before { content: "a"; }
+        @media ${NOVA} {
+          :root[lwtheme] & { color: blue; }
+          > .icon::before { content: "b"; }
+        }
+      }
+      .icon { content: "c"; }
+    `);
+    expect(lines(css)).toEqual([
+      `${CANCEL} | :root[lwtheme] .tab& { color: revert !important }`,
+      `${CANCEL} | .tab > .icon&::before { content: revert !important }`,
+      `${DOCUMENT} | .tab:hover& { color: red !important }`,
+      `${DOCUMENT} | .tab > .icon&::before { content: "a" !important }`,
+    ]);
+    expect(nestedDeclarationsOf(css)[3]?.among).toBe(`:where(.tab > .icon)${IN_DOCUMENT}`);
+  });
+
+  it("keeps Firefox's order of precedence: its layers, then unlayered rules, then important ones the other way round", () => {
+    const { css, layers } = fromDocument(`
+      @layer base, theme;
+      .tab { opacity: 1; }
+      @layer theme { .tab { opacity: 0.2; } .tab { opacity: 0.8 !important; } }
+      @layer base { .tab { opacity: 0.3; } }
+      .tab { opacity: 0.9 !important; }
+      @media ${NOVA} { .tab { opacity: 0.5; } }
+    `);
+    expect(layers).toEqual([
+      CANCEL,
+      "yesterfox-properties-document-base",
+      "yesterfox-properties-document-theme",
+      DOCUMENT,
+      "yesterfox-properties-important-document-unlayered",
+      "yesterfox-properties-important-document-theme",
+    ]);
+    const layerOf = (value: string) =>
+      nestedDeclarationsOf(css).find((d) => d.value === `${value} !important`)?.layer;
+    expect(layerOf("0.3")).toBe("yesterfox-properties-document-base");
+    expect(layerOf("0.8")).toBe("yesterfox-properties-important-document-theme");
+    expect(layerOf("0.9")).toBe("yesterfox-properties-important-document-unlayered");
+  });
+
+  it("names a shadow tree's host from the outside, below the rules of the tree around it", () => {
+    const { css, layers, report } = derive({
+      document: ["browser.css"],
+      shadow: { "moz-button": ["button.css"] },
+      texts: {
+        "browser.css": "moz-button { display: flex; }",
+        "button.css": `
+          :host { display: inline-block; }
+          .label { display: block; }
+          @media ${NOVA} { :host([type="icon"]) { display: grid; } .label { display: none; } }
+        `,
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | :is(moz-button):is([type="icon"])& { display: revert !important }`,
+      `yesterfox-properties-shadow-unlayered | :is(moz-button)& { display: inline-block !important }`,
+      `${DOCUMENT} | moz-button&${IN_DOCUMENT} { display: flex !important }`,
+    ]);
+    expect(nestedDeclarationsOf(css).map((d) => d.among)).toEqual([
+      ":where(*)",
+      ':where(:is(moz-button):is([type="icon"]))',
+      ':where(:is(moz-button):is([type="icon"]))',
+    ]);
+    expect(layers.indexOf("yesterfox-properties-shadow-unlayered")).toBeLessThan(
+      layers.indexOf(DOCUMENT),
+    );
+    expect(report.unsupported.map((u) => u.selector)).toEqual([".label"]);
+  });
+
+  it("keeps the elements of a declaration it cannot state out of the replay", () => {
+    const { css, report } = fromDocument(
+      `
+      :root { --toolbox-color: -moz-headerbartext; --tab-color: var(--toolbox-color); --plain: red; }
+      .tab { color: var(--tab-color); }
+      .tab-label { color: var(--plain); }
+      body { color: -moz-headerbartext; width: env(-moz-gtk-csd-titlebar-radius); }
+      .icon { width: calc(2 * env(hairline)); }
+      @media ${NOVA} { .tab-label { color: blue; width: 0; } }
+    `,
+      ["-moz-headerbartext"],
+    );
+    const except = (selector: string) => `:where(:not(${selector}))`;
+    expect(
+      nestedDeclarationsOf(css).map((d) => `${d.among} | ${d.selector} { ${d.prop}: ${d.value} }`),
+    ).toEqual([
+      `${IN_DOCUMENT}${except(".tab")} | .tab-label& { color: revert !important }`,
+      `${IN_DOCUMENT}${except("body")} | .tab-label& { width: revert !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | .tab-label& { color: var(--plain) !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except(".tab")} | body& { color: -moz-headerbartext !important }`,
+      `:where(.tab-label)${IN_DOCUMENT}${except("body")} | .icon& { width: calc(2 * 1px) !important }`,
+    ]);
+    expect(report.leftAlone.map((left) => left.declaration)).toEqual([
+      "color: var(--tab-color)",
+      "width: env(-moz-gtk-csd-titlebar-radius)",
+    ]);
+    expect(report.substituted.map((changed) => changed.selector)).toEqual([".icon"]);
+  });
+
+  it("ignores properties the build does not know and declarations outside rules", () => {
+    const { css } = fromDocument(`
+      @font-face { font-family: x; }
+      @keyframes spin { to { opacity: 0; } }
+      .tab { -webkit-unknown: 1; --token: 2px; }
+      @media ${NOVA} { .tab { -webkit-unknown: 2; --token: 3px; } }
+    `);
+    expect(lines(css)).toEqual([]);
+  });
+
+  it("refuses what it does not model", () => {
+    expect(() => fromDocument(`@scope (.a) { @media ${NOVA} { .tab { color: red; } } }`)).toThrow(
+      /inside @scope/,
+    );
+    expect(() =>
+      fromDocument(`@scope (.a) { .tab { color: red; } } @media ${NOVA} { .tab { color: blue; } }`),
+    ).toThrow(/inside @scope/);
+    expect(() => fromDocument(`@layer a { @layer b { .tab { color: red; } } }`)).toThrow(
+      /Nested or unnamed cascade layers/,
+    );
+    expect(() =>
+      fromDocument(`@media not ${NOVA} { .tab { width: env(titlebar-area-width); } }`),
+    ).toThrow(/cannot be stated/);
+  });
+});

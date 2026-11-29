@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { expressSelector } from "../../src/generate/selectors.ts";
+import {
+  expressSelector,
+  flattenNested,
+  mayCoincide,
+  subjectOf,
+} from "../../src/generate/selectors.ts";
 
 const shadow = { hosts: ["moz-button", "moz-toggle"] };
 
@@ -70,5 +75,78 @@ describe("expressSelector in a shadow tree's sheet", () => {
       '&[type~="menuitem"]',
     );
     expect(expressSelector("& .label", shadow, true).unsupported).toHaveLength(1);
+  });
+});
+
+describe("flattenNested", () => {
+  it("leaves the selectors of a rule that is not nested as they are", () => {
+    expect(flattenNested(undefined, "a, b > c")).toEqual(["a", "b > c"]);
+  });
+
+  it("writes the parent out where the nested selector refers to it or leaves it out", () => {
+    expect(flattenNested(["#a"], "&:hover, > .x, .y &, &.z::before, .w")).toEqual([
+      "#a:hover",
+      "#a > .x",
+      ".y #a",
+      "#a.z::before",
+      "#a .w",
+    ]);
+  });
+
+  it("keeps a parent that names several elements together where it does not lead", () => {
+    expect(flattenNested(["#a .b"], "&:hover, :root[c] &, button&")).toEqual([
+      "#a .b:hover",
+      ":root[c] :is(#a .b)",
+      "button:is(#a .b)",
+    ]);
+  });
+
+  it("stands a list of parents for any of them, as nesting does", () => {
+    expect(flattenNested(["#a", ".b c"], "&:hover, > .x")).toEqual([
+      ":is(#a, .b c):hover",
+      ":is(#a, .b c) > .x",
+    ]);
+  });
+
+  it("does not take an ampersand in an attribute value for the parent", () => {
+    expect(flattenNested(["#a"], '[label="a&b"]')).toEqual(['#a [label="a&b"]']);
+  });
+});
+
+describe("subjectOf", () => {
+  it("splits a selector at its pseudo-element and reads what the element must be", () => {
+    expect(subjectOf("#a > xul|toolbarbutton.b:not(#x)::before")).toEqual({
+      base: "#a > xul|toolbarbutton.b:not(#x)",
+      tail: "::before",
+      pseudo: "::before",
+      id: undefined,
+      type: "toolbarbutton",
+    });
+    expect(subjectOf(".a > #b.c:hover")).toMatchObject({ tail: "", pseudo: "", id: "b" });
+    expect(subjectOf(".a::part(b):hover")).toMatchObject({ base: ".a", pseudo: "::part" });
+  });
+
+  it("requires nothing that the selector only mentions inside a function or of another element", () => {
+    for (const selector of ["#a .b", "tab > *", "*|*:root", ":is(tab, #a)", '[id="a"]']) {
+      expect(subjectOf(selector), selector).toMatchObject({ id: undefined, type: undefined });
+    }
+  });
+});
+
+describe("mayCoincide", () => {
+  const coincide = (a: string, b: string) => mayCoincide(subjectOf(a), subjectOf(b));
+
+  it("rules out selectors that require different ids, tag names, or pseudo-elements", () => {
+    expect(coincide("#a", "#b")).toBe(false);
+    expect(coincide("tab.x", ".y > toolbar.x")).toBe(false);
+    expect(coincide(".x::before", ".x")).toBe(false);
+    expect(coincide(".x::before", ".x::after")).toBe(false);
+  });
+
+  it("allows everything else", () => {
+    expect(coincide("#a", ".b")).toBe(true);
+    expect(coincide("tab#a", "#a.c")).toBe(true);
+    expect(coincide("xul|tab", "html|tab")).toBe(true);
+    expect(coincide("#a .x::before", "#b .y::before")).toBe(true);
   });
 });

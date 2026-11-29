@@ -30,6 +30,15 @@ describe("assembleStylesheet", () => {
     expect(assembleStylesheet([tokens, rules]).marker).not.toBe(marker);
   });
 
+  it("declares namespace prefixes ahead of everything else", () => {
+    const part = { ...tokens, namespaces: { xul: "http://example.org/xul" } };
+    const { css } = assembleStylesheet([part, rules]);
+    const first = postcss.parse(css).nodes.find((node) => node.type !== "comment");
+    expect(first?.toString()).toBe('@namespace xul url("http://example.org/xul")');
+    const other = { ...rules, namespaces: { xul: "http://example.org/other" } };
+    expect(() => assembleStylesheet([part, other])).toThrow(/namespace prefix xul/);
+  });
+
   it("refuses rules that depend on the Nova pref", () => {
     const part = {
       layers: ["x"],

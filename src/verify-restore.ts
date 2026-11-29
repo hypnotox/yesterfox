@@ -1,15 +1,22 @@
 // Generates the restore from the pinned reference build on this machine and
 // checks, in each state, what it does to that build.
 
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
-import { countElements, ownDifferences } from "./compare/compare.ts";
+import {
+  type Comparison,
+  countElements,
+  type Difference,
+  ownDifferences,
+} from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { withBrowser } from "./firefox/session.ts";
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
 import { deriveTokenRestore } from "./generate/tokens.ts";
 import { writeRestore } from "./restore/restore.ts";
+import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
 
@@ -32,36 +39,50 @@ const summary: Record<string, unknown> = {
   platform,
   version: pin.version,
   restore: restore.marker,
-  tokens: tokens.report.tokens,
+  tokensPutBack: tokens.report.restored,
   tokensOnlyNovaHas: tokens.report.novaOnly.length,
   rulesNotCarriedOver: tokens.report.unsupported.length,
 };
-for (const [name, state] of Object.entries(STATES)) {
-  const proton = await captureWindow(binary, platform, { ...state, nova: false });
-  const nova = await captureWindow(binary, platform, { ...state, nova: true });
-  const protonRestored = await captureWindow(binary, platform, { ...state, nova: false, restore });
-  const novaRestored = await captureWindow(binary, platform, { ...state, nova: true, restore });
 
-  const assessment = assessRestore({ proton, nova, protonRestored, novaRestored });
+const loaded = await withBrowser(
+  binary,
+  platform,
+  { nova: true, density: "normal", scheme: "light", restore },
+  (client) => client.executeScript(loadedUserChrome, []),
+);
+const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
+problems.push(...checkLoaded(written, loaded));
+
+for (const [name, state] of Object.entries(STATES)) {
+  const capture = (nova: boolean, restored: boolean) =>
+    captureWindow(
+      binary,
+      platform,
+      { ...state, nova, ...(restored ? { restore } : {}) },
+      tokens.tokens,
+    );
+  const proton = await capture(false, false);
+  const assessment = assessRestore({
+    proton,
+    nova: await capture(true, false),
+    protonRestored: await capture(false, true),
+    novaRestored: await capture(true, true),
+  });
   problems.push(...assessment.problems.map((problem) => `${name}: ${problem}`));
 
-  const elements = (differences: Parameters<typeof countElements>[0]) => countElements(differences);
-  const own = (differences: typeof assessment.scope) =>
-    ownDifferences(
-      {
-        elementsOnlyInA: [],
-        elementsOnlyInB: [],
-        propertiesOnlyInA: [],
-        propertiesOnlyInB: [],
-        differences,
-      },
-      proton,
-    );
+  const empty: Comparison = {
+    elementsOnlyInA: [],
+    elementsOnlyInB: [],
+    propertiesOnlyInA: [],
+    propertiesOnlyInB: [],
+    differences: [],
+  };
+  const own = (differences: readonly Difference[]) =>
+    ownDifferences({ ...empty, differences }, proton);
   summary[name] = {
-    novaChanges: elements(own(assessment.scope)),
-    stillDifferent: elements(own(assessment.remaining)),
-    changedByTheRestoreAlone: elements(assessment.sideEffects),
-    changedOnProton: elements(assessment.onProton),
+    elementsNovaChanges: countElements(own(assessment.scope)),
+    elementsStillDifferent: countElements(own(assessment.remaining)),
+    elementsMovedByWhatRemains: countElements(assessment.sideEffects),
   };
   await writeFile(
     join(outDir, `remaining-${name}.json`),

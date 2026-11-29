@@ -12,9 +12,10 @@ export interface Capture {
     readonly height: number;
   };
   /**
-   * Names of the CSS properties recorded for every element, sorted: every
-   * standard property except logical aliases such as `block-size`, whose
-   * values the physical properties already carry.
+   * Names of the CSS properties recorded for every element: every standard
+   * property except logical aliases such as `block-size`, whose values the
+   * physical properties already carry, sorted, and then any custom
+   * properties the capture was asked to record as well.
    */
   readonly properties: readonly string[];
   /** For each entry of `properties`, whether an element inherits it from its parent by default. */

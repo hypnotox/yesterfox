@@ -32,17 +32,18 @@ describe("deriveTokenRestore", () => {
         important: true,
       },
     ]);
-    expect(report).toMatchObject({ tokens: 1, novaOnly: [], cancelled: 1, replayed: 1 });
+    expect(report).toMatchObject({ restored: 1, novaOnly: [], cancelling: 1, replayed: 1 });
   });
 
   it("restores a token whose Proton value is only in a block for Nova being off", () => {
-    const { css } = fromDocument(`
+    const { css, tokens } = fromDocument(`
       :root { --link-color: purple; }
       @media not ${NOVA} { :root { --link-color: blue; } }
     `);
     const replayed = declarationsOf(css).filter((d) => d.layer !== "yesterfox-cancel");
     expect(replayed.map((d) => d.value)).toEqual(["purple", "blue"]);
     expect(replayed.every((d) => d.media.length === 0 && d.important)).toBe(true);
+    expect(tokens).toEqual(["--link-color"]);
   });
 
   it("never mentions the Nova pref, and keeps every other condition as written", () => {
@@ -95,7 +96,7 @@ describe("deriveTokenRestore", () => {
         important: true,
       },
     ]);
-    expect(report.novaOnly).toEqual(["--tab-glow"]);
+    expect(report).toMatchObject({ novaOnly: ["--tab-glow"], restored: 0 });
   });
 
   it("treats a sheet by the tree it applies in", () => {
@@ -121,15 +122,26 @@ describe("deriveTokenRestore", () => {
     );
   });
 
-  it("reports rules it cannot carry over, unless the document's copy of the sheet covers them", () => {
+  it("reports a rule it cannot carry over, if the rule holds something that depends on the pref", () => {
     const sheet = `.knob { --knob: 1px; } @media ${NOVA} { .knob { --knob: 2px; } }`;
     const shadowOnly = deriveTokenRestore(
       occurrencesOf({ shadow: { "moz-toggle": ["toggle.css"] }, texts: { "toggle.css": sheet } }),
     );
     expect(shadowOnly.css).toBe("");
+    expect(shadowOnly.report).toMatchObject({ cancelling: 0, replayed: 0, restored: 0 });
+    // Only Nova's rule is a loss. Firefox's unconditional one still applies by itself.
     expect(shadowOnly.report.unsupported).toEqual([
       expect.objectContaining({ url: "chrome://test/skin/toggle.css", selector: ".knob" }),
     ]);
+    const unconditional = deriveTokenRestore(
+      occurrencesOf({
+        shadow: { "moz-toggle": ["toggle.css"] },
+        texts: { "toggle.css": `.knob { --knob: 1px; } @media ${NOVA} { :host { --knob: 2px; } }` },
+      }),
+    );
+    expect(unconditional.report.unsupported).toEqual([]);
+
+    // The document's copy of a sheet is carried over and applies in every tree.
     const alsoInDocument = deriveTokenRestore(
       occurrencesOf({
         document: ["toggle.css"],
@@ -169,21 +181,67 @@ describe("deriveTokenRestore", () => {
       :root { --pad: round(up, 1px, env(hairline)); }
       @media ${NOVA} { :root { --pad: 3px; } }
     `);
-    expect(declarationsOf(css).at(-1)?.value).toBe("round(up, 1px, 1px)");
-    expect(report.substituted).toHaveLength(1);
+    expect(declarationsOf(css).at(-1)?.value).toBe("round(up, 1px, 1.0px)");
+    expect(report.substituted).toEqual(["--pad"]);
   });
 
-  it("uses a sheet that applies twice only where it applies last", () => {
-    const { css } = deriveTokenRestore(
-      occurrencesOf({
-        document: ["panel.css", "browser.css", "panel.css"],
-        texts: {
-          "panel.css": `:root { --panel: 1px; } @media ${NOVA} { :root { --panel: 2px; } }`,
-          "browser.css": ":root { --panel: 5px; }",
-        },
-      }),
-    );
+  it("keeps one declaration where taking a rule out of its condition leaves two", () => {
+    const { css } = fromDocument(`
+      :root {
+        --urlbar-height: 32px;
+        @media not ${NOVA} { --urlbar-height: 30px; }
+        &[uidensity="compact"] { --urlbar-height: 26px; }
+      }
+    `);
     const replayed = declarationsOf(css).filter((d) => d.layer !== "yesterfox-cancel");
-    expect(replayed.map((d) => d.value)).toEqual(["5px", "1px"]);
+    expect(replayed.map((d) => [d.selector, d.value])).toEqual([
+      [":root", "30px"],
+      [':root &[uidensity="compact"]', "26px"],
+    ]);
+  });
+
+  it("carries over the namespace prefixes that selectors use", () => {
+    const { css, namespaces } = fromDocument(`
+      @namespace xul url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+      @namespace html "http://www.w3.org/1999/xhtml";
+      @namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+      xul|findbar { --findbar-height: 32px; }
+      @media not ${NOVA} { xul|findbar { --findbar-height: 28px; } }
+    `);
+    expect(namespaces).toEqual({
+      xul: "http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul",
+      html: "http://www.w3.org/1999/xhtml",
+    });
+    expect(declarationsOf(css).map((d) => d.selector)).toEqual(["xul|findbar", "xul|findbar"]);
+  });
+
+  it("keeps a document rule in which a shadow host is only one alternative", () => {
+    const { css } = fromDocument(`
+      :is(:root, :host) { --gap: 1px; }
+      @media ${NOVA} { :is(:root, :host) { --gap: 2px; } }
+    `);
+    expect(declarationsOf(css).map((d) => d.selector)).toEqual([
+      ":is(:root, :host)",
+      ":is(:root, :host)",
+    ]);
+  });
+
+  it("refuses what it does not model, rather than leave it out", () => {
+    const vertical = '-moz-pref("sidebar.verticalTabs")';
+    expect(() => fromDocument(`@media ${vertical} or ${NOVA} { :root { --gap: 1px; } }`)).toThrow(
+      /not modelled/,
+    );
+    expect(() =>
+      fromDocument(`@scope (.tab) { @media ${NOVA} { :scope { --gap: 1px; } } }`),
+    ).toThrow(/@scope are not modelled/);
+    expect(() =>
+      fromDocument(`
+        @layer a { :root { --gap: 1px !important; } }
+        @layer b { :root { --gap: 2px !important; } }
+        @media ${NOVA} { :root { --gap: 3px; } }
+      `),
+    ).toThrow(/important in several layers/);
+    // Animations and the like hold nothing that is carried over.
+    expect(fromDocument("@keyframes pulse { from { --gap: 1px; } }").css).toBe("");
   });
 });

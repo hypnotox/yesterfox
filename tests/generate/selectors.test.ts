@@ -19,6 +19,13 @@ describe("expressSelector in a document sheet", () => {
       selector: undefined,
       unsupported: [],
     });
+    expect(expressSelector(":host(.x) > slot", "document", false).selector).toBeUndefined();
+  });
+
+  it("keeps a part in which a shadow host is only one alternative", () => {
+    expect(expressSelector(":is(:root, :host) > .x, :not(:host)", "document", false).selector).toBe(
+      ":is(:root, :host) > .x, :not(:host)",
+    );
   });
 
   it("reports ::part(), which a user stylesheet cannot match", () => {

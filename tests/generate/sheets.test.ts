@@ -51,6 +51,22 @@ describe("sheetOccurrences", () => {
     ]);
   });
 
+  it("places a sheet that one shadow tree loads twice where it applies last", () => {
+    const occurrences = occurrencesOf({
+      shadow: { "sidebar-main": ["toolbar.css", "sidebar.css", "toolbar.css"] },
+      texts: { "toolbar.css": "", "sidebar.css": "" },
+    });
+    expect(occurrences.map(nameOf)).toEqual(["sidebar.css", "toolbar.css"]);
+  });
+
+  it("keeps a sheet that the document loads twice in both places", () => {
+    const occurrences = occurrencesOf({
+      document: ["panel.css", "browser.css", "panel.css"],
+      texts: { "panel.css": "", "browser.css": "" },
+    });
+    expect(occurrences.map(nameOf)).toEqual(["panel.css", "browser.css", "panel.css"]);
+  });
+
   it("refuses what it cannot lay out", () => {
     const texts = { "a.css": "", "b.css": "" };
     expect(() =>

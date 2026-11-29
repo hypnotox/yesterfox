@@ -9,6 +9,8 @@ export const MARKER_PROPERTY = "--yesterfox-restore";
 
 /** A group of rules for the restore's stylesheet. */
 export interface RestorePart {
+  /** Namespace prefixes that the selectors use, with their URLs. */
+  readonly namespaces?: Readonly<Record<string, string>>;
   /** The cascade layers the rules use, from lowest priority to highest. */
   readonly layers: readonly string[];
   readonly css: string;
@@ -49,8 +51,22 @@ export function assembleStylesheet(parts: readonly RestorePart[]): { css: string
   if (new Set(layers).size !== layers.length) {
     throw new Error("Two parts of the restore use the same cascade layer.");
   }
+  // A selector with a prefix that the sheet does not declare is invalid, and
+  // Firefox drops its rule without a word.
+  const namespaces = new Map<string, string>();
+  for (const part of parts) {
+    for (const [prefix, url] of Object.entries(part.namespaces ?? {})) {
+      if ((namespaces.get(prefix) ?? url) !== url) {
+        throw new Error(
+          `Two parts of the restore declare the namespace prefix ${prefix} differently.`,
+        );
+      }
+      namespaces.set(prefix, url);
+    }
+  }
+  const declared = [...namespaces].map(([prefix, url]) => `@namespace ${prefix} url("${url}");\n`);
   const order = [...layers, MARKER_LOW, MARKER_HIGH].join(", ");
-  const body = `@layer ${order};\n\n${parts.map((part) => part.css).join("\n\n")}\n`;
+  const body = `${declared.join("")}@layer ${order};\n\n${parts.map((part) => part.css).join("\n\n")}\n`;
   // The restore undoes Nova whenever it is installed. A rule that asked the
   // pref would do nothing on the reference build with Nova off, and so pass
   // the check that the restore leaves Proton alone without being checked.

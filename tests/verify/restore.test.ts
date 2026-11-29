@@ -3,8 +3,22 @@ import { assessRestore, RESTORED } from "../../src/verify/restore.ts";
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 type Design = Record<string, string>;
-const PROTON: Design = { radius: "8px", close: "24px", height: "36", shadow: "soft", pad: "4px" };
-const NOVA: Design = { radius: "24px", close: "20px", height: "32", shadow: "none", pad: "4px" };
+const PROTON: Design = {
+  radius: "8px",
+  close: "24px",
+  height: "36",
+  shadow: "soft",
+  pad: "4px",
+  token: "8px",
+};
+const NOVA: Design = {
+  ...PROTON,
+  radius: "24px",
+  close: "20px",
+  height: "32",
+  shadow: "none",
+  token: "24px",
+};
 
 /** A window holding the elements the restore is known to put back, drawn with the given values. */
 function window(design: Design) {
@@ -13,7 +27,11 @@ function window(design: Design) {
   const elements: Record<string, ElementSpec> = {
     [radius.key]: {
       box: [0, 0, 100, Number(design.height)],
-      style: { [radius.name]: design.radius ?? "", "box-shadow": design.shadow ?? "" },
+      style: {
+        [radius.name]: design.radius ?? "",
+        "box-shadow": design.shadow ?? "",
+        "--tab-radius": design.token ?? "",
+      },
     },
     [close.key]: { style: { [close.name]: design.close ?? "", "padding-top": design.pad ?? "" } },
   };
@@ -46,12 +64,11 @@ describe("assessRestore", () => {
     const assessment = assessRestore(evidence({ ...PROTON, pad: "0px" }, PROTON));
     expect(assessment.problems).toHaveLength(1);
     expect(assessment.problems[0]).toMatch(/changes Proton itself.*padding-top/);
-    expect(assessment.onProton).toHaveLength(1);
   });
 
   it("rejects a restore that does nothing", () => {
     const assessment = assessRestore(evidence(PROTON, NOVA));
-    expect(assessment.problems).toHaveLength(RESTORED.length);
+    expect(assessment.problems).toHaveLength(RESTORED.length + 1);
     expect(assessment.remaining).toHaveLength(4);
   });
 
@@ -59,5 +76,29 @@ describe("assessRestore", () => {
     const assessment = assessRestore(evidence(PROTON, { ...PROTON, pad: "9px" }));
     expect(assessment.remaining).toEqual([]);
     expect(assessment.sideEffects.map((d) => d.name)).toEqual(["padding-top"]);
+  });
+
+  it("rejects a restore that leaves a token at another value than Proton's, even where nothing shows it", () => {
+    const assessment = assessRestore(evidence(PROTON, { ...PROTON, token: "24px" }));
+    expect(assessment.problems).toHaveLength(1);
+    expect(assessment.problems[0]).toMatch(/tokens still differ.*--tab-radius/);
+    expect(assessment.remaining).toEqual([]);
+    const leak = assessRestore(evidence({ ...PROTON, token: "0px" }, PROTON));
+    expect(leak.problems).toHaveLength(1);
+    expect(leak.problems[0]).toMatch(/changes Proton itself.*--tab-radius/);
+  });
+
+  it("counts tokens neither as what Nova changes nor as what remains", () => {
+    const assessment = assessRestore(evidence(PROTON, PROTON));
+    expect(assessment.scope.some((d) => d.name.startsWith("--"))).toBe(false);
+  });
+
+  it("rejects a run in which Nova does not make a known difference, since nothing is shown then", () => {
+    const assessment = assessRestore({
+      ...evidence(PROTON, PROTON),
+      nova: window({ ...NOVA, radius: "8px" }),
+    });
+    expect(assessment.problems).toHaveLength(1);
+    expect(assessment.problems[0]).toMatch(/Nova does not change the corner radius/);
   });
 });

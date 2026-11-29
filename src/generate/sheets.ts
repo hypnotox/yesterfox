@@ -10,8 +10,12 @@ export interface SheetProbe {
   readonly documentUrl: string;
   /** The document's own stylesheets, in the order they apply. */
   readonly document: readonly string[];
-  /** For each kind of element with a shadow tree, that tree's own stylesheets, in order. */
-  readonly shadow: Readonly<Record<string, readonly string[]>>;
+  /**
+   * For each kind of element with a shadow tree, the stylesheets of such a
+   * tree, in order. Elements of one kind can load different lists, so there
+   * is one entry per distinct list.
+   */
+  readonly shadow: Readonly<Record<string, readonly (readonly string[])[]>>;
   /** Source text of every sheet named above and of every sheet one of them imports. */
   readonly texts: Readonly<Record<string, string>>;
 }
@@ -59,15 +63,18 @@ export async function collectSheets(): Promise<SheetProbe> {
   const sheetsOf = (tree: Document | ShadowRoot) =>
     [...tree.styleSheets, ...tree.adoptedStyleSheets].map(nameOf);
 
-  const shadow: Record<string, string[]> = {};
+  const shadow: Record<string, string[][]> = {};
   const visit = (tree: Document | ShadowRoot) => {
     for (const element of tree.querySelectorAll("*")) {
       const inner = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
         .openOrClosedShadowRoot;
       if (!inner) continue;
-      const known = shadow[element.localName] ?? [];
-      shadow[element.localName] = known;
-      for (const name of sheetsOf(inner)) if (!known.includes(name)) known.push(name);
+      const lists = shadow[element.localName] ?? [];
+      shadow[element.localName] = lists;
+      const list = sheetsOf(inner);
+      if (list.length > 0 && !lists.some((known) => known.join("\n") === list.join("\n"))) {
+        lists.push(list);
+      }
       visit(inner);
     }
   };
@@ -92,7 +99,8 @@ export function probeSheets(binary: string, platform: Platform): Promise<SheetPr
  * Lays the probed sheets out as they apply: the document's, then those of
  * shadow trees, each list in cascade order with imported sheets ahead of the
  * sheet that imports them. A sheet that several kinds of element load
- * appears once for all of them. Throws on what this layout cannot represent.
+ * appears once for all of them, and a sheet that one shadow tree loads twice
+ * appears where it applies last. Throws on what this layout cannot represent.
  */
 export function sheetOccurrences(probe: SheetProbe): SheetOccurrence[] {
   const roots = new Map<string, Root>();
@@ -139,10 +147,15 @@ export function sheetOccurrences(probe: SheetProbe): SheetOccurrence[] {
   const known = new Map<string, Placed>();
   const hosts = new Map<string, string[]>();
   const before = new Map<string, Set<string>>();
-  for (const [host, urls] of Object.entries(probe.shadow)) {
+  const perTree = Object.entries(probe.shadow).flatMap(([host, lists]) =>
+    lists.map((urls) => ({ host, list: expandAll(urls) })),
+  );
+  for (const { host, list } of perTree) {
     let previous: string | undefined;
-    for (const placed of expandAll(urls)) {
+    const lastAt = new Map(list.map((placed, index) => [idOf(placed), index]));
+    for (const [index, placed] of list.entries()) {
       const id = idOf(placed);
+      if (lastAt.get(id) !== index) continue;
       if (!known.has(id)) {
         known.set(id, placed);
         hosts.set(id, []);

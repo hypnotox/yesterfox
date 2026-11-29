@@ -29,9 +29,13 @@ Decisions made while building this, beyond the Settled direction:
 - **Recorded lists are exact and complete.** `reference/161.0/<system>/elements.txt` and `properties.txt` list every element key and property of Proton, and the check requires exact equality. This is the full list, not the "small" one of item 15; a complete list also catches a pinned build whose UI changed. The Windows and macOS lists can only be refreshed from the Reference workflow's report artifacts.
 - **Sentinels** are in `src/verify/instrument.ts`: one difference each for shape, size inside a shadow tree, geometry, and paint, chosen from the differences Nova makes in all three states on all three systems.
 - **Counting.** Reports count an element's own differences: those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
-- **Sheets are replayed per tree.** A stylesheet that the document and shadow trees both load is carried over once for each: in the document's copy `:host` parts are dropped, and in the shadow copy `:root` parts are dropped and `:host` becomes the tag names of the elements that load the sheet. A sheet that applies twice in one tree counts where it applies last.
+- **Sheets are replayed per tree.** A stylesheet that the document and shadow trees both load is carried over once for each: in the document's copy parts that require `:host` are dropped, and in the shadow copy `:root` parts are dropped and `:host` becomes the tag names of the elements that load the sheet. A sheet that the document loads twice is carried over in both places; one that a shadow tree loads twice counts where it applies last.
 - **Order of precedence in the restore.** Cascade layers, lowest first: what cancels Nova's own declarations (`inherit`), shadow trees' rules, the document's rules in Firefox's layers and then outside any layer, and what Firefox itself marked important.
 - **The marker is also a canary.** The restore declares its marker in two layers, so it reads as expected only while Firefox lets a later layer win among a user stylesheet's important declarations. If Mozilla changes that, every capture with a restore fails and says "layer-order-reversed".
+- **Token values are compared within the reference build.** Captures for the restore check also record every token the restore deals with, asked for by name. With the restore, each must have Proton's value on every element, on Proton and on Nova alike. This is what catches a wrong restore whose effect is not visible in the captured states; comparisons across Firefox versions still use standard properties only.
+- **The loaded stylesheet is read back.** The check counts, per token, the declarations Firefox has parsed from `userChrome.css` and requires the numbers written. Firefox drops a rule it cannot read without a word.
+- **The generator refuses what it does not model** instead of leaving it out: a token under a condition such as `a or nova`, tokens inside at-rules other than `@media`, `@layer`, `@supports`, and `@container`, and tokens that Firefox marks important in several layers or in both the document and a shadow tree.
+- **Known approximations.** A sheet's default namespace is not carried over, so its unprefixed selectors match any namespace. `env(hairline)` becomes `1.0px`, which is too thick on displays with more than one device pixel per CSS pixel.
 - **What the restore changes although Nova had not is reported, not enforced.** While some differences remain, a partly restored layout moves neighbouring boxes by a pixel, which shows up there without being a wrong rule.
 
 Next:
@@ -224,11 +228,21 @@ Elements with differences of their own, Nova against Proton, before and after th
 | macOS | 378 to 71 | 384 to 67 | 370 to 73 |
 
 - The restore changed nothing on Proton itself, in any state on any system, and put back the three sentinel differences.
-- It restores 505 tokens (506 on macOS) with 1,296 replayed and 1,122 cancelling declarations, in a stylesheet of about 176 KB. 63 tokens exist only under Nova.
-- Five rules could not be carried over: three that use `::part()` (in `urlbar/view-nova.css`, `urlbar/view-proton.css`, and `tabbrowser/content-area.css`), and `.button-background` in `moz-button.css` and `toolbarbutton` in `arrowscrollbox.css`, which sit inside shadow trees.
-- `env(hairline)` was replaced by `1px` in two values.
+- On Linux it deals with 505 tokens: 442 have a Proton declaration stated again and 63 exist only under Nova and are cancelled. The first version of the stylesheet was about 176 KB.
+- Two rules with a declaration that depends on the pref could not be carried over: `#PopupSearchAutoComplete::part(content)` in `urlbar/view-nova.css` and in `urlbar/view-proton.css`.
+- `env(hairline)` was replaced in two values.
 - What the restore changed although Nova had not was 1 or 2 elements in default and dark and 8 or 9 in compact, all box positions and sizes that follow from differences still remaining. In default it is the automation indicator in the URL bar, moved by one pixel.
 - Shadow trees load shared sheets in different relative positions (`moz-button` loads its own sheet before a shared constructed sheet, `moz-checkbox` loads another first), so their lists are merged into one order that agrees with each.
+
+### Reported by a review of the generator's first version (Linux, 161.0 release; fixed where noted)
+
+- **A rule with a namespace prefix was dropped by Firefox** because the stylesheet did not declare the prefix: `xul|findbar` in `findbar.css`, so the find bar kept Nova's height (45px against Proton's 43px). No check saw it, since the find bar is not in the idle window. Fixed: the restore declares the prefixes, and the loaded stylesheet is read back. About 26 rules in the loaded sheets use `html|` or `xul|` prefixes.
+- **The first checks passed for wrong restores.** Mutated generators without the cancel layer (62 tokens wrong), with `:root` kept in shadow-only sheets (21 tokens changed on Proton's root), or naming only the first kind of host (9 tokens wrong) all passed. Fixed by comparing token values.
+- **Listing custom properties through the computed style is lossy in this build:** on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns. Earlier token counts in this file that came from such listings may be off.
+- **689 of the 2,250 captured elements have no computed style** in any capture: the content of closed menus and panels. The comparisons say nothing about them until those are opened.
+- **Vertical tabs are outside the probe.** With `sidebar.revamp` and `sidebar.verticalTabs` on, `sidebar-main`, `sidebar-pins-promo`, and `moz-card` load four sheets the idle probe lacks, three of which mention the Nova pref; 7 `--badge-*` tokens on `sidebar-main` then keep Nova's values. `sidebar-main` also loads one sheet twice, which the first version could not lay out (fixed).
+- With the find bar and the URL-bar view open, token values otherwise equalled Proton's; the same held under `(prefers-contrast)`.
+- The probe is the same immediately and six seconds later, and no user-agent sheet names the pref or declares a token.
 
 ### Reported by two reviews of the capture code (Linux; not re-run)
 
@@ -270,7 +284,7 @@ What the corrections are, and other facts the generator has to respect:
 - **Token values compared within one build** located every defect above; the standard-property No-op missed the root leak.
 - **Cancelling Nova's own declarations** with `inherit !important` in a lowest layer took differing token values from 78,513 to 0.
 - **Other chrome documents.** In the Library window No-op is empty and Nova's 19 differing elements are restored, but 123 main-window tokens leak in. `@-moz-document url(chrome://browser/content/browser.xhtml)` works in `userChrome.css` if scoping is wanted.
-- **The probe matches the archives.** All 103 probed texts are byte-identical to archive files; opening the app menu, sidebar, and URL-bar view added no sheet URL; none of the 26 constructed sheets declares a token or names the pref. The probe covers 33 of the 99 CSS files that mention the pref; the rest belong to content pages, the sidebar's own document, the AI window, and similar.
+- **The probe matches the archives.** All 103 probed texts are byte-identical to archive files; opening the app menu, the sidebar with horizontal tabs, and the URL-bar view added no sheet URL; none of the 26 constructed sheets declares a token or names the pref. The probe covers 33 of the 99 CSS files that mention the pref; the rest belong to content pages, the sidebar's own document, the AI window, and similar.
 - **`env(hairline)`.** One replayed declaration uses it. Proton's value is `0.5px` at 2x.
 
 ### Reported by third-party coverage (not confirmed against Mozilla sources)

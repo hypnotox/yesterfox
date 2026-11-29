@@ -14,12 +14,14 @@ const SETTLE_BUDGET_MS = SCRIPT_TIMEOUT_MS / 2;
  * Starts Firefox in the given state and captures its idle main window once
  * the UI has settled. Fails if the browser is not in the state asked for,
  * which includes having loaded the restore asked for and no other, or if two
- * elements share a key.
+ * elements share a key. `alsoRecord` names custom properties to record along
+ * with the standard ones.
  */
 export async function captureWindow(
   binary: string,
   platform: Platform,
   config: BrowserConfig,
+  alsoRecord: readonly string[] = [],
 ): Promise<Capture> {
   const capture = await withBrowser(binary, platform, config, (client) =>
     client.executeScript(snapshotWhenStable, [
@@ -27,6 +29,7 @@ export async function captureWindow(
       SETTLE_REPEATS,
       SETTLE_BUDGET_MS,
       MARKER_PROPERTY,
+      [...alsoRecord],
     ]),
   );
 

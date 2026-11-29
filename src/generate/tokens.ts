@@ -20,19 +20,25 @@ export interface Unsupported {
 }
 
 export interface TokenRestore {
+  /** Namespace prefixes that the selectors use, with their URLs. */
+  readonly namespaces: Readonly<Record<string, string>>;
   /** The cascade layers the rules use, from lowest priority to highest. */
   readonly layers: readonly string[];
   readonly css: string;
+  /** Every token the rules deal with: those put back and those only Nova has. */
+  readonly tokens: readonly string[];
   readonly report: {
-    /** How many tokens are put back. */
-    readonly tokens: number;
+    /** How many tokens have a Proton declaration stated again. */
+    readonly restored: number;
     /** Tokens that only Nova declares; they are cancelled and have no Proton value. */
     readonly novaOnly: readonly string[];
-    readonly cancelled: number;
+    /** Declarations in the stylesheet that cancel one of Nova's. */
+    readonly cancelling: number;
+    /** Declarations in the stylesheet that state one of Proton's again. */
     readonly replayed: number;
-    /** Rules that could not be carried over, so their tokens are not restored there. */
+    /** Rules with a declaration that depends on the pref and could not be carried over. */
     readonly unsupported: readonly Unsupported[];
-    /** Values in which a construct that user stylesheets lack was replaced. */
+    /** Tokens in whose value a construct that user stylesheets lack was replaced. */
     readonly substituted: readonly string[];
   };
 }
@@ -45,17 +51,48 @@ export interface TokenRestore {
 // - what Firefox itself marked important.
 const CANCEL = "yesterfox-cancel";
 const IMPORTANT = "yesterfox-important";
+const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
 const layerName = (tree: Tree, original: string | undefined) =>
-  `yesterfox-${tree === "document" ? "document" : "shadow"}-${original ?? "unlayered"}`;
+  `yesterfox-${kindOf(tree)}-${original ?? "unlayered"}`;
+
+// At-rules whose content is carried over, and at-rules that hold nothing to carry over.
+const CONTAINERS = new Set(["media", "layer", "supports", "container"]);
+const IGNORED = new Set([
+  "charset",
+  "counter-style",
+  "font-face",
+  "font-feature-values",
+  "font-palette-values",
+  "import",
+  "keyframes",
+  "namespace",
+  "page",
+  "position-try",
+  "property",
+  "view-transition",
+]);
 
 type Side = "nova" | "proton" | "both";
 
-/** Whether something under these conditions applies with Nova on, with Nova off, or both. */
+/**
+ * Whether something under these conditions applies with Nova on, with Nova
+ * off, or both. Throws if it applies in both cases but under different
+ * further conditions, as under `a or nova`, which cannot be told apart here.
+ */
 function sideOf(conditions: readonly string[]): Side {
-  const applies = (novaEnabled: boolean) =>
-    conditions.every((condition) => reduceNovaCondition(condition, novaEnabled) !== "never");
-  if (!applies(false)) return "nova";
-  return applies(true) ? "both" : "proton";
+  const reduced = conditions.map((condition) => ({
+    on: reduceNovaCondition(condition, true),
+    off: reduceNovaCondition(condition, false),
+  }));
+  const on = reduced.every((each) => each.on !== "never");
+  const off = reduced.every((each) => each.off !== "never");
+  if (on && off && reduced.some((each) => JSON.stringify(each.on) !== JSON.stringify(each.off))) {
+    throw new Error(
+      `A token is set under a condition that is not modelled: ${conditions.join(" & ")}`,
+    );
+  }
+  if (!off) return "nova";
+  return on ? "both" : "proton";
 }
 
 function conditionsOf(declaration: Declaration, occurrence: SheetOccurrence): string[] {
@@ -83,24 +120,52 @@ function layerOf(declaration: Declaration): string | undefined {
 }
 
 const isToken = (declaration: Declaration) => declaration.prop.startsWith("--");
-const idOf = (occurrence: SheetOccurrence) =>
-  [occurrence.url, ...occurrence.importConditions].join("\n");
 
-/** A sheet that applies twice in one tree only counts where it applies last. */
-function lastOfEach(occurrences: readonly SheetOccurrence[]): SheetOccurrence[] {
-  const kindOf = (occurrence: SheetOccurrence) =>
-    `${occurrence.tree === "document" ? "document" : "shadow"}\n${idOf(occurrence)}`;
-  const last = new Map(occurrences.map((occurrence, index) => [kindOf(occurrence), index]));
-  return occurrences.filter((occurrence, index) => last.get(kindOf(occurrence)) === index);
+/**
+ * Drops a declaration that a later one in the same run of declarations
+ * overrides. Taking a rule out of a condition can put two declarations of one
+ * token side by side, of which Firefox keeps the later.
+ */
+function withoutOverridden(nodes: ChildNode[]): ChildNode[] {
+  return nodes.filter((node, index) => {
+    if (node.type !== "decl") return true;
+    for (const later of nodes.slice(index + 1)) {
+      if (later.type !== "decl") return true;
+      if (later.prop === node.prop) return false;
+    }
+    return true;
+  });
 }
 
-export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): TokenRestore {
-  const occurrences = lastOfEach(allOccurrences);
+/** The namespace prefixes that the sheets declare. Their selectors are carried over with them. */
+function namespacesOf(occurrences: readonly SheetOccurrence[]): Record<string, string> {
+  const namespaces: Record<string, string> = {};
+  for (const occurrence of occurrences) {
+    occurrence.root.walkAtRules("namespace", (rule) => {
+      const match = /^(?:([\w-]+)\s+)?(?:url\(\s*)?["']?([^"')\s]+)["']?\s*\)?$/.exec(
+        rule.params.trim(),
+      );
+      if (!match?.[2])
+        throw new Error(`Cannot read @namespace ${rule.params} in ${occurrence.url}`);
+      const [, prefix, url] = match;
+      // A default namespace narrows unprefixed selectors to its elements. That
+      // is not carried over: such selectors match any namespace in the restore.
+      if (prefix === undefined) return;
+      if ((namespaces[prefix] ?? url) !== url) {
+        throw new Error(`Stylesheets declare the namespace prefix ${prefix} differently.`);
+      }
+      namespaces[prefix] = url;
+    });
+  }
+  return namespaces;
+}
 
+export function deriveTokenRestore(occurrences: readonly SheetOccurrence[]): TokenRestore {
   // Which tokens depend on the pref, in either direction, and Firefox's layers in order.
   const wanted = new Set<string>();
   const declaredByProton = new Set<string>();
   const originalLayers: string[] = [];
+  const importantIn = new Map<string, Set<string>>();
   for (const occurrence of occurrences) {
     occurrence.root.walkAtRules("layer", (rule) => {
       for (const name of postcss.list.comma(rule.params)) {
@@ -114,6 +179,21 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
       if (side !== "nova") declaredByProton.add(declaration.prop);
     });
   }
+  // What Firefox marked important is all put in one layer, in source order.
+  // Firefox orders its own important declarations by layer and by tree the
+  // other way round, so that is only right while none of them compete.
+  for (const occurrence of occurrences) {
+    occurrence.root.walkDecls((declaration) => {
+      if (!declaration.important || !wanted.has(declaration.prop)) return;
+      const layers = importantIn.get(declaration.prop) ?? new Set();
+      importantIn.set(declaration.prop, layers.add(layerOf(declaration) ?? ""));
+      if (layers.size > 1) {
+        throw new Error(
+          `${declaration.prop} is marked important in several layers, which is not modelled.`,
+        );
+      }
+    });
+  }
 
   // A rule for the inside of a shadow tree is no loss if the document loads
   // the same sheet: its copy there is carried over and applies in every tree.
@@ -122,8 +202,12 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
   );
   const unsupported = new Map<string, Unsupported>();
   const substituted = new Set<string>();
-  let cancelled = 0;
-  let replayed = 0;
+  // Copies of declarations that hold only under one value of the pref. A rule
+  // that cannot be carried over is a loss only if it has one: what Firefox
+  // sets whatever the pref says still applies by itself.
+  const dependsOnPref = new WeakSet<ChildNode>();
+  const holdsDependent = (node: ChildNode): boolean =>
+    dependsOnPref.has(node) || ("nodes" in node && (node.nodes ?? []).some(holdsDependent));
 
   /**
    * Copies the rules of one sheet, keeping only what `keep` returns for each
@@ -141,7 +225,7 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
         return kept ? [kept] : [];
       }
       if (node.type === "rule") {
-        const children = node.nodes.flatMap((child) => copyNode(child, true));
+        const children = withoutOverridden(node.nodes.flatMap((child) => copyNode(child, true)));
         if (children.length === 0) return [];
         const expressed = expressSelector(node.selector, occurrence.tree, nested);
         for (const { part, reason } of expressed.unsupported) {
@@ -149,7 +233,7 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
             reason === EVERY_TREE &&
             occurrence.tree !== "document" &&
             documentUrls.has(occurrence.url);
-          if (covered) continue;
+          if (covered || !children.some(holdsDependent)) continue;
           unsupported.set(`${occurrence.url}\n${part}`, {
             url: occurrence.url,
             selector: part,
@@ -162,9 +246,12 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
         rule.append(children);
         return [rule];
       }
-      if (node.type !== "atrule" || !node.nodes) return [];
-      if (!["media", "layer", "supports", "container"].includes(node.name)) return [];
-      const children = node.nodes.flatMap((child) => copyNode(child, nested));
+      if (node.type !== "atrule" || !node.nodes || IGNORED.has(node.name)) return [];
+      const children = withoutOverridden(node.nodes.flatMap((child) => copyNode(child, nested)));
+      if (!CONTAINERS.has(node.name)) {
+        if (children.length === 0) return [];
+        throw new Error(`Tokens inside @${node.name} are not modelled (${occurrence.url}).`);
+      }
       if (children.length === 0 || node.name === "layer") return children;
       let params = node.params;
       if (node.name === "media" && mentionsNova(params)) {
@@ -193,11 +280,23 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
 
   const out = postcss.root();
   const usedLayers = new Set<string>();
+  const importantTrees = new Map<string, Set<string>>();
   const emit = (layer: string, occurrence: SheetOccurrence, nodes: ChildNode[]) => {
     if (nodes.length === 0) return;
     usedLayers.add(layer);
+    const block = postcss.atRule({ name: "layer", params: layer, nodes });
     out.append(postcss.comment({ text: ` ${occurrence.url} ` }));
-    out.append(postcss.atRule({ name: "layer", params: layer, nodes }));
+    out.append(block);
+    if (layer !== IMPORTANT) return;
+    block.walkDecls((declaration) => {
+      const trees = importantTrees.get(declaration.prop) ?? new Set();
+      importantTrees.set(declaration.prop, trees.add(kindOf(occurrence.tree)));
+      if (trees.size > 1) {
+        throw new Error(
+          `${declaration.prop} is marked important in the document and in a shadow tree, which is not modelled.`,
+        );
+      }
+    });
   };
 
   for (const occurrence of occurrences) {
@@ -208,8 +307,9 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
       copy(occurrence, true, (declaration) => {
         if (!isToken(declaration)) return undefined;
         if (sideOf(conditionsOf(declaration, occurrence)) !== "nova") return undefined;
-        cancelled++;
-        return declaration.clone({ value: "inherit", important: true });
+        const cancelling = declaration.clone({ value: "inherit", important: true });
+        dependsOnPref.add(cancelling);
+        return cancelling;
       }),
     );
   }
@@ -220,14 +320,16 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
       occurrence,
       copy(occurrence, false, (declaration) => {
         if (!isToken(declaration) || !wanted.has(declaration.prop)) return undefined;
-        if (sideOf(conditionsOf(declaration, occurrence)) === "nova") return undefined;
-        if (!wants(declaration)) return undefined;
-        replayed++;
-        // `env(hairline)` is one device pixel, and exists only in Firefox's own sheets.
-        const value = declaration.value.replace(/env\(\s*hairline\s*\)/g, "1px");
-        if (value !== declaration.value)
-          substituted.add(`${declaration.prop}: ${declaration.value}`);
-        return declaration.clone({ value, important: true });
+        const side = sideOf(conditionsOf(declaration, occurrence));
+        if (side === "nova" || !wants(declaration)) return undefined;
+        // `env(hairline)` is one device pixel and exists only in Firefox's own
+        // sheets. On a display with one device pixel per CSS pixel Firefox
+        // computes it to `1.0px`; on denser displays this is too thick.
+        const value = declaration.value.replace(/env\(\s*hairline\s*\)/g, "1.0px");
+        if (value !== declaration.value) substituted.add(declaration.prop);
+        const stated = declaration.clone({ value, important: true });
+        if (side === "proton") dependsOnPref.add(stated);
+        return stated;
       }),
     );
   const shadowFirst = [
@@ -246,6 +348,19 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
   for (const occurrence of shadowFirst) {
     replay(occurrence, IMPORTANT, (declaration) => declaration.important === true);
   }
+  // Count what is in the stylesheet, not what was looked at on the way.
+  let cancelling = 0;
+  let replayed = 0;
+  const restored = new Set<string>();
+  out.walkAtRules("layer", (layer) => {
+    layer.walkDecls((declaration) => {
+      if (layer.params === CANCEL) cancelling++;
+      else {
+        replayed++;
+        restored.add(declaration.prop);
+      }
+    });
+  });
 
   const order = [
     CANCEL,
@@ -254,15 +369,17 @@ export function deriveTokenRestore(allOccurrences: readonly SheetOccurrence[]): 
     IMPORTANT,
   ];
   return {
+    namespaces: namespacesOf(occurrences),
     layers: order.filter((layer) => usedLayers.has(layer)),
     css: out.toString(),
+    tokens: [...wanted].sort(),
     report: {
-      tokens: wanted.size,
+      restored: restored.size,
       novaOnly: [...wanted].filter((token) => !declaredByProton.has(token)).sort(),
-      cancelled,
+      cancelling,
       replayed,
       unsupported: [...unsupported.values()],
-      substituted: [...substituted],
+      substituted: [...substituted].sort(),
     },
   };
 }

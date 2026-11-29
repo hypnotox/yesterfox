@@ -63,6 +63,11 @@ for (const [name, state] of Object.entries(STATES)) {
   const own = ownDifferences(scope, proton);
   summary[name] = {
     elements: proton.elements.length,
+    // Elements that are not drawn, such as the content of closed menus, have
+    // no computed style. Nothing here says anything about them.
+    elementsWithoutStyle: proton.elements.filter((element) =>
+      element.style.every((value) => proton.values[value] === ""),
+    ).length,
     properties: proton.properties.length,
     novaDiffersFromProton: {
       elements: countElements(scope.differences),

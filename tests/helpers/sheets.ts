@@ -18,7 +18,7 @@ export function occurrencesOf(spec: {
     documentUrl: "chrome://test/content/window.xhtml",
     document: (spec.document ?? []).map(url),
     shadow: Object.fromEntries(
-      Object.entries(spec.shadow ?? {}).map(([host, names]) => [host, names.map(url)]),
+      Object.entries(spec.shadow ?? {}).map(([host, names]) => [host, [names.map(url)]]),
     ),
     texts: Object.fromEntries(Object.entries(spec.texts).map(([name, text]) => [url(name), text])),
   };

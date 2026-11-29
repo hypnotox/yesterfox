@@ -27,8 +27,10 @@ export function expressSelector(selector: string, tree: Tree, nested: boolean): 
     if (part.includes("::part(")) {
       unsupported.push({ part, reason: "::part() does not match from a user stylesheet" });
     } else if (tree === "document") {
-      // Nothing in a document sheet is a shadow host seen from the inside.
-      if (!/:host\b/.test(part)) kept.push(part);
+      // Nothing in a document sheet is a shadow host seen from the inside, so a
+      // part that requires one is dead. Inside :is() or :not() it is only one
+      // alternative, and the part stays as written.
+      if (!requiresHost(part)) kept.push(part);
     } else if (nested) {
       if (part.startsWith("&") && isCompound(part)) kept.push(part);
       else unsupported.push({ part, reason: EVERY_TREE });
@@ -57,4 +59,16 @@ function isCompound(selector: string): boolean {
     else if (depth === 0 && /[\s>+~]/.test(char)) return false;
   }
   return true;
+}
+
+/** Whether a selector can only match where `:host` matches. */
+function requiresHost(selector: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < selector.length; i++) {
+    const char = selector[i];
+    if (char === "(" || char === "[") depth++;
+    else if (char === ")" || char === "]") depth--;
+    else if (depth === 0 && /^:host(?![\w-])/.test(selector.slice(i))) return true;
+  }
+  return false;
 }

@@ -20,6 +20,7 @@ export async function snapshotWhenStable(
   repeats: number,
   budgetMs: number,
   markerProperty: string,
+  alsoRecord: string[],
 ): Promise<Capture> {
   const snapshot = (): Capture => {
     const rootStyle = getComputedStyle(document.documentElement);
@@ -30,6 +31,9 @@ export async function snapshotWhenStable(
       if (!name.startsWith("--") && !logicalAlias.test(name)) properties.push(name);
     }
     properties.sort();
+    // Custom properties are asked for by name: listing them through the
+    // computed style leaves some out and repeats others.
+    properties.push(...alsoRecord);
 
     const values: string[] = [];
     const valueIndex = new Map<string, number>();

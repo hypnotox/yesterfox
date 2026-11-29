@@ -29,7 +29,7 @@ Decisions made while building this, beyond the Settled direction:
 - **Sentinels** are in `src/verify/instrument.ts`: one difference each for shape, size inside a shadow tree, geometry, and paint, chosen from the differences Nova makes in all three states on all three systems.
 - **Counting.** Reports count an element's own differences: those it does not inherit and that do not merely follow its text colour. Gates compare every difference.
 
-Next is the first generator milestone: token overrides derived from 161's own stylesheets, applied to 161 with Nova on, with the No-op comparison in default, compact, and dark states. The proposed design (a probe of the running browser for the stylesheets, then a pure "replay" derivation) and its review are under [Evidence](#evidence); the owner has seen the outline and not yet confirmed it. The launcher cannot yet put a `chrome/` folder into the profile.
+Next is the first generator milestone: token overrides derived from 161's own stylesheets, applied to 161 with Nova on, with the No-op comparison in default, compact, and dark states. The design is item 18 of the Settled direction, and its review is under [Evidence](#evidence). The launcher cannot yet put a `chrome/` folder into the profile.
 
 ## The reference
 
@@ -87,6 +87,11 @@ Files copied or adapted from Firefox's CSS and SVGs are MPL-2.0. Commit them wit
     - Give accepted differences an operating system and version range, and let the public list also hold behaviours the gate cannot measure.
 16. **Branches (owner decided 2026-11-28):** `main` receives work only once it is stable. Until then development happens on a pushed branch, where the three-system workflows run.
 17. **Where generation runs (owner decided 2026-11-29):** on each system's own hosted runner, in the job that verifies that build. A developer machine therefore produces the Linux restore only.
+18. **Generator design (owner decided 2026-11-29):**
+    - The stylesheets come from a probe of the running pinned 161, not from the `omni.ja` archives.
+    - The derivation is "replay": for every token under a Nova condition of either polarity, re-emit Proton's own declarations as written, in order and with their other conditions, marked to win over Nova's. The corrections from the design review under [Evidence](#evidence) are part of this.
+    - This milestone enforces four things: applying the restore to Proton changes nothing, the restore demonstrably loaded, the known Nova differences that tokens restore are gone, and the output has no rule conditional on `browser.nova.enabled`. Rules conditional on other prefs, such as vertical tabs, stay as Firefox wrote them. What still differs from Proton is reported as a number until rules for other properties exist.
+19. **Why not an extension (checked 2026-11-29 in the 161.0 release build):** an ordinary theme can set 42 colours, three images, and six layout-free properties, and nothing about shape, spacing, or icons. Loading CSS into the browser UI from an extension needs a theme experiment, and `AddonSettings.sys.mjs` makes experiments unavailable in official releases ("Official releases ignore this preference"); they work only on Nightly, Developer Edition, and unbranded builds. A script loader installed into Firefox's program folder could reach behaviour that CSS cannot, at the cost of admin rights and of running privileged code; it is not planned.
 
 ## State what cannot be restored
 

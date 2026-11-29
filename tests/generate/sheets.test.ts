@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { namespacesOf, wordsInValues } from "../../src/generate/sheets.ts";
+import {
+  type LoadedSheets,
+  mergeLoadedSheets,
+  namespacesOf,
+  wordsInValues,
+} from "../../src/generate/sheets.ts";
 import { nameOf, occurrencesOf } from "../helpers/sheets.ts";
 
 describe("sheetOccurrences", () => {
@@ -82,6 +87,82 @@ describe("sheetOccurrences", () => {
     expect(() =>
       occurrencesOf({ document: ["a.css"], texts: { "a.css": '@import "missing.css";' } }),
     ).toThrow(/no text/);
+  });
+});
+
+describe("mergeLoadedSheets", () => {
+  const probe = (over: Partial<LoadedSheets>): LoadedSheets => ({
+    documentUrl: "chrome://test/content/window.xhtml",
+    document: ["a.css"],
+    shadow: {},
+    texts: { "a.css": ":root {}" },
+    elementKinds: [],
+    unprobedHosts: [],
+    longhands: { margin: ["margin-top"] },
+    ...over,
+  });
+
+  it("adds the kinds of element and the shadow trees' sheets that only one scene shows", () => {
+    const merged = mergeLoadedSheets([
+      probe({ elementKinds: ["tab"], shadow: { "moz-button": [["button.css"]] } }),
+      probe({
+        elementKinds: ["notification-message", "tab"],
+        shadow: { "moz-button": [["button.css"]], "notification-message": [["bar.css"]] },
+        texts: { "a.css": ":root {}", "bar.css": ":host {}" },
+      }),
+    ]);
+    expect(merged.elementKinds).toEqual(["notification-message", "tab"]);
+    expect(merged.shadow).toEqual({
+      "moz-button": [["button.css"]],
+      "notification-message": [["bar.css"]],
+    });
+    expect(merged.texts["bar.css"]).toBe(":host {}");
+    expect(merged.document).toEqual(["a.css"]);
+  });
+
+  it("counts a kind as read once one scene shows its shadow tree filled", () => {
+    const empty = probe({
+      unprobedHosts: ["panel-list", "sidebar-main"],
+      shadow: { "panel-list": [], "sidebar-main": [] },
+    });
+    const filled = probe({
+      elementKinds: ["panel-list"],
+      unprobedHosts: ["sidebar-main"],
+      shadow: { "panel-list": [["list.css"]], "sidebar-main": [] },
+    });
+    for (const merged of [mergeLoadedSheets([empty, filled]), mergeLoadedSheets([filled, empty])]) {
+      expect(merged.unprobedHosts).toEqual(["sidebar-main"]);
+      expect(merged.elementKinds).toEqual(["panel-list"]);
+    }
+  });
+
+  it("tells sheets without a URL apart by their text, whatever each scene called them", () => {
+    const merged = mergeLoadedSheets([
+      probe({
+        shadow: { a: [["unnamed:0"]] },
+        texts: { "a.css": ":root {}", "unnamed:0": "one {}" },
+      }),
+      probe({
+        shadow: { a: [["unnamed:1"]], b: [["unnamed:0"]] },
+        texts: { "a.css": ":root {}", "unnamed:0": "two {}", "unnamed:1": "one {}" },
+      }),
+    ]);
+    expect(merged.shadow).toEqual({ a: [["unnamed:0"]], b: [["unnamed:1"]] });
+    expect(merged.texts).toEqual({
+      "a.css": ":root {}",
+      "unnamed:0": "one {}",
+      "unnamed:1": "two {}",
+    });
+  });
+
+  it("refuses scenes that disagree on the document's sheets or on a sheet's text", () => {
+    expect(() => mergeLoadedSheets([probe({}), probe({ document: ["a.css", "b.css"] })])).toThrow(
+      /list of sheets/,
+    );
+    expect(() =>
+      mergeLoadedSheets([probe({}), probe({ texts: { "a.css": ":root { x: y }" } })]),
+    ).toThrow(/different text/);
+    expect(() => mergeLoadedSheets([])).toThrow(/Nothing was probed/);
   });
 });
 

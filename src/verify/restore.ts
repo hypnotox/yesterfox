@@ -22,16 +22,20 @@ export const RESTORED: readonly Sentinel[] = [
   PAGE_SHADOW,
 ];
 
-// Elements that the restore knowingly leaves with Nova's rules: the sidebar,
-// whose Proton rules take tokens that may hold a colour keyword which a user
-// stylesheet cannot use. Anything else that Nova changes and the restore
-// does not put back is a failure.
+// Elements that the restore knowingly leaves with Nova's rules. Anything
+// else that Nova changes and the restore does not put back is a failure.
 export const NOT_RESTORED: readonly string[] = [
+  // The sidebar, whose Proton rules take tokens that may hold a colour
+  // keyword which a user stylesheet cannot use.
   "#sidebar-box",
   "#sidebar",
   "#sidebar-splitter",
   "#sidebar-header",
   "#sidebar-panel-header>>/div:1/sidebar-panel-switcher:1>>/panel-list:1",
+  // The icon's box in a notification bar. Nova places it with a rule for the
+  // inside of the bar's shadow tree (`:host(.infobar) .icon-container`), and
+  // a user stylesheet cannot say "inside this kind of element only".
+  "#tabpanel-1/box:1/vbox:1/notification-message:1>>/div:1/div:1",
 ];
 
 export interface RestoreEvidence {
@@ -59,20 +63,26 @@ const isTokenValue = (difference: Difference) => difference.name.startsWith("--"
 /**
  * Requires that the restore changes nothing on Proton, that with it every
  * recorded token has Proton's value on every element, that it puts back the
- * known differences, that it puts back everything else Nova changes except
+ * `known` differences, that it puts back everything else Nova changes except
  * on the elements of `NOT_RESTORED`, and that it changes nothing Nova had
  * not changed.
  *
  * Marked elements are those of the parts of the window that the restore
- * leaves to Nova. Nothing above is asked of them. With the restore they must
- * have Nova's tokens, as the rules they keep expect.
+ * leaves to Nova. Nothing above is asked of them, and only there may the two
+ * designs have different elements. With the restore they must have Nova's
+ * tokens, as the rules they keep expect.
  */
-export function assessRestore(evidence: RestoreEvidence): RestoreAssessment {
+export function assessRestore(
+  evidence: RestoreEvidence,
+  known: readonly Sentinel[] = RESTORED,
+): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
   const problems: string[] = [];
   const id = (d: Difference) => `${d.key}\n${d.name}`;
   const leftToNova = new Set(
-    novaRestored.elements.filter((element) => element.marked).map((element) => element.key),
+    [proton, nova, protonRestored, novaRestored].flatMap((capture) =>
+      capture.elements.filter((element) => element.marked).map((element) => element.key),
+    ),
   );
   const elsewhere = (d: Difference) => !leftToNova.has(d.key);
 
@@ -82,9 +92,18 @@ export function assessRestore(evidence: RestoreEvidence): RestoreAssessment {
     problems.push(`The restore changes Proton itself: ${describe(changed)}`);
   }
 
+  // A stylesheet neither adds nor removes an element.
+  if (!isEmpty({ ...compareCaptures(nova, novaRestored), differences: [] })) {
+    problems.push("Nova with the restore has other elements or properties than Nova.");
+  }
   const after = compareCaptures(proton, novaRestored);
-  if (!isEmpty({ ...after, differences: [] })) {
-    problems.push("Nova with the restore has other elements or properties than Proton.");
+  const apart = [...after.elementsOnlyInA, ...after.elementsOnlyInB].filter(
+    (key) => !leftToNova.has(key),
+  );
+  if (apart.length > 0 || after.propertiesOnlyInA.length + after.propertiesOnlyInB.length > 0) {
+    problems.push(
+      `Nova with the restore has other elements or properties than Proton: ${apart.slice(0, 3).join("; ")}.`,
+    );
   }
   const wrongTokens = after.differences.filter((d) => isTokenValue(d) && elsewhere(d));
   if (wrongTokens.length > 0) {
@@ -106,7 +125,7 @@ export function assessRestore(evidence: RestoreEvidence): RestoreAssessment {
   const sideEffects = afterStandard.filter((d) => !inScope.has(id(d)));
 
   const stillDiffers = new Set(afterStandard.map(id));
-  for (const sentinel of RESTORED) {
+  for (const sentinel of known) {
     const known = `${sentinel.key}\n${sentinel.name}`;
     if (!inScope.has(known)) {
       problems.push(

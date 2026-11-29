@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Capture } from "../../src/capture/model.ts";
 import {
   checkInstrument,
+  checkRepeatable,
   elementKeys,
   type InstrumentEvidence,
   SENTINELS,
@@ -69,6 +70,16 @@ describe("checkInstrument", () => {
     const problems = checkInstrument(evidence({ protonAgain }));
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/Two captures of Proton differ.*#main-window min-height/);
+  });
+
+  it("says the same of two captures alone, as asked of a scene", () => {
+    const proton = window("proton");
+    expect(checkRepeatable(proton, window("proton"))).toEqual([]);
+    const again = window("proton", (elements) => {
+      const root = elements["#main-window"];
+      if (root) root.style["min-height"] = "1px";
+    });
+    expect(checkRepeatable(proton, again).join()).toMatch(/Two captures of Proton differ/);
   });
 
   it("rejects a Nova capture that looks like Proton", () => {

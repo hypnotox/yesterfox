@@ -22,7 +22,7 @@ All three downloads also unpack on Linux, the Windows installer and the `.dmg` w
 
 `src/firefox/launch.ts` starts Firefox headless at 1280 by 800 on a fresh temporary profile with `--marionette --no-remote --profile`, plus `--wait-for-browser` on Windows and `-foreground` on macOS. `marionette.port` is 0, and Firefox writes the port it chose to `MarionetteActivePort` in the profile. `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1` is required: without it, switching to the browser UI context fails with "System access is required". A restore is installed by copying its folder to the profile's `chrome/`.
 
-`withBrowser` takes the state to measure: Nova on or off, density, colour scheme, and optionally a restore. What it fixes, and why:
+`withBrowser` takes the state to measure: Nova on or off, density, colour scheme, optionally a restore, and optionally a scene. What it fixes, and why:
 
 - **`MOZ_REMOTE_SETTINGS_DEVTOOLS=1`.** Mozilla can change a pinned build's UI remotely. With Nova off, 161.0 fetches a `nova-pref-removal` notice bar from Remote Settings a few seconds after start, which moved the content area from y=86 to y=192 (confirmed). The variable lets a release build use the dummy settings server that Marionette configures, and the bar no longer appears. The dummy server gives the same window as the bundled settings data (reported). Unknown: whether the 161 UI also changes with the calendar date, and whether this variable closes every remote input.
 - **Onboarding messages are disabled.** Firefox's built-in promotion changes a fresh profile's UI at times that depend on how fast it started: a badge on the account button about a second in, which made two captures of Proton differ on Windows.
@@ -30,6 +30,18 @@ All three downloads also unpack on Linux, the Windows installer and the `.dmg` w
 - **`toolkit.legacyUserProfileCustomizations.stylesheets`** is on, as users must set it for Firefox to load `userChrome.css`.
 
 No request left the browser during a normal capture (reported). A browser kept open for more than about a minute sent one crash ping to `incoming.telemetry.mozilla.org`, which the crash reporter variable did not stop (reported); the cause was not traced, and captures finish well inside a minute.
+
+## Scenes
+
+A scene is what the window shows beyond the idle window: something opened by script before anyone looks. `src/firefox/scenes.ts` defines them and lists, in `SCENES`, those that the generator reads stylesheets in and every check measures: the idle window, the URL bar's results open (`urlbarResults`), and split view with a notification bar (`splitViewNotification`).
+
+A scene has the prefs it needs, set before the browser starts, and an `open` function that `withBrowser` runs in the browser before handing over the client. When adding one:
+
+- `open` is sent as source, so it must be self-contained and an arrow function or function expression; a method written as `async open() {}` does not parse on the other side.
+- `open` must wait until the scene is there and throw if it does not come: a scene that silently stays idle measures nothing new.
+- Keep it from depending on the network or on timing. The URL-bar scene switches search suggestions off so that every result comes from the fresh profile.
+- A scene must come out the same each time; the instrument check captures every scene twice ([measurement](measurement.md)).
+- A scene also widens what the generator reads and reaches ([restore generation](restore-generation.md)), so adding one can change the restore itself.
 
 ## Marionette
 

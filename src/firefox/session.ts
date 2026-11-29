@@ -2,6 +2,7 @@ import { MarionetteClient } from "../marionette/client.ts";
 import type { Restore } from "../restore/restore.ts";
 import { launchFirefox } from "./launch.ts";
 import type { Platform } from "./pins.ts";
+import type { Scene } from "./scenes.ts";
 
 /** The browser state that is measured. */
 export interface BrowserConfig {
@@ -10,6 +11,8 @@ export interface BrowserConfig {
   readonly scheme: "light" | "dark";
   /** A restore to install in the profile. */
   readonly restore?: Restore;
+  /** What the window shows; the idle window if left out. */
+  readonly scene?: Scene;
 }
 
 /** How long one script may run in the browser. */
@@ -43,8 +46,9 @@ const FIXED_UI_PREFS = {
 };
 
 /**
- * Starts Firefox in the given state, runs `use` with a client whose scripts
- * run in the browser UI, and quits Firefox whatever happens.
+ * Starts Firefox in the given state, brings its window into the scene asked
+ * for, runs `use` with a client whose scripts run in the browser UI, and
+ * quits Firefox whatever happens.
  */
 export async function withBrowser<Result>(
   binary: string,
@@ -59,6 +63,7 @@ export async function withBrowser<Result>(
     ...(config.restore ? { chromeDir: config.restore.dir } : {}),
     prefs: {
       ...FIXED_UI_PREFS,
+      ...config.scene?.prefs,
       "browser.nova.enabled": config.nova,
       "browser.uidensity": config.density === "compact" ? 1 : 0,
       "ui.systemUsesDarkTheme": config.scheme === "dark" ? 1 : 0,
@@ -68,6 +73,7 @@ export async function withBrowser<Result>(
     const client = await MarionetteClient.connect(firefox.marionettePort);
     await client.newSession(SCRIPT_TIMEOUT_MS);
     await client.useChromeContext();
+    if (config.scene) await client.executeScript(config.scene.open, []);
     const result = await use(client);
     await client.quit();
     await firefox.exited(EXIT_GRACE_MS);

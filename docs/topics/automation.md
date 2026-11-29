@@ -22,7 +22,7 @@ Two workflows run on every push; CI also runs on pull requests, Reference does n
 The artifact is how Windows and macOS results reach an agent, who can run only the Linux build locally:
 
 - `out/reference/`: the instrument check's reports, including the `elements.txt` and `properties.txt` from which the Windows and macOS lists under `reference/` are refreshed ([measurement](measurement.md)).
-- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `summary.json`, and `remaining-<state>.json` ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
+- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `summary.json`, and `remaining-<scene>-<state>.json` ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
 
 Download a run's artifacts with `gh run download <run id>`.
 

@@ -1,5 +1,6 @@
 // Checks the measuring instrument against the pinned Proton reference build
-// on this machine, in each state, and writes the comparison reports.
+// on this machine, in each state, and writes the comparison reports. In the
+// scenes other than the idle window it checks that captures can be repeated.
 //
 // Run with --update-reference to record this system's element and property
 // lists from the default state instead of only checking them.
@@ -11,7 +12,13 @@ import { captureWindow } from "./capture/capture.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
-import { checkInstrument, elementKeys, type RecordedReference } from "./verify/instrument.ts";
+import { SCENES } from "./firefox/scenes.ts";
+import {
+  checkInstrument,
+  checkRepeatable,
+  elementKeys,
+  type RecordedReference,
+} from "./verify/instrument.ts";
 import { STATES } from "./verify/states.ts";
 
 const { values: options } = parseArgs({ options: { "update-reference": { type: "boolean" } } });
@@ -81,6 +88,24 @@ for (const [name, state] of Object.entries(STATES)) {
     JSON.stringify({ ...scope, differences: own }, null, 1),
   );
 }
+
+// The recorded lists and the known differences are those of the idle window.
+// What the restore check needs of another scene is that the scene comes out
+// the same each time, with two browsers running at once as they do there.
+const scenes: Record<string, Record<string, { elements: number }>> = {};
+for (const [sceneName, scene] of Object.entries(SCENES)) {
+  if (!scene) continue;
+  const elements: Record<string, { elements: number }> = {};
+  for (const [stateName, state] of Object.entries(STATES)) {
+    const capture = () => captureWindow(binary, platform, { ...state, nova: false, scene });
+    const [proton, protonAgain] = await Promise.all([capture(), capture()]);
+    const found = checkRepeatable(proton, protonAgain);
+    problems.push(...found.map((problem) => `${sceneName}, ${stateName}: ${problem}`));
+    elements[stateName] = { elements: proton.elements.length };
+  }
+  scenes[sceneName] = elements;
+}
+summary.scenes = scenes;
 
 summary.problems = problems;
 await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));

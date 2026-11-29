@@ -89,10 +89,7 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
     }
   }
 
-  const noise = compareCaptures(proton, protonAgain);
-  if (!isEmpty(noise)) {
-    problems.push(`Two captures of Proton differ: ${describe(noise.differences)}`);
-  }
+  problems.push(...checkRepeatable(proton, protonAgain));
 
   const scope = compareCaptures(proton, nova);
   for (const sentinel of SENTINELS) {
@@ -117,6 +114,12 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
     );
   }
   return problems;
+}
+
+/** Returns what differs between two captures of Proton in the same state and scene; nothing if they agree. */
+export function checkRepeatable(proton: Capture, protonAgain: Capture): string[] {
+  const noise = compareCaptures(proton, protonAgain);
+  return isEmpty(noise) ? [] : [`Two captures of Proton differ: ${describe(noise.differences)}`];
 }
 
 function listProblem(

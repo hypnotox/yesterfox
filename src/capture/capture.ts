@@ -11,8 +11,8 @@ const SETTLE_REPEATS = 3;
 const SETTLE_BUDGET_MS = SCRIPT_TIMEOUT_MS / 2;
 
 /**
- * Starts Firefox in the given state and captures its idle main window once
- * the UI has settled. Fails if the browser is not in the state asked for,
+ * Starts Firefox in the given state and captures its main window, in the
+ * scene asked for, once the UI has settled. Fails if the browser is not in the state asked for,
  * which includes having loaded the restore asked for and no other, or if two
  * elements share a key. `alsoRecord` names custom properties to record along
  * with the standard ones, and `mark` is a selector for elements to mark,

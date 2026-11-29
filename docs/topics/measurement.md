@@ -20,7 +20,7 @@ The instrument is capture and compare. Every check of the restore has the form "
 
 ## What a capture records
 
-`captureWindow` in `src/capture/capture.ts` starts one browser in one state and records every element of the idle main window, including those in shadow trees. `src/capture/model.ts` documents the format.
+`captureWindow` in `src/capture/capture.ts` starts one browser in one state and scene and records every element of the main window, including those in shadow trees. `src/capture/model.ts` documents the format.
 
 - **Per element:** its bounding box and its computed standard properties, without logical aliases such as `block-size`, whose values the physical properties already carry: 345 properties, 346 on macOS. Custom properties are not recorded unless the caller names them, as the restore check does for tokens. Asking by name matters: listing custom properties through the computed style is lossy in this build (on `#tabContextMenu` it gave 7 names twice and left out names that `getPropertyValue` returns; reported). Token counts from before 2026-11-29 that came from such listings may be off.
 - **Inheritance:** each element records the element it inherits from, and the capture records which properties inherit.
@@ -29,7 +29,7 @@ The instrument is capture and compare. Every check of the restore has the form "
 - **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
 - **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
 
-The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme.
+The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme. The scenes are `SCENES` in `src/firefox/scenes.ts` ([Firefox builds](firefox-builds.md)).
 
 ## Differences
 
@@ -39,11 +39,13 @@ Reports count an element's own differences (`ownDifferences`): those it does not
 
 ## The instrument check
 
-`npm run verify:reference` captures Proton twice and Nova once in each state and requires (`src/verify/instrument.ts`):
+In the idle window, `npm run verify:reference` captures Proton twice and Nova once in each state and requires (`src/verify/instrument.ts`):
 
 - **Repeatability:** the two captures of Proton are identical.
 - **Sensitivity:** Nova differs from Proton in the sentinels, one known difference per kind of measurement: shape (the selected tab's corner radius), size inside a shadow tree (the tab close button), geometry (the selected tab's height), and paint (the shadow around the page). They were chosen from the differences Nova makes in all three states on all three systems.
 - **Completeness:** Proton's element keys and properties are exactly those recorded in `reference/161.0/<system>/elements.txt` and `properties.txt`. The lists are complete, so they also catch a pinned build whose UI changed.
+
+In every other scene it captures Proton twice in each state, with both browsers running at once, and requires the two captures to be identical (`checkRepeatable`). The sentinels and the recorded lists are those of the idle window only: their keys name where elements are in that window. That a scene really shows what it claims is the scene's own duty when it opens.
 
 Refresh the recorded lists with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
 
@@ -65,7 +67,7 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
 
 ## Limits
 
-- **Only the idle main window.** 689 of the 2,250 captured elements on Linux have no computed style in any capture: the content of closed menus and panels. Comparisons say nothing about them, nor about hover and active states, the customise view, vertical tabs, or other windows.
+- **Only three scenes of the main window.** In the idle window, 689 of the 2,250 captured elements on Linux have no computed style: the content of closed menus and panels. The other two scenes open the URL bar's results and a notification bar in split view. Comparisons say nothing about anything else that is closed, nor about hover and active states, the customise view, vertical tabs, or other windows.
 - **Pseudo-elements are not captured.** On Linux in the default state, 7 `::before` or `::after` boxes differ between the designs and 1 exists only under Nova. All belong to elements that also differ, but once a restore fixes such an element nothing reports whether its pseudo-element was fixed.
 - **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
 - **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.

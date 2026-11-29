@@ -3,9 +3,13 @@
 
 import postcss, { type Root } from "postcss";
 import type { Platform } from "../firefox/pins.ts";
+import type { Scene } from "../firefox/scenes.ts";
 import { withBrowser } from "../firefox/session.ts";
 
-/** What the browser reports about its stylesheets. Sheets are named by URL; those without one get a made-up name. */
+/**
+ * What the browser reports about its stylesheets, in one scene or in several
+ * taken together. Sheets are named by URL; those without one get a made-up name.
+ */
 export interface LoadedSheets {
   readonly documentUrl: string;
   /** The document's own stylesheets, in the order they apply. */
@@ -208,20 +212,106 @@ export function wordsInValues(texts: Readonly<Record<string, string>>): string[]
   return [...words].sort();
 }
 
-/** Asks the given build, with Proton showing, which stylesheets its main window loads. */
-export function probeSheets(binary: string, platform: Platform): Promise<SheetProbe> {
-  return withBrowser(
-    binary,
-    platform,
-    { nova: false, density: "normal", scheme: "light" },
-    async (client) => {
-      const sheets = await client.executeScript(collectSheets, []);
-      const reservedColors = await client.executeScript(reservedColorsAmong, [
-        wordsInValues(sheets.texts),
-      ]);
-      return { ...sheets, reservedColors };
-    },
-  );
+/**
+ * Puts what was probed in several scenes together. A kind of element counts
+ * as read if its shadow tree was filled in one of them. Throws if the scenes
+ * disagree on what this cannot represent: the document's own list of sheets,
+ * the text of a sheet, or what the build says about its properties.
+ */
+export function mergeLoadedSheets(probes: readonly LoadedSheets[]): LoadedSheets {
+  const [first, ...rest] = probes;
+  if (first === undefined) throw new Error("Nothing was probed.");
+  const texts: Record<string, string> = {};
+  const shadow: Record<string, string[][]> = {};
+  const present = new Set<string>();
+  const filled = new Set<string>();
+  const unfilled = new Set<string>();
+
+  // A sheet without a URL is named by its position among those of one
+  // probe, so the same name may stand for different sheets in two probes.
+  const unnamedTexts = new Map<string, string>();
+  const renamed = (probe: LoadedSheets) => {
+    const names = new Map<string, string>();
+    for (const [name, text] of Object.entries(probe.texts)) {
+      if (!name.startsWith("unnamed:")) {
+        if ((texts[name] ?? text) !== text) {
+          throw new Error(`The sheet ${name} has different text in two scenes.`);
+        }
+        texts[name] = text;
+        continue;
+      }
+      let merged = unnamedTexts.get(text);
+      if (merged === undefined) {
+        merged = `unnamed:${unnamedTexts.size}`;
+        unnamedTexts.set(text, merged);
+        texts[merged] = text;
+      }
+      names.set(name, merged);
+    }
+    return (name: string) => names.get(name) ?? name;
+  };
+
+  let ofDocument: string[] | undefined;
+  for (const probe of [first, ...rest]) {
+    const name = renamed(probe);
+    const list = probe.document.map(name);
+    ofDocument ??= list;
+    if (
+      probe.documentUrl !== first.documentUrl ||
+      list.join("\n") !== ofDocument.join("\n") ||
+      JSON.stringify(probe.longhands) !== JSON.stringify(first.longhands)
+    ) {
+      throw new Error("Two scenes differ in the document, its list of sheets, or the properties.");
+    }
+    for (const [kind, lists] of Object.entries(probe.shadow)) {
+      const known = shadow[kind] ?? [];
+      shadow[kind] = known;
+      for (const list of lists.map((list) => list.map(name))) {
+        if (!known.some((other) => other.join("\n") === list.join("\n"))) known.push(list);
+      }
+      (probe.unprobedHosts.includes(kind) ? unfilled : filled).add(kind);
+    }
+    for (const kind of [...probe.elementKinds, ...probe.unprobedHosts]) present.add(kind);
+  }
+  const unprobedHosts = [...unfilled].filter((kind) => !filled.has(kind)).sort();
+  return {
+    documentUrl: first.documentUrl,
+    document: ofDocument ?? [],
+    shadow,
+    texts,
+    elementKinds: [...present].filter((kind) => !unprobedHosts.includes(kind)).sort(),
+    unprobedHosts,
+    longhands: first.longhands,
+  };
+}
+
+/**
+ * Asks the given build, with Proton showing, which stylesheets its main
+ * window loads in each of the scenes, and puts the answers together.
+ */
+export async function probeSheets(
+  binary: string,
+  platform: Platform,
+  scenes: readonly (Scene | undefined)[] = [undefined],
+): Promise<SheetProbe> {
+  const probes: LoadedSheets[] = [];
+  const reserved = new Set<string>();
+  for (const scene of scenes) {
+    await withBrowser(
+      binary,
+      platform,
+      { nova: false, density: "normal", scheme: "light", ...(scene ? { scene } : {}) },
+      async (client) => {
+        const sheets = await client.executeScript(collectSheets, []);
+        const words = wordsInValues(sheets.texts);
+        for (const color of await client.executeScript(reservedColorsAmong, [words])) {
+          reserved.add(color);
+        }
+        probes.push(sheets);
+      },
+    );
+  }
+  return { ...mergeLoadedSheets(probes), reservedColors: [...reserved].sort() };
 }
 
 /**

@@ -130,6 +130,47 @@ describe("assessRestore", () => {
     expect(restored.problems[0]).toMatch(/left to Nova, tokens differ from Nova's.*--tab-radius/);
   });
 
+  it("lets the two designs have different elements only in a part that is left to Nova", () => {
+    const row = (key: string, marked: boolean) => ({ [key]: { marked, style: {} } });
+    const built = (design: Design, key: string, marked: boolean) =>
+      makeCapture({ ...elementsOf(design), ...row(key, marked) });
+    const scene = (marked: boolean) => ({
+      proton: built(PROTON, "#view/span:1", marked),
+      nova: built(NOVA, "#view/div:1", marked),
+      protonRestored: built(PROTON, "#view/span:1", marked),
+      novaRestored: built(PROTON, "#view/div:1", marked),
+    });
+    expect(assessRestore(scene(true)).problems).toEqual([]);
+    const outside = assessRestore(scene(false));
+    expect(outside.problems).toHaveLength(1);
+    expect(outside.problems[0]).toMatch(/other elements or properties than Proton: #view/);
+  });
+
+  it("rejects captures in which the restore seems to add or remove an element", () => {
+    const assessment = assessRestore({
+      ...evidence(PROTON, PROTON),
+      novaRestored: makeCapture({ ...elementsOf(PROTON), "#extra": { marked: true, style: {} } }),
+    });
+    expect(assessment.problems).toHaveLength(1);
+    expect(assessment.problems[0]).toMatch(/other elements or properties than Nova/);
+  });
+
+  it("asks for the known differences only where it is told they can be seen", () => {
+    const withoutTab = (design: Design) => {
+      const elements = elementsOf(design);
+      delete elements[(RESTORED[0] as { key: string }).key];
+      return makeCapture(elements);
+    };
+    const scene = {
+      proton: withoutTab(PROTON),
+      nova: withoutTab(NOVA),
+      protonRestored: withoutTab(PROTON),
+      novaRestored: withoutTab(PROTON),
+    };
+    expect(assessRestore(scene, []).problems).toEqual([]);
+    expect(assessRestore(scene).problems.join()).toMatch(/Nova does not change the corner radius/);
+  });
+
   it("counts tokens neither as what Nova changes nor as what remains", () => {
     const assessment = assessRestore(evidence(PROTON, PROTON));
     expect(assessment.scope.some((d) => d.name.startsWith("--"))).toBe(false);

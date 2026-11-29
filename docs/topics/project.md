@@ -17,7 +17,7 @@ Nothing is published yet. What is done, what is next, and what is undecided are 
 | Step | What it does | Code | Topic |
 |---|---|---|---|
 | Builds | Downloads the hash-pinned Firefox 161.0 for this system and starts it headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
-| Capture and compare | Records the box and computed standard properties of every element of the main window, and lists the differences between two captures | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
+| Capture and compare | Records the box and computed standard properties of every element of the main window, in the idle window and in other scenes, and lists the differences between two captures | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
 | Instrument check | Proves on the reference build that the instrument measures something, repeatably and completely (`npm run verify:reference`) | `src/verify/instrument.ts`, `reference/` | [Measurement](measurement.md) |
 | Generate | Reads the stylesheets the running browser loads and derives `userChrome.css` from them | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
 | Restore check | Installs the generated restore in the reference build and judges what it does there (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/loaded.ts` | [Restore check](restore-check.md) |
@@ -33,6 +33,7 @@ Keep this list true; it becomes the published "not restorable" list.
 - **Behaviour.** CSS cannot reach what Firefox's scripts do differently with Nova.
 - **The list of results under the URL bar** keeps Nova's look entirely. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`).
 - **The tab-group editor** gets Proton's styling on Nova's order of elements: the colour swatches above the name field.
+- **The inside of some components.** Where Nova styles an element inside a component's own tree with a rule of that component, a user stylesheet cannot undo it for that component alone. This leaves Nova's values on the find bar's fields and buttons, a row of the sidebar's tab preview, and the placing of the icon in a notification bar ([restore generation](restore-generation.md)).
 - **The sidebar** keeps Nova's rules for its box, outline, splitter, and header, because their Proton rules take colours that a user stylesheet cannot use ([user stylesheets](user-stylesheets.md)).
 - **Everything outside the main window's own stylesheets.** The generator reads 33 of the 99 CSS files that mention the Nova pref (reported, 161.0 on Linux). The rest belong to content pages such as the new tab page and settings, the sidebar's own document, the AI window, and similar, and are not restored. Vertical tabs are outside what is read as well.
 - **Icons** are not restored yet.

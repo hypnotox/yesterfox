@@ -1,5 +1,5 @@
 // Generates the restore from the pinned reference build on this machine and
-// checks, in each state, what it does to that build.
+// checks, in each scene and state, what it does to that build.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,6 +12,7 @@ import {
 } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { SCENES } from "./firefox/scenes.ts";
 import { withBrowser } from "./firefox/session.ts";
 import { derivePropertyRestore } from "./generate/properties.ts";
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
@@ -19,7 +20,7 @@ import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { deriveTokenRestore } from "./generate/tokens.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
-import { assessRestore } from "./verify/restore.ts";
+import { assessRestore, RESTORED } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -30,7 +31,7 @@ const binary = await installBuild(pin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 
-const probe = await probeSheets(binary, platform);
+const probe = await probeSheets(binary, platform, Object.values(SCENES));
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
 const occurrences = sheetOccurrences(probe);
 const reach = { ...probe, builtDifferently: BUILT_DIFFERENTLY };
@@ -67,46 +68,56 @@ const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
 summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
 
-for (const [name, state] of Object.entries(STATES)) {
-  const capture = (nova: boolean, restored: boolean) =>
-    captureWindow(
-      binary,
-      platform,
-      { ...state, nova, ...(restored ? { restore } : {}) },
-      tokens.tokens,
-      BUILT_DIFFERENTLY.join(", "),
+const empty: Comparison = {
+  elementsOnlyInA: [],
+  elementsOnlyInB: [],
+  propertiesOnlyInA: [],
+  propertiesOnlyInB: [],
+  differences: [],
+};
+for (const [sceneName, scene] of Object.entries(SCENES)) {
+  const counts: Record<string, unknown> = {};
+  for (const [stateName, state] of Object.entries(STATES)) {
+    const capture = (nova: boolean, restored: boolean) =>
+      captureWindow(
+        binary,
+        platform,
+        { ...state, nova, ...(scene ? { scene } : {}), ...(restored ? { restore } : {}) },
+        tokens.tokens,
+        BUILT_DIFFERENTLY.join(", "),
+      );
+    // The four browsers run at once; each waits for its own window to settle.
+    const [proton, nova, protonRestored, novaRestored] = await Promise.all([
+      capture(false, false),
+      capture(true, false),
+      capture(false, true),
+      capture(true, true),
+    ]);
+    const assessment = assessRestore(
+      { proton, nova, protonRestored, novaRestored },
+      // The known differences are named by where their elements are in the idle window.
+      scene ? [] : RESTORED,
     );
-  const proton = await capture(false, false);
-  const assessment = assessRestore({
-    proton,
-    nova: await capture(true, false),
-    protonRestored: await capture(false, true),
-    novaRestored: await capture(true, true),
-  });
-  problems.push(...assessment.problems.map((problem) => `${name}: ${problem}`));
+    const where = `${sceneName}, ${stateName}`;
+    problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
 
-  const empty: Comparison = {
-    elementsOnlyInA: [],
-    elementsOnlyInB: [],
-    propertiesOnlyInA: [],
-    propertiesOnlyInB: [],
-    differences: [],
-  };
-  const own = (differences: readonly Difference[]) =>
-    ownDifferences({ ...empty, differences }, proton);
-  summary[name] = {
-    elementsNovaChanges: countElements(own(assessment.scope)),
-    elementsStillDifferent: countElements(own(assessment.remaining)),
-    elementsMovedByWhatRemains: countElements(assessment.sideEffects),
-  };
-  await writeFile(
-    join(outDir, `remaining-${name}.json`),
-    JSON.stringify(
-      { remaining: own(assessment.remaining), sideEffects: assessment.sideEffects },
-      null,
-      1,
-    ),
-  );
+    const own = (differences: readonly Difference[]) =>
+      ownDifferences({ ...empty, differences }, proton);
+    counts[stateName] = {
+      elementsNovaChanges: countElements(own(assessment.scope)),
+      elementsStillDifferent: countElements(own(assessment.remaining)),
+      elementsMovedByWhatRemains: countElements(assessment.sideEffects),
+    };
+    await writeFile(
+      join(outDir, `remaining-${sceneName}-${stateName}.json`),
+      JSON.stringify(
+        { remaining: own(assessment.remaining), sideEffects: assessment.sideEffects },
+        null,
+        1,
+      ),
+    );
+  }
+  summary[sceneName] = counts;
 }
 
 summary.problems = problems;

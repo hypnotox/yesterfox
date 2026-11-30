@@ -34,7 +34,7 @@ The states every check runs in are `STATES` in `src/verify/states.ts`: default, 
 
 ## The icons
 
-`captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records a hash of each drawing. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
+`captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records the pixels of what asks for the Nova pref, since the restore draws that anew, and a hash of anything else. `captureFiles` does the same for a folder of files. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
 
 - **Which files:** all those in the build's two `omni.ja` archives, read in the browser, so that the list does not depend on where icons are used. The archives' chrome manifests say which URL each has; on Linux every URL was found to lead to the file it stands for.
 - **They are repeatable and complete.** `npm run verify:reference` draws them on Proton twice, at once, and requires the same drawings (`checkIconsRepeatable`) and exactly the files recorded in `reference/161.0/<system>/icons.txt`, with which of them ask for the Nova pref.

@@ -22,4 +22,4 @@ The two licences can live together: MPL 2.0 lists AGPL 3.0 as a Secondary Licens
 ## Consequences
 
 - The generated restore under `out/` is derived from Firefox's stylesheets and is MPL-2.0; `out/` is not committed.
-- Not every Firefox file is MPL-2.0. Of the 784 CSS files and 1,154 SVGs in the 161.0b2 archives, 682 and 1,050 carry an MPL 2.0 header; the rest have none, and a few mention CC0 or Apache (observed). Check each such file's licence before committing it. No icon is shipped ([how the restore is derived](derived-restore.md)), so this has not come up.
+- Not every Firefox file is MPL-2.0. Of the 784 CSS files and 1,154 SVGs in the 161.0b2 archives, 682 and 1,050 carry an MPL 2.0 header; the rest have none, and a few mention CC0 or Apache (observed). Check each such file's licence before committing it. The outlines in `userContent.css` come from 208 icon files of 161.0, all of which carry an MPL 2.0 header (observed, Linux). What is published with the restore needs the licence text beside it.

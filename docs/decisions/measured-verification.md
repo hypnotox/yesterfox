@@ -13,7 +13,7 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 ## Decision and rationale
 
 - **Verification is the core of the project.** A harness drives headless Firefox, measures the UI, and asserts that Nova plus the generated restore matches the pinned Proton reference.
-- **Compare measurements, not pixels.** "Tab height expected 36, got 32" is actionable; a pixel difference between two Firefox versions never is. The exception is icons, whose drawings are compared as pixels within one build, file by file (agent's choice, 2026-11-30): computed style cannot tell which drawing an icon shows, and a difference still names the file.
+- **Compare measurements, not pixels.** "Tab height expected 36, got 32" is actionable; a pixel difference between two Firefox versions never is. The exception is icons, whose drawings are compared as pixels within one build, file by file, with a tolerance for those drawn anew (agent's choice, 2026-11-30): computed style cannot tell which drawing an icon shows, and a difference still names the file.
 - **Three building blocks.** *Generate* writes the restore. *Capture* starts one Firefox in one state and records its measurements. *Compare* is a pure function from two captures to a list of differences.
 - **The reference is captured live** from the hash-pinned 161.0 build in the same job as what is compared with it, not read from committed fixtures.
 - **Standard properties, not custom properties,** are what is compared between builds. Token values are compared only within the reference build, where they locate a wrong restore whose effect is not visible in the captured states.

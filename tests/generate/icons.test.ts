@@ -1,0 +1,172 @@
+import postcss from "postcss";
+import { describe, expect, it } from "vitest";
+import type { IconNode } from "../../src/capture/icons.ts";
+import {
+  deriveIconRestore,
+  type IconSource,
+  outlineOf,
+  withoutProton,
+} from "../../src/generate/icons.ts";
+
+type Attributes = Record<string, string>;
+const node = (tag: string, attributes: Attributes = {}, ...children: IconNode[]): IconNode => ({
+  tag,
+  attributes,
+  children,
+});
+const path = (d: string, attributes: Attributes = {}) => node("path", { d, ...attributes });
+const g = (design: string, ...children: IconNode[]) => node("g", { class: design }, ...children);
+const URL = "chrome://x/skin/a.svg";
+const source = (
+  proton: IconNode,
+  nova: IconNode,
+  root: Attributes = {},
+  url = URL,
+): IconSource => ({
+  url,
+  root: node("svg", { viewBox: "0 0 16 16", ...root }, node("style"), proton, nova),
+});
+const NOVA = g("nova", path("M1 1h2z"), path("M3 3h2z"));
+
+/** The declarations of each rule that shows something, by its selector, in one document's rules. */
+function drawn(css: string, where = `url("${URL}")`) {
+  const rules: { selector: string; style: Attributes }[] = [];
+  postcss.parse(css).walkAtRules("-moz-document", (document) => {
+    if (document.params !== where) return;
+    document.walkRules((rule) => {
+      const style: Attributes = {};
+      rule.walkDecls((decl) => {
+        expect(decl.important).toBe(true);
+        style[decl.prop] = decl.value;
+      });
+      if (style.display === "inline") rules.push({ selector: rule.selector, style });
+    });
+  });
+  return rules;
+}
+const derive = (...sources: IconSource[]) => deriveIconRestore(sources);
+
+describe("deriveIconRestore", () => {
+  it("states every paint, taken from the root down, so that nothing comes from the file", () => {
+    const proton = node("g", { class: "proton", stroke: "context-stroke" }, path("M0 0h1z"));
+    const root = { fill: "context-fill", "fill-opacity": "context-fill-opacity" };
+    const [rule] = drawn(derive(source(proton, NOVA, root)).part.css);
+    expect(rule?.style).toMatchObject({
+      all: "unset",
+      d: 'path("M0 0h1z")',
+      fill: "context-fill",
+      "fill-opacity": "context-fill-opacity",
+      "fill-rule": "nonzero",
+      stroke: "context-stroke",
+      "stroke-width": "1",
+    });
+  });
+
+  it("draws alike-painted shapes as one, with a relative first move made absolute", () => {
+    const proton = g("proton", path("M0 0h1z"), path("m4 5-1 2z"), node("circle", { r: "2" }));
+    const rules = drawn(derive(source(proton, NOVA)).part.css);
+    expect(rules.map((rule) => rule.style.d)).toEqual([
+      'path("M0 0h1z M4 5l-1 2z M-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0z")',
+    ]);
+  });
+
+  it("draws what is painted differently on paths beside each other, in order", () => {
+    const proton = g("proton", path("M0 0h1z"), path("M2 2h1z", { fill: "red" }));
+    const rules = drawn(derive(source(proton, NOVA)).part.css);
+    expect(rules.map((rule) => rule.style.fill)).toEqual(["black", "red"]);
+    expect(rules[1]?.selector).toContain("svg|path:nth-child(2 of svg|path)");
+  });
+
+  it("draws a circle below on the circle of a file that has too few paths", () => {
+    const proton = g(
+      "proton",
+      node("circle", { cx: "7", cy: "8", r: "6", fill: "blue" }),
+      path("M2 2h1z"),
+    );
+    const nova = g("nova", node("circle", { r: "8" }), path("M1 1h2z"));
+    const [circle, onPath] = drawn(derive(source(proton, nova)).part.css);
+    expect(circle?.selector).toMatch(/^svg\|circle/);
+    expect(circle?.style).toMatchObject({ cx: "7px", cy: "8px", r: "6px", fill: "blue" });
+    expect(circle?.style.d).toBeUndefined();
+    expect(onPath?.style.d).toBe('path("M2 2h1z")');
+  });
+
+  it("leaves out only what is faint where there is no room, and says so", () => {
+    const faint = path("M0 0h1z", { "fill-opacity": ".1" });
+    const proton = g("proton", faint, path("M2 2h1z"), path("M3 3h1z", { fill: "red" }));
+    const { part, report } = derive(source(proton, NOVA));
+    expect(drawn(part.css)).toHaveLength(2);
+    expect(report.faintLeftOut).toEqual([URL]);
+    const strong = path("M0 0h1z", { fill: "blue" });
+    const tooMany = g("proton", strong, path("M2 2h1z"), path("M3 3h1z", { fill: "red" }));
+    expect(derive(source(tooMany, NOVA)).report.notRedrawn[URL]).toMatch(/3 paints, and 2 paths/);
+  });
+
+  it("carries a scale over about the origin, and refuses what it does not know", () => {
+    const scaled = node("g", { class: "proton", transform: "scale(0.5)" }, path("M0 0h1z"));
+    const [rule] = drawn(derive(source(scaled, NOVA)).part.css);
+    expect(rule?.style).toMatchObject({ transform: "scale(0.5)", "transform-origin": "0 0" });
+    const refused: [IconNode, RegExp][] = [
+      [node("g", { class: "proton", transform: "rotate(9)" }, path("M0 0z")), /transform of g/],
+      [node("g", { class: "proton", opacity: ".5" }, path("M0 0z")), /opacity of g/],
+      [g("proton", path("M0 0z", { mask: "url(#a)" })), /mask of path/],
+      [g("proton", node("text")), /element text/],
+    ];
+    for (const [proton, why] of refused) {
+      const { part, report } = derive(source(proton, NOVA));
+      expect(report.notRedrawn[URL]).toMatch(why);
+      expect(part.css).toBe("");
+    }
+  });
+
+  it("ignores a clip around the whole icon and refuses any other", () => {
+    const clipped = (clip: IconNode) => ({
+      url: URL,
+      root: node(
+        "svg",
+        {},
+        g("proton", path("M0 0h1z", { "clip-path": "url(#a)" })),
+        NOVA,
+        node("defs", {}, node("clipPath", { id: "a" }, clip)),
+      ),
+    });
+    expect(derive(clipped(path("M0 0h16v16H0z"))).report.redrawn[URL]).toBe(1);
+    const part = path("M0 0h8v16H0z");
+    expect(derive(clipped(part)).report.notRedrawn[URL]).toMatch(/clip-path/);
+  });
+
+  it("draws the default page icon only where the file is Firefox's own", () => {
+    const url = "chrome://global/skin/icons/defaultFavicon.svg";
+    const { part } = derive(source(g("proton", path("M0 0h1z")), NOVA, {}, url));
+    const [rule] = drawn(part.css, 'url-prefix("page-icon:")');
+    expect(rule?.selector).toMatch(/^svg\|svg:has\(svg\|path\[d="M1 1h2z"\]\) svg\|path/);
+    postcss.parse(part.css).walkAtRules("-moz-document", (document) => {
+      if (!document.params.includes("page-icon:")) return;
+      document.walkRules((each) => {
+        for (const selector of each.selectors) expect(selector).toMatch(/^svg\|svg:has\(/);
+      });
+    });
+  });
+});
+
+describe("outlineOf", () => {
+  it("gives the outlines of the shapes an icon is made of", () => {
+    expect(outlineOf(node("rect", { x: "1", y: "2", width: "3", height: "4" }))).toBe(
+      "M1 2h3v4h-3z",
+    );
+    expect(outlineOf(node("rect", { width: "8", height: "6", rx: "2" }))).toBe(
+      "M2 0h4a2 2 0 0 1 2 2v2a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-2a2 2 0 0 1 2 -2z",
+    );
+    expect(outlineOf(path("m1.5.5-1 2"))).toBe("M1.5 .5l-1 2");
+    expect(outlineOf(path("m1 2h3"))).toBe("M1 2h3");
+  });
+});
+
+describe("withoutProton", () => {
+  it("leaves Nova's drawing alone in the file, with nothing of the switch", () => {
+    const text = withoutProton(source(g("proton", path("M0 0z")), NOVA, { fill: 'a"<&' }));
+    expect(text).toBe(
+      '<svg viewBox="0 0 16 16" fill="a&quot;&lt;&amp;"><path d="M1 1h2z"></path><path d="M3 3h2z"></path></svg>',
+    );
+  });
+});

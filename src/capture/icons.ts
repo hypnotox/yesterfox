@@ -21,12 +21,26 @@ export interface Icon {
   readonly asksNova: boolean;
   /** Whether two drawings of it need not be alike: it moves, or it holds a picture that is decoded when it can be. */
   readonly unsteady: boolean;
-  /** A hash of its pixels; `BLANK` if none shows, and empty if it could not be loaded. */
+  /**
+   * Its pixels if it asks for the Nova pref, as the restore draws those anew
+   * and they are compared with a tolerance, and a hash of them otherwise;
+   * `BLANK` if none shows, and empty if it could not be loaded.
+   */
   readonly drawing: string;
 }
 
 /** The drawing of something of which nothing shows. */
 export const BLANK = "blank";
+
+/** What a drawing begins with that is given as pixels, red, green, and blue of each in base 64. */
+export const PIXELS = "pixels:";
+
+/** An element of an SVG file. */
+export interface IconNode {
+  readonly tag: string;
+  readonly attributes: Readonly<Record<string, string>>;
+  readonly children: readonly IconNode[];
+}
 
 /** One of a build's two archives, as far as its SVG files are concerned. */
 export interface IconArchive {
@@ -38,13 +52,21 @@ export interface IconArchive {
     readonly path: string;
     readonly asksNova: boolean;
     readonly unsteady: boolean;
+    /** The root element of a file that asks for the Nova pref; null of any other. */
+    readonly root: IconNode | null;
   }[];
 }
 
 // Provided by Firefox to scripts that run in the browser UI.
 declare const Services: {
   prefs: { getBoolPref(name: string): boolean };
-  io: { newURI(url: string): unknown };
+  io: {
+    newURI(url: string): unknown;
+    newFileURI(file: unknown): unknown;
+    getProtocolHandler(scheme: string): {
+      QueryInterface(type: unknown): { setSubstitution(name: string, url: unknown): void };
+    };
+  };
   scriptSecurityManager: { getSystemPrincipal(): unknown };
   dirsvc: { get(name: string, type: unknown): { clone(): { append(name: string): void } } };
 };
@@ -130,7 +152,14 @@ export async function captureIcons(
     const urls = icons.map((icon) => icon.name);
     const twice = urls.find((url, index) => urls.indexOf(url) !== index);
     if (twice) throw new Error(`Two SVG files of the build have the URL ${twice}.`);
-    const drawn = await client.executeScript(drawIcons, [urls, ICON_SIZE, MARKER_PROPERTY, BLANK]);
+    const drawn = await client.executeScript(drawIcons, [
+      urls,
+      icons.map((icon) => icon.asksNova),
+      ICON_SIZE,
+      MARKER_PROPERTY,
+      BLANK,
+      PIXELS,
+    ]);
     const marker = config.restore?.marker ?? "";
     if (drawn.novaEnabled !== config.nova || drawn.restoreMarker !== marker) {
       throw new Error(
@@ -139,8 +168,10 @@ export async function captureIcons(
     }
     const inPage = await client.executeScript(drawInPage, [
       IN_A_PAGE.map((each) => each.html),
+      IN_A_PAGE.map((each) => each.kind === "icon"),
       ICON_SIZE,
       BLANK,
+      PIXELS,
     ]);
     return [
       ...icons.map((icon, index) => ({ ...icon, drawing: drawn.drawings[index] ?? "" })),
@@ -153,6 +184,55 @@ export async function captureIcons(
       })),
     ];
   });
+}
+
+const FOLDER = "yesterfox-icons";
+
+/** The URL that a file in the folder given to `captureFiles` is drawn by. */
+export const urlInFolder = (name: string) => `resource://${FOLDER}/${name}`;
+
+/**
+ * Starts Firefox in the given state and draws the files of a folder, by the
+ * names in it, as `captureIcons` does; pixels of each.
+ */
+export async function captureFiles(
+  binary: string,
+  platform: Platform,
+  config: BrowserConfig,
+  folder: string,
+  names: readonly string[],
+): Promise<readonly string[]> {
+  return withBrowser(binary, platform, config, async (client) => {
+    await client.executeScript(serveFolder, [FOLDER, folder]);
+    const drawn = await client.executeScript(drawIcons, [
+      names.map(urlInFolder),
+      names.map(() => true),
+      ICON_SIZE,
+      MARKER_PROPERTY,
+      BLANK,
+      PIXELS,
+    ]);
+    if (drawn.restoreMarker !== (config.restore?.marker ?? "")) {
+      throw new Error(`The browser reports the restore "${drawn.restoreMarker}".`);
+    }
+    return drawn.drawings;
+  });
+}
+
+/**
+ * Makes the files of a folder of this machine available as `resource://name/`.
+ * Runs inside Firefox: only its source is sent, so it must not use anything
+ * else from this module.
+ */
+export function serveFolder(name: string, folder: string): void {
+  const file = Cc["@mozilla.org/file/local;1"]?.createInstance(Ci.nsIFile) as {
+    initWithPath(path: string): void;
+  };
+  file.initWithPath(folder);
+  const handler = Services.io
+    .getProtocolHandler("resource")
+    .QueryInterface(Ci.nsIResProtocolHandler);
+  handler.setSubstitution(name, Services.io.newFileURI(file));
 }
 
 /**
@@ -197,6 +277,13 @@ export function readArchives(): IconArchive[] {
     read(count: number): string;
     close(): void;
   }
+  const treeOf = (element: Element): IconNode => ({
+    tag: element.localName,
+    attributes: Object.fromEntries(
+      Array.from(element.attributes, (attribute) => [attribute.name, attribute.value]),
+    ),
+    children: Array.from(element.children, treeOf),
+  });
   return [
     { folder: "GreD", root: "resource://gre/" },
     { folder: "XCurProcD", root: "resource:///" },
@@ -222,9 +309,12 @@ export function readArchives(): IconArchive[] {
       manifest: textOf("chrome/chrome.manifest"),
       files: [...zip.findEntries("*.svg")].map((path) => {
         const text = textOf(path);
+        const asksNova = text.includes("browser.nova.enabled");
+        const parsed = asksNova && new DOMParser().parseFromString(text, "image/svg+xml");
         return {
           path,
-          asksNova: text.includes("browser.nova.enabled"),
+          root: parsed ? treeOf(parsed.documentElement) : null,
+          asksNova,
           unsteady: /<animate|<set\b|@keyframes|\banimation\b|<image\b/.test(text),
         };
       }),
@@ -237,14 +327,17 @@ export function readArchives(): IconArchive[] {
 /**
  * Draws SVG files as images in the browser window, `size` pixels square and
  * in colours of their own for what an icon takes from its surroundings, and
- * returns a hash of each drawing, or `blank`. Runs inside Firefox: only its
- * source is sent, so it must not use anything else from this module.
+ * returns a hash of each drawing, its pixels after `pixels` where they are
+ * wanted, or `blank`. Runs inside Firefox: only its source is sent, so it must
+ * not use anything else from this module.
  */
 export async function drawIcons(
   urls: string[],
+  wantPixels: boolean[],
   size: number,
   markerProperty: string,
   blank: string,
+  pixels: string,
 ): Promise<{ novaEnabled: boolean; restoreMarker: string; drawings: string[] }> {
   const html = "http://www.w3.org/1999/xhtml";
   const columns = Math.floor(window.innerWidth / size);
@@ -295,10 +388,18 @@ export async function drawIcons(
     context.drawWindow(window, 0, 0, canvas.width, canvas.height, "white");
     for (const { url, x, y } of placed) {
       const { data } = context.getImageData(x, y, size, size);
-      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-      const text = Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
-      const drawn = data.some((value) => value !== 255) ? text.join("") : blank;
-      drawings.push(failed.has(url) ? "" : drawn);
+      let drawing: string;
+      if (data.every((value) => value === 255)) {
+        drawing = blank;
+      } else if (wantPixels[drawings.length]) {
+        drawing = pixels + btoa(String.fromCharCode(...data.filter((_, i) => i % 4 !== 3)));
+      } else {
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+        drawing = Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0")).join(
+          "",
+        );
+      }
+      drawings.push(failed.has(url) ? "" : drawing);
     }
   }
   board.remove();
@@ -333,12 +434,18 @@ export async function giveIcon(page: string, icon: string): Promise<void> {
 
 /**
  * Shows pieces of HTML in a web page, which Firefox runs in a process of its
- * own, and returns a hash of how each is drawn, or `blank`; nothing for a
+ * own, and returns how each is drawn as `drawIcons` does; nothing for a
  * piece with an image that did not load. Throws if the page does not come or
  * is not in such a process. Runs inside Firefox: only its source is sent, so
  * it must not use anything else from this module.
  */
-export async function drawInPage(pieces: string[], size: number, blank: string): Promise<string[]> {
+export async function drawInPage(
+  pieces: string[],
+  wantPixels: boolean[],
+  size: number,
+  blank: string,
+  pixels: string,
+): Promise<string[]> {
   const browser = (
     window as unknown as {
       gBrowser: {
@@ -398,10 +505,16 @@ export async function drawInPage(pieces: string[], size: number, blank: string):
   const drawings: string[] = [];
   for (const index of pieces.keys()) {
     const { data } = context.getImageData(index * size, 0, size, size);
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-    const text = Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
-    const drawn = data.some((value) => value !== 255) ? text.join("") : blank;
-    drawings.push(failed.has(index) ? "" : drawn);
+    let drawing: string;
+    if (data.every((value) => value === 255)) {
+      drawing = blank;
+    } else if (wantPixels[index]) {
+      drawing = pixels + btoa(String.fromCharCode(...data.filter((_, i) => i % 4 !== 3)));
+    } else {
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+      drawing = Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    }
+    drawings.push(failed.has(index) ? "" : drawing);
   }
   return drawings;
 }

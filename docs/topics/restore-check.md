@@ -24,10 +24,12 @@ Once, with Nova and the restore (`src/verify/loaded.ts`):
 
 Once, on the icons, in the default state (`assessIcons` in `src/verify/icons.ts`), from four drawings of every SVG file of the build and of what is listed beside them (Proton and Nova, each with and without the restore; [measurement](measurement.md)):
 
-- **Nova with the restore draws everything as Proton does, and Proton with the restore draws it as without.** Files that are not drawn the same each time are left out. What is listed beside the files includes a web page's own content and a site's own icon, so that a rule that reaches too far fails here.
+- **Nova with the restore draws everything as Proton does, and Proton with the restore draws it as without.** An icon that asks for the pref is drawn anew and may be off by at most 40 of 255 in any colour of any pixel, and never by more than half of what Nova changes (`TOLERANCE`, `isOff`); everything else must be identical. Files that are not drawn the same each time are left out. What is listed beside the files includes a web page's own content and a site's own icon, so that a rule that reaches too far fails here.
 - **Everything that asks for the pref is measured.** It has to look different with Nova, or the drawing may have measured nothing, and it may not be one of the files left out. `MAY_LOOK_ALIKE` lists the one file whose two drawings differ by less than shows.
 - **Nothing else looks different with Nova.**
 - **Everything could be drawn,** and what is a site's own shows.
+
+- **The same holds with Proton's drawings gone** (`checkStripped`): the files that ask for the pref are written anew without Proton's drawing, flattened as Mozilla has done with some, and drawn by the rules derived for them. They must look like Nova's without the restore and like Proton's with it. A restore that only shows the drawing that Firefox still has passes everything above and fails here.
 
 One state is enough: the document that an icon is knows nothing of the window's density, and no file that asks for the pref asks for the colour scheme.
 
@@ -47,7 +49,7 @@ When adding or changing a rule of the check, prove that it fails: break the gene
 
 ## Reports
 
-In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `icons.json` (every icon drawn and its four drawings, so that another system's problem can be read in full), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
+In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `icons.json` (for every icon drawn, by how much Nova, the restore on Proton, and the restore on Nova differ from Proton, of 255), `stripped/` and `stripped-chrome/` (the files without Proton's drawing and their rules), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
 
 ## Results
 
@@ -61,7 +63,7 @@ On hosted runners with the 161.0 release (2026-11-29), as elements with differen
 
 The first numbers count every element Nova changes, those in a part left to Nova included (57 of the 331 with the results open on Linux). The numbers after "to" leave such parts out, where the list of results stays Nova's altogether, with elements that Proton does not have. Outside them, what remains are the elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system; before reserved colours were taken through style queries, the sidebar's 3 to 5.
 
-On hosted runners (2026-11-30), Nova draws 207 of the 1,154 SVG files differently on Linux, 208 of 1,156 on Windows (`menu-check.svg` as well), and 208 of 1,154 on macOS (`search-textbox.svg` as well); the restore leaves none of them so. 21 are left out, none of which asks for the pref. Ten wrong versions of the rules each fail there: no rules, without `resource://` or `page-icon:`, with `data:` as well, without any limit to a URL in two forms, for one of the classes alone, only on `g` elements, showing both drawings, and hiding every group.
+Nova draws 207 of the 1,154 SVG files differently on Linux, 208 of 1,156 on Windows (`menu-check.svg` as well), and 208 of 1,154 on macOS (`search-textbox.svg` as well); the restore leaves none off by more than the tolerance (local run on Linux, 2026-11-30; the other systems' runs of the show and hide rules left none). 21 are left out, none of which asks for the pref. Wrong versions of the rules each fail: no rules, rules that only show or hide, without `resource://` or `page-icon:`, the icon of every page, a rule for the whole sheet, every path in place of the first, the rest not hidden, an outline cut short, fill rules changed, paints inherited, and paths of the wrong place (twelve, Linux).
 
 ## What the check cannot see
 

@@ -12,7 +12,7 @@ Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 
 
 ## Decision and rationale
 
-- **The output is a folder, not one file.** The download is a `chrome/` folder for the Firefox profile with two stylesheets, `userChrome.css` and `userContent.css`, because Firefox applies only the latter inside icons ([how the restore is derived](derived-restore.md)). It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
+- **The output is a folder, not one file.** The download is a `chrome/` folder for the Firefox profile with two stylesheets, `userChrome.css` and `userContent.css`, because Firefox applies only the latter inside icons ([how the restore is derived](derived-restore.md)). No second pref is needed for them. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
 - **Installation stays manual.** Users install the folder by hand; there is no extension.
 - **Distribution is a static site on GitHub Pages,** with no backend. It offers the downloads with install instructions per operating system.
 - **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline and not in the user's browser.

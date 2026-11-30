@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { BLANK, type Icon } from "../../src/capture/icons.ts";
+import { BLANK, type Icon, PIXELS } from "../../src/capture/icons.ts";
 import {
   assessIcons,
   checkIconsRepeatable,
+  checkStripped,
+  difference,
   listFiles,
   MAY_LOOK_ALIKE,
+  TOLERANCE,
 } from "../../src/verify/icons.ts";
 
 const icon = (name: string, drawing: string, more: Partial<Icon> = {}): Icon => ({
@@ -206,5 +209,82 @@ describe("listFiles", () => {
       "chrome://x/close.svg asks for Nova",
       "chrome://x/logo.svg",
     ]);
+  });
+});
+
+/** A drawing of one pixel of the given shade. */
+const shade = (value: number) => PIXELS + Buffer.from([value, value, value]).toString("base64");
+
+describe("difference", () => {
+  it("is the largest difference of any colour of any pixel, and whole for what is not pixels", () => {
+    const pixels = (...values: number[]) => PIXELS + Buffer.from(values).toString("base64");
+    expect(difference(pixels(0, 10, 0, 5, 5, 5), pixels(0, 0, 0, 5, 5, 12))).toBe(10);
+    expect(difference("abc", "abc")).toBe(0);
+    expect(difference("abc", "def")).toBe(255);
+    expect(difference(shade(0), BLANK)).toBe(255);
+    expect(difference(shade(0), pixels(0, 0, 0, 0, 0, 0))).toBe(255);
+  });
+});
+
+describe("the tolerance for what is drawn anew", () => {
+  const judge = (nova: number, restored: number) => {
+    const icons = (value: number) => [icon("chrome://x/a.svg", shade(value), { asksNova: true })];
+    return assessIcons({
+      proton: icons(0),
+      nova: icons(nova),
+      protonRestored: icons(restored),
+      novaRestored: icons(restored),
+    }).remaining;
+  };
+
+  it("lets a redrawn icon be a little off, but no more", () => {
+    expect(judge(200, TOLERANCE)).toEqual([]);
+    expect(judge(200, TOLERANCE + 1)).toEqual(["chrome://x/a.svg"]);
+  });
+
+  it("never lets an icon be off by more than half of what Nova changes", () => {
+    expect(judge(20, 10)).toEqual([]);
+    expect(judge(20, 11)).toEqual(["chrome://x/a.svg"]);
+    expect(judge(20, 20)).toEqual(["chrome://x/a.svg"]);
+  });
+
+  it("does not hold for what does not ask for the pref", () => {
+    const base = evidence();
+    const off = (value: number) => icon("chrome://x/logo.svg", shade(value));
+    const { problems } = assessIcons({
+      proton: withIcon(base.proton, off(0)),
+      nova: withIcon(base.nova, off(0)),
+      protonRestored: withIcon(base.protonRestored, off(1)),
+      novaRestored: withIcon(base.novaRestored, off(0)),
+    });
+    expect(problems.join()).toMatch(/changes icons on Proton.*logo\.svg/);
+  });
+});
+
+describe("checkStripped", () => {
+  const names = ["a.svg"];
+  const good = {
+    names,
+    proton: [shade(0)],
+    nova: [shade(200)],
+    stripped: [shade(200)],
+    restored: [shade(5)],
+  };
+
+  it("passes if a file without Proton's drawing is drawn as Proton's", () => {
+    expect(checkStripped(good)).toEqual([]);
+  });
+
+  it("finds an icon that depends on Proton's drawing being in the file", () => {
+    expect(checkStripped({ ...good, restored: [shade(200)] }).join()).toMatch(
+      /once the file holds only Nova's drawing: a\.svg/,
+    );
+  });
+
+  it("finds a file that is not Nova's, whose restoring would prove nothing", () => {
+    expect(checkStripped({ ...good, stripped: [shade(0)] }).join()).toMatch(
+      /prove nothing: a\.svg/,
+    );
+    expect(checkStripped({ ...good, stripped: [""] }).join()).toMatch(/prove nothing: a\.svg/);
   });
 });

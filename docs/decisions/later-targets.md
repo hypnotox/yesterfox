@@ -33,7 +33,7 @@ Mozilla's product-details data listed 162 for 2026-12-04, with Beta at 162.0b3 a
 
 ## Consequences
 
-- Icons cannot be compared as pixels between two builds: files with the same text were drawn differently in 161 and 162 (one, reported). Comparing Proton's drawing in the file with 161's is sturdier.
+- Icons of two builds can be compared as drawn by the same browser: those of the reference can be read from its archives and drawn in the target, which avoids that files with the same text come out differently in 161 and 162 (one, reported).
 - The restore derived from 161 names three icon files that no longer load in 162 and 163 (`audio.svg`, `audio-muted.svg`, `picture-in-picture-open.svg`); no element was found to end up with one (reported). A check should look for such names.
 - The restore's undoing of Nova's rules is derived from 161's stylesheets. Where a later version has moved a Nova rule out of its pref block or changed it, the 161-derived rules may no longer cover it; the gate is what shows that.
 - GitHub disables scheduled workflows in a public repository after 60 days without repository activity, so the scheduled runs need a keepalive (reported).

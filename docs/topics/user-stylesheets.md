@@ -32,8 +32,8 @@ paths:
 Tested on 161.0 for Linux. An SVG file shown as an image is a document of its own, and Firefox applies `userContent.css` to it, not `userChrome.css`, wherever the image is shown: in a toolbar button, in a component, in a page, and in the process of a web page. Inside it:
 
 - `@-moz-document` sees the URL the image was loaded by, such as `chrome://global/skin/icons/close.svg`.
-- An important declaration there beats the file's own `<style>`, so it can decide which elements are drawn, and can change an outline through the `d` property.
-- The image keeps the colours it takes from its surroundings (`context-fill` and the like), since it is still Firefox's own file. No pref is needed beyond the one for user stylesheets. A copy of an icon in the profile, which an earlier design would have shipped, does not get them without `svg.context-properties.content.enabled` (reported).
+- An important declaration there beats the file's own `<style>`, so it can decide which elements are drawn. It can change an outline through the `d` property, also of a path inside a `<g>`, and set an icon's fill to `context-fill`. `all: unset` takes away the `transform-origin: 0 0` that Firefox's own sheet gives SVG elements.
+- The image keeps the colours it takes from its surroundings (`context-fill` and the like), since it is still Firefox's own file. No pref is needed beyond the one for user stylesheets. A copy of an icon in the profile, which was the earlier plan, does not get them without `svg.context-properties.content.enabled` (reported).
 
 ## Conditions and functions
 

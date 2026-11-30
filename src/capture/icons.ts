@@ -114,7 +114,7 @@ const OTHER_ICONS = [
 const SITE = "https://site.yesterfox.invalid/";
 const SITE_ICON = `page-icon:${SITE}`;
 
-/** An icon of Firefox of which a web page shows a copy; the rules know it by what is in it. */
+/** An icon of Firefox of which a web page shows a copy, which rules must tell from it by its URL. */
 const COPIED = "chrome://browser/skin/back.svg";
 
 /** What a web page shows, as HTML; among it a copy of an icon of Firefox. */

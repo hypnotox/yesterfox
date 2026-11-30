@@ -26,8 +26,13 @@ export const TOLERANCE = 40;
 export const AREA = 10;
 const NOTICEABLE = 16;
 
-/** Icons that lack something faint over their surface, as the list of what is not restored says. */
-export const LACK_SOMETHING_FAINT: readonly string[] = ["chrome://browser/skin/places/tag.svg"];
+/**
+ * Icons that lack something faint over their surface, as the list of what is
+ * not restored says, with how many pixels that may be.
+ */
+export const LACK_SOMETHING_FAINT: Readonly<Record<string, number>> = {
+  "chrome://browser/skin/places/tag.svg": 830,
+};
 
 export interface IconEvidence {
   readonly proton: readonly Icon[];
@@ -169,7 +174,7 @@ function differing(icons: readonly Icon[], other: readonly Icon[]): string[] {
 function isOff(name: string, proton: string, nova: string, drawing: string): boolean {
   const { most, area } = difference(proton, drawing);
   if (most > Math.min(TOLERANCE, difference(proton, nova).most / 2)) return true;
-  return area > AREA && !LACK_SOMETHING_FAINT.includes(name);
+  return area > (LACK_SOMETHING_FAINT[name] ?? AREA);
 }
 
 /** Names of what a browser with the restore does not draw as Proton does. */

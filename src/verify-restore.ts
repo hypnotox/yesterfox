@@ -66,7 +66,7 @@ summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
 
 // The icons, in one state: the document that an icon is knows nothing of the
-// window's density, and no icon that Nova changes asks for the colour scheme.
+// window's density, and asks for the colour scheme only for what is not drawn.
 const drawn = (nova: boolean, restored: boolean) =>
   captureIcons(binary, platform, {
     density: "normal",
@@ -109,7 +109,7 @@ summary.icons = {
 // not depend on anything of Proton's being left in them.
 const strippedDir = join(outDir, "stripped");
 await mkdir(strippedDir, { recursive: true });
-// Each in a folder of its own, since some rules go by the name of the file.
+// Each in a folder of its own, since several have the same name.
 const strippedNames = probe.icons.map(({ url }, index) => `${index}/${nameOf(url)}`);
 for (const [index, source] of probe.icons.entries()) {
   await mkdir(join(strippedDir, String(index)), { recursive: true });

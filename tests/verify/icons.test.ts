@@ -262,9 +262,9 @@ describe("the tolerance for what is drawn anew", () => {
   });
 
   it("does not let an icon be a little off over its surface, unless it is known to", () => {
-    const surface = (value: number) =>
-      PIXELS + Buffer.alloc(3 * (AREA + 1), value).toString("base64");
-    const judgeNamed = (name: string) => {
+    const judgeNamed = (name: string, pixels: number) => {
+      const surface = (value: number) =>
+        PIXELS + Buffer.alloc(3 * pixels, value).toString("base64");
       const icons = (value: number) => [icon(name, surface(value), { asksNova: true })];
       return assessIcons({
         proton: icons(0),
@@ -273,8 +273,11 @@ describe("the tolerance for what is drawn anew", () => {
         novaRestored: icons(20),
       }).remaining;
     };
-    expect(judgeNamed("chrome://x/a.svg")).toEqual(["chrome://x/a.svg"]);
-    expect(judgeNamed(LACK_SOMETHING_FAINT[0] ?? "")).toEqual([]);
+    expect(judgeNamed("chrome://x/a.svg", AREA)).toEqual([]);
+    expect(judgeNamed("chrome://x/a.svg", AREA + 1)).toEqual(["chrome://x/a.svg"]);
+    const [[name, area]] = Object.entries(LACK_SOMETHING_FAINT) as [[string, number]];
+    expect(judgeNamed(name, area)).toEqual([]);
+    expect(judgeNamed(name, area + 1)).toEqual([name]);
   });
 
   it("does not hold for what does not ask for the pref", () => {

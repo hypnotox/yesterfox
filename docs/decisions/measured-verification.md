@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision
 title: Verification by measurement
-description: A harness measures headless Firefox and compares computed properties and boxes against the hash-pinned Proton reference captured in the same job, never pixels and never committed fixtures; read before changing what is captured, compared, or enforced.
+description: A harness measures headless Firefox and compares computed properties and boxes against the hash-pinned Proton reference captured in the same job, never pixels, except for icons within one build, and never committed fixtures; read before changing what is captured, compared, or enforced.
 decision_status: active
 status: stable
 ---
@@ -25,7 +25,7 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 
 - A fix can be judged by a number, and a regression report can name the element and the property.
 - Only what a capture shows is verified. So far that is the main window in a few scenes; most closed menus and panels, hover states, and other windows are not measured ([measurement](../topics/measurement.md), [restore check](../topics/restore-check.md)).
-- Icons are drawn and compared apart from the captures, in every SVG file of the build ([measurement](../topics/measurement.md)). Between two builds the drawings cannot be compared this way without first telling engine changes apart, which the step to [later targets](later-targets.md) has to settle.
+- Icons are drawn and compared apart from the captures, in every SVG file of the build ([measurement](../topics/measurement.md)). How to judge icons across builds is in [later targets](later-targets.md).
 
 ## Material alternatives
 

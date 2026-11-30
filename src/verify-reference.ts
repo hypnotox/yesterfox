@@ -2,22 +2,28 @@
 // on this machine, in each state, and writes the comparison reports. In the
 // scenes other than the idle window it checks that captures can be repeated.
 //
-// Run with --update-reference to record this system's element and property
-// lists from the default state instead of only checking them.
+// It also draws the icons twice and checks that they come out the same.
+//
+// Run with --update-reference to record this system's lists of elements and
+// properties, from the default state, and of SVG files, instead of only
+// checking them.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { captureWindow } from "./capture/capture.ts";
+import { captureIcons } from "./capture/icons.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES, type Scene } from "./firefox/scenes.ts";
 import { allEnded } from "./firefox/session.ts";
+import { checkIconsRepeatable, listFiles } from "./verify/icons.ts";
 import {
   checkInstrument,
   checkRepeatable,
   elementKeys,
+  listProblem,
   type RecordedReference,
 } from "./verify/instrument.ts";
 import { STATES } from "./verify/states.ts";
@@ -120,6 +126,33 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   scenes[sceneName] = elements;
 }
 summary.scenes = scenes;
+
+// The icons. That Nova draws what it should differently is checked where the
+// restore is, against every file that asks for the pref.
+const draw = () =>
+  captureIcons(binary, platform, { density: "normal", scheme: "light", nova: false });
+const [protonIcons, protonIconsAgain] = await allEnded([draw(), draw()]);
+const files = listFiles(protonIcons);
+await writeFile(join(outDir, "icons.txt"), lines(files));
+if (options["update-reference"]) {
+  await writeFile(join(recordedDir, "icons.txt"), lines(files));
+}
+const recordedFiles = await readLines(join(recordedDir, "icons.txt")).catch(() => []);
+const iconProblems = [
+  ...checkIconsRepeatable(protonIcons, protonIconsAgain),
+  ...listProblem("SVG files", recordedFiles, files),
+];
+problems.push(...iconProblems.map((problem) => `icons: ${problem}`));
+if (iconProblems.length > 0) {
+  await writeFile(
+    join(outDir, "noise-icons.json"),
+    JSON.stringify({ proton: protonIcons, protonAgain: protonIconsAgain }, null, 1),
+  );
+}
+summary.icons = {
+  files: files.length,
+  askForNova: protonIcons.filter((icon) => icon.kind === "file" && icon.asksNova).length,
+};
 
 summary.problems = problems;
 await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));

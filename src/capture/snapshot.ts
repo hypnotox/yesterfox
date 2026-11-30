@@ -165,6 +165,11 @@ export async function snapshotWhenStable(
         if (from !== to) changed.push(`${element.key} ${name} ${from} to ${to}`);
       }
     }
+    // Where elements stand, what they inherit from, which are marked, and
+    // the state the browser reports.
+    if (changed.length === 0) {
+      changed.push(`something else, with the state now ${JSON.stringify(b.state)}`);
+    }
     return changed;
   };
 

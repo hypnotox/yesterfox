@@ -79,19 +79,25 @@ const [protonIcons, novaIcons, protonRestoredIcons, novaRestoredIcons] = await a
   drawn(false, true),
   drawn(true, true),
 ]);
-const icons = assessIcons({
+const iconEvidence = {
   proton: protonIcons,
   nova: novaIcons,
   protonRestored: protonRestoredIcons,
   novaRestored: novaRestoredIcons,
-});
+};
+// Everything drawn, for the names that a problem leaves out.
+await writeFile(join(outDir, "icons.json"), JSON.stringify(iconEvidence, null, 1));
+const icons = assessIcons(iconEvidence);
 problems.push(...icons.problems.map((problem) => `icons: ${problem}`));
-await writeFile(join(outDir, "icons.json"), JSON.stringify(icons, null, 1));
+const fileNames = new Set(
+  protonIcons.filter((icon) => icon.kind === "file").map((icon) => icon.name),
+);
 summary.icons = {
-  drawn: protonIcons.length,
-  novaChanges: icons.scope.length,
+  files: fileNames.size,
+  filesNovaChanges: icons.scope.filter((name) => fileNames.has(name)).length,
+  filesNotCompared: icons.unsteady.length,
+  otherThingsDrawn: protonIcons.length - fileNames.size,
   stillDifferent: icons.remaining.length,
-  notCompared: icons.unsteady.length,
 };
 
 const empty: Comparison = {

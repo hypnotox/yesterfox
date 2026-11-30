@@ -1,7 +1,7 @@
 ---
 type: Project Topic
 title: Measurement
-description: What a capture records, how elements are keyed and differences counted, and how the instrument check and the recorded lists under reference/ guard the instrument; read before changing capture, compare, the sentinels, the states, or the recorded lists.
+description: What a capture records, how elements are keyed and differences counted, how icons are drawn, and how the instrument check and the recorded lists under reference/ guard the instrument; read before changing capture, compare, the sentinels, the states, or the recorded lists.
 paths:
   - 'src/capture/**'
   - 'src/compare/**'
@@ -37,6 +37,7 @@ The states every check runs in are `STATES` in `src/verify/states.ts`: default, 
 `captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records a hash of each drawing. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
 
 - **Which files:** all those in the build's two `omni.ja` archives, read in the browser, so that the list does not depend on where icons are used. The archives' chrome manifests say which URL each has; on Linux every URL was found to lead to the file it stands for.
+- **They are repeatable and complete.** `npm run verify:reference` draws them on Proton twice, at once, and requires the same drawings (`checkIconsRepeatable`) and exactly the files recorded in `reference/161.0/<system>/icons.txt`, with which of them ask for the Nova pref.
 - **What is drawn beside them:** an icon by `page-icon:`, where Firefox gives its default one; three of Firefox's icons in a web page, which runs in another process; and three things the rules must leave alone, the page's own SVG and HTML with the icons' class names and a site's icon with one of them. The URLs are 161's: from 162 a web page may no longer show icons by `chrome://global/skin/` (tested).
 - **Unsteady files.** A file that moves, or that holds a raster picture, is marked by its text, and the check compares it with nothing. Firefox decodes such a picture when it can, and two files of this kind came out in two ways in unchanged browsers. Without the 21 marked files, 48 captures, taken four at once, were identical (Linux, tested).
 
@@ -56,7 +57,7 @@ In the idle window, `npm run verify:reference` captures Proton twice and Nova on
 
 In every other scene it captures Proton twice in each state, with both browsers running at once, and requires the two captures to be identical (`checkRepeatable`). The second capture enters the scene by its other way where it has one (`openOtherwise`), so that whatever depends on how the scene came about differs every time, and not only when two browsers happen to differ. When they differ, `out/reference/noise-<scene>-<state>.json` holds every element and property only one capture has and every differing value. The sentinels and the recorded lists are those of the idle window only: their keys name where elements are in that window. That a scene really shows what it claims is the scene's own duty when it opens.
 
-Refresh the recorded lists with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
+The lists recorded with that command are the elements, the properties, and the SVG files. Refresh them with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
 
 ## What is known about the instrument
 

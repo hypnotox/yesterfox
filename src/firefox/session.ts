@@ -95,7 +95,10 @@ export async function withBrowser<Result>(
     await firefox.exited(EXIT_GRACE_MS);
     return result;
   } catch (error) {
-    console.error(`--- Firefox output ---\n${firefox.output()}`);
+    const { restore, scene, ...state } = config;
+    const what = { ...state, restore: restore?.marker ?? "none", scene: scene !== undefined };
+    console.error(`--- Firefox failed as ${JSON.stringify(what)}; its output ---`);
+    console.error(firefox.output());
     throw error;
   } finally {
     await firefox.stop();

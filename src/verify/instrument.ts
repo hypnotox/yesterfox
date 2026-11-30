@@ -122,7 +122,8 @@ export function checkRepeatable(proton: Capture, protonAgain: Capture): string[]
   return isEmpty(noise) ? [] : [`Two captures of Proton differ: ${describe(noise)}`];
 }
 
-function listProblem(
+/** Returns in what a list is not the recorded one; nothing if it is. */
+export function listProblem(
   what: string,
   recorded: readonly string[],
   measured: readonly string[],

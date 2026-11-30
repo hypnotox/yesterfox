@@ -9,7 +9,7 @@ Yesterfox is an independent project for Firefox. It is not affiliated with or en
 ## How it will work
 
 - The reference is Firefox 161 with Nova switched off, the last release where both designs can be compared with nothing else changed.
-- A generator derives the restore from that reference's own stylesheets: design tokens, rules for what tokens do not cover, and the Proton icons.
+- A generator derives the restore from that reference's own stylesheets: design tokens, rules for what tokens do not cover, and the icons.
 - A test harness drives headless Firefox, measures the browser UI, and checks that Nova plus the restore matches the reference.
 - The result is a `chrome/` folder for the Firefox profile, published with install instructions for Linux, Windows, and macOS.
 
@@ -35,4 +35,4 @@ TypeScript files run directly under Node, with no build step.
 
 Yesterfox's own code is licensed under [AGPL-3.0-only](LICENSE).
 
-The restore that Yesterfox ships, and the Firefox CSS and icons it is derived from, are licensed under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The licence text will sit next to those files once they are added.
+The restore that Yesterfox ships, and the Firefox CSS it is derived from, are licensed under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The licence text will sit next to those files once they are added.

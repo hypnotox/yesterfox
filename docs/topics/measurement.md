@@ -9,6 +9,7 @@ paths:
   - 'src/verify/states.ts'
   - 'src/verify-reference.ts'
   - 'reference/**'
+  - 'tests/capture/**'
   - 'tests/compare/**'
   - 'tests/verify/instrument.test.ts'
   - 'tests/helpers/capture.ts'
@@ -30,6 +31,13 @@ The instrument is capture and compare. Every check of the restore has the form "
 - **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
 
 The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme. The scenes are `SCENES` in `src/firefox/scenes.ts` ([Firefox builds](firefox-builds.md)).
+
+## The icons
+
+`captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records a hash of each drawing. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
+
+- **Which files:** all those in the build's two `omni.ja` archives, read in the browser, so that the list does not depend on where icons are used. The archives' chrome manifests say which URL each has; on Linux every URL was found to lead to the file it stands for.
+- **Unsteady files.** A file that moves, or that holds a raster picture, is marked by its text, and the check compares it with nothing. Firefox decodes such a picture when it can, and two files of this kind came out in two ways in unchanged browsers. Without the 21 marked files, 48 captures by four browsers at once were identical (Linux, tested).
 
 ## Differences
 
@@ -73,4 +81,4 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
 - **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
 - **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.
 - **Headless only.** A headed run under Xvfb differed from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element (reported, Linux). Whether headless matches a real window on Windows and macOS is unchecked.
-- **Icons need pixels.** Computed values cannot tell whether an icon renders ([verification by measurement](../decisions/measured-verification.md)).
+- **Icons are drawn file by file,** not where they are used, and only those that come as SVG files ([restore check](restore-check.md)).

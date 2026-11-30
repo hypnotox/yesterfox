@@ -13,7 +13,7 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 ## Decision and rationale
 
 - **Verification is the core of the project.** A harness drives headless Firefox, measures the UI, and asserts that Nova plus the generated restore matches the pinned Proton reference.
-- **Compare measurements, not pixels.** "Tab height expected 36, got 32" is actionable; a pixel difference between two Firefox versions never is.
+- **Compare measurements, not pixels.** "Tab height expected 36, got 32" is actionable; a pixel difference between two Firefox versions never is. The exception is icons, whose drawings are compared as pixels within one build, file by file (agent's choice, 2026-11-30): computed style cannot tell which drawing an icon shows, and a difference still names the file.
 - **Three building blocks.** *Generate* writes the restore. *Capture* starts one Firefox in one state and records its measurements. *Compare* is a pure function from two captures to a list of differences.
 - **The reference is captured live** from the hash-pinned 161.0 build in the same job as what is compared with it, not read from committed fixtures.
 - **Standard properties, not custom properties,** are what is compared between builds. Token values are compared only within the reference build, where they locate a wrong restore whose effect is not visible in the captured states.
@@ -25,7 +25,7 @@ Agreed with the owner in outline on 2026-11-28, revised the same day after an in
 
 - A fix can be judged by a number, and a regression report can name the element and the property.
 - Only what a capture shows is verified. So far that is the main window in a few scenes; most closed menus and panels, hover states, and other windows are not measured ([measurement](../topics/measurement.md), [restore check](../topics/restore-check.md)).
-- Computed values cannot tell whether an icon renders. An SVG served from the profile's `chrome/` folder rendered black as a toolbar icon unless `svg.context-properties.content.enabled` was true, with an identical computed `list-style-image` (reported). The icon part needs a pixel probe; a canvas `drawWindow` probe worked headless in the browser UI (reported).
+- Icons are drawn and compared apart from the captures, in every SVG file of the build ([measurement](../topics/measurement.md)). Between two builds the drawings cannot be compared this way without first telling engine changes apart, which the step to [later targets](later-targets.md) has to settle.
 
 ## Material alternatives
 

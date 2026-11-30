@@ -1,7 +1,7 @@
 ---
 type: Project Topic
 title: User stylesheets in Firefox
-description: Tested facts about how Firefox 161 treats userChrome.css, including layer order, shadow trees, revert, and the reserved colour keywords that a rule can only take through a style query; read before relying on any CSS behaviour in generated rules.
+description: Tested facts about how Firefox 161 treats userChrome.css and userContent.css, including layer order, shadow trees, revert, SVG images, and the reserved colour keywords that a rule can only take through a style query; read before relying on any CSS behaviour in generated rules.
 paths:
   - 'src/generate/**'
   - 'src/restore/**'
@@ -26,6 +26,14 @@ paths:
 - **`:root, :host` in a sheet that only shadow trees load** matches nothing as `:root` in the browser but is live in a user stylesheet: 19 tokens leaked onto the root in a prototype (reported).
 - **A rule nested in a pseudo-element's rule** (`a::before { &:hover {} }`) matches nothing, as the specification says (tested). Firefox's Windows `browser.css` has one.
 - **`@-moz-document url(chrome://browser/content/browser.xhtml)`** works and scopes rules to the main window.
+
+## SVG images
+
+Tested on 161.0 for Linux. An SVG file shown as an image is a document of its own, and Firefox applies `userContent.css` to it, not `userChrome.css`, wherever the image is shown: in a toolbar button, in a component, in a page, and in the process of a web page. Inside it:
+
+- `@-moz-document` sees the URL the image was loaded by, such as `chrome://global/skin/icons/close.svg`.
+- An important declaration there beats the file's own `<style>`, so it can decide which elements are drawn, and can change an outline through the `d` property.
+- The image keeps the colours it takes from its surroundings (`context-fill` and the like), since it is still Firefox's own file. No pref is needed beyond the one for user stylesheets. A copy of an icon in the profile, which an earlier design would have shipped, does not get them without `svg.context-properties.content.enabled` (reported).
 
 ## Conditions and functions
 

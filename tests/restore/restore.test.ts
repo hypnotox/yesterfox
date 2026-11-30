@@ -1,20 +1,31 @@
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
-import { assembleStylesheet, LAYERS_REVERSED, MARKER_PROPERTY } from "../../src/restore/restore.ts";
+import {
+  assembleStylesheets,
+  LAYERS_REVERSED,
+  MARKER_PROPERTY,
+  type RestorePart,
+} from "../../src/restore/restore.ts";
 import { declarationsOf } from "../helpers/sheets.ts";
 
 const tokens = { layers: ["low", "high"], css: "@layer low { :root { --a: 1px !important; } }" };
 const rules = { layers: ["rules"], css: "@layer rules { .tab { height: 36px !important; } }" };
 
-describe("assembleStylesheet", () => {
+/** What becomes of `userChrome.css` with these parts. */
+function assembleChrome(chrome: readonly RestorePart[]) {
+  const { userChrome, marker } = assembleStylesheets({ chrome, content: [] });
+  return { css: userChrome, marker };
+}
+
+describe("assembleStylesheets", () => {
   it("declares the layers of all parts in order, earlier parts lowest", () => {
-    const { css } = assembleStylesheet([tokens, rules]);
+    const { css } = assembleChrome([tokens, rules]);
     const statement = postcss.parse(css).nodes.find((node) => node.type === "atrule");
     expect(statement?.toString()).toMatch(/^@layer low, high, rules, /);
   });
 
   it("ends with a marker that names the content and reads wrong if layer order is reversed", () => {
-    const { css, marker } = assembleStylesheet([tokens]);
+    const { css, marker } = assembleChrome([tokens]);
     const markers = declarationsOf(css).filter((d) => d.prop === MARKER_PROPERTY);
     expect(markers.map((d) => d.value)).toEqual([marker + LAYERS_REVERSED, marker]);
     expect(markers.every((d) => d.important && d.selector === ":root")).toBe(true);
@@ -27,16 +38,16 @@ describe("assembleStylesheet", () => {
     expect(order.indexOf(markers[0]?.layer ?? "?")).toBeLessThan(
       order.indexOf(markers[1]?.layer ?? "?"),
     );
-    expect(assembleStylesheet([tokens, rules]).marker).not.toBe(marker);
+    expect(assembleChrome([tokens, rules]).marker).not.toBe(marker);
   });
 
   it("declares namespace prefixes ahead of everything else", () => {
     const part = { ...tokens, namespaces: { xul: "http://example.org/xul" } };
-    const { css } = assembleStylesheet([part, rules]);
+    const { css } = assembleChrome([part, rules]);
     const first = postcss.parse(css).nodes.find((node) => node.type !== "comment");
     expect(first?.toString()).toBe('@namespace xul url("http://example.org/xul")');
     const other = { ...rules, namespaces: { xul: "http://example.org/other" } };
-    expect(() => assembleStylesheet([part, other])).toThrow(/namespace prefix xul/);
+    expect(() => assembleChrome([part, other])).toThrow(/namespace prefix xul/);
   });
 
   it("refuses rules that depend on the Nova pref", () => {
@@ -44,12 +55,34 @@ describe("assembleStylesheet", () => {
       layers: ["x"],
       css: '@media -moz-pref("browser.nova.enabled") { :root { --a: 1px; } }',
     };
-    expect(() => assembleStylesheet([part])).toThrow(/Nova pref/);
+    expect(() => assembleChrome([part])).toThrow(/Nova pref/);
   });
 
   it("refuses two parts that use the same layer", () => {
-    expect(() => assembleStylesheet([tokens, { ...rules, layers: ["high"] }])).toThrow(
+    expect(() => assembleChrome([tokens, { ...rules, layers: ["high"] }])).toThrow(
       /same cascade layer/,
     );
+  });
+
+  it("writes the content sheet apart, and names its text in the marker too", () => {
+    const icons = { layers: [], namespaces: { svg: "http://example.org/svg" }, css: "svg|g { }" };
+    const { userChrome, userContent, marker } = assembleStylesheets({
+      chrome: [tokens],
+      content: [icons],
+    });
+    expect(userChrome).not.toContain("svg|g");
+    expect(userContent).not.toContain(MARKER_PROPERTY);
+    const rules = postcss.parse(userContent).nodes.filter((node) => node.type !== "comment");
+    expect(rules.map(String)).toEqual([
+      '@namespace svg url("http://example.org/svg")',
+      "svg|g { }",
+    ]);
+    const other = { ...icons, css: "svg|path { }" };
+    expect(assembleStylesheets({ chrome: [tokens], content: [other] }).marker).not.toBe(marker);
+  });
+
+  it("refuses rules that depend on the Nova pref in the content sheet as well", () => {
+    const part = { layers: [], css: '@media -moz-pref("browser.nova.enabled") { g { } }' };
+    expect(() => assembleStylesheets({ chrome: [], content: [part] })).toThrow(/Nova pref/);
   });
 });

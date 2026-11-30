@@ -19,6 +19,16 @@ export const MAY_LOOK_ALIKE: readonly string[] = [
  */
 export const TOLERANCE = 40;
 
+/**
+ * How many pixels of 2304 may be off by more than `NOTICEABLE`. An icon that
+ * is off over a part of its surface is drawn wrongly, however little.
+ */
+export const AREA = 10;
+const NOTICEABLE = 16;
+
+/** Icons that lack something faint over their surface, as the list of what is not restored says. */
+export const LACK_SOMETHING_FAINT: readonly string[] = ["chrome://browser/skin/places/tag.svg"];
+
 export interface IconEvidence {
   readonly proton: readonly Icon[];
   readonly nova: readonly Icon[];
@@ -117,18 +127,33 @@ function namesOf(icons: readonly Icon[], which: (icon: Icon) => boolean): string
   return icons.filter(which).map((icon) => icon.name);
 }
 
-/** By how much the most different pixels of two drawings differ, of 255; what is not known by pixels differs wholly or not at all. */
-export function difference(a: string, b: string): number {
-  if (a === b) return 0;
-  if (!a.startsWith(PIXELS) || !b.startsWith(PIXELS)) return 255;
+export interface DrawingDifference {
+  /** By how much the most different pixels differ in any colour, of 255. */
+  readonly most: number;
+  /** How many pixels differ noticeably. */
+  readonly area: number;
+}
+
+/** In what two drawings differ; what is not known by pixels differs wholly or not at all. */
+export function difference(a: string, b: string): DrawingDifference {
+  if (a === b) return { most: 0, area: 0 };
+  const wholly = { most: 255, area: Number.POSITIVE_INFINITY };
+  if (!a.startsWith(PIXELS) || !b.startsWith(PIXELS)) return wholly;
   const [x, y] = [a, b].map((each) => Buffer.from(each.slice(PIXELS.length), "base64")) as [
     Buffer,
     Buffer,
   ];
-  if (x.length !== y.length) return 255;
+  if (x.length !== y.length) return wholly;
   let most = 0;
-  for (let i = 0; i < x.length; i++) most = Math.max(most, Math.abs((x[i] ?? 0) - (y[i] ?? 0)));
-  return most;
+  let area = 0;
+  for (let pixel = 0; pixel < x.length; pixel += 3) {
+    let off = 0;
+    for (let i = pixel; i < pixel + 3; i++)
+      off = Math.max(off, Math.abs((x[i] ?? 0) - (y[i] ?? 0)));
+    most = Math.max(most, off);
+    if (off > NOTICEABLE) area += 1;
+  }
+  return { most, area };
 }
 
 /** Names of what one browser draws in any way differently from another, out of what looks the same each time. */
@@ -136,13 +161,15 @@ function differing(icons: readonly Icon[], other: readonly Icon[]): string[] {
   const drawings = new Map(other.map((icon) => [icon.name, icon.drawing]));
   return namesOf(
     icons,
-    (icon) => !icon.unsteady && difference(icon.drawing, drawings.get(icon.name) ?? "") > 0,
+    (icon) => !icon.unsteady && difference(icon.drawing, drawings.get(icon.name) ?? "").most > 0,
   );
 }
 
-/** Whether a drawing is not Proton's, given by how much Nova changes it. */
-function isOff(proton: string, nova: string, drawing: string): boolean {
-  return difference(proton, drawing) > Math.min(TOLERANCE, difference(proton, nova) / 2);
+/** Whether a drawing of an icon is not Proton's, given by how much Nova changes it. */
+function isOff(name: string, proton: string, nova: string, drawing: string): boolean {
+  const { most, area } = difference(proton, drawing);
+  if (most > Math.min(TOLERANCE, difference(proton, nova).most / 2)) return true;
+  return area > AREA && !LACK_SOMETHING_FAINT.includes(name);
 }
 
 /** Names of what a browser with the restore does not draw as Proton does. */
@@ -153,7 +180,8 @@ function offFromProton(evidence: IconEvidence, restored: readonly Icon[]): strin
   return namesOf(
     evidence.proton,
     (icon) =>
-      !icon.unsteady && isOff(icon.drawing, nova.get(icon.name) ?? "", theirs.get(icon.name) ?? ""),
+      !icon.unsteady &&
+      isOff(icon.name, icon.drawing, nova.get(icon.name) ?? "", theirs.get(icon.name) ?? ""),
   );
 }
 
@@ -196,12 +224,12 @@ export function checkStripped(evidence: StrippedEvidence): string[] {
   object(
     problems,
     "Files without Proton's drawing that do not look like Nova's, so that they prove nothing",
-    names.filter((_, i) => difference(nova[i] ?? "", stripped[i] ?? "") > 0),
+    names.filter((_, i) => difference(nova[i] ?? "", stripped[i] ?? "").most > 0),
   );
   object(
     problems,
     "Icons that are not Proton's once the file holds only Nova's drawing",
-    names.filter((_, i) => isOff(proton[i] ?? "", nova[i] ?? "", restored[i] ?? "")),
+    names.filter((name, i) => isOff(name, proton[i] ?? "", nova[i] ?? "", restored[i] ?? "")),
   );
   return problems;
 }

@@ -6,7 +6,7 @@
 // reference build, and draws each on the file that the browser has, whatever
 // is in it.
 
-import { type IconNode, readArchives, urlsOf } from "../capture/icons.ts";
+import { findUrls, type IconNode, readArchives, urlsOf } from "../capture/icons.ts";
 import type { Platform } from "../firefox/pins.ts";
 import { withBrowser } from "../firefox/session.ts";
 import type { RestorePart } from "../restore/restore.ts";
@@ -14,6 +14,8 @@ import type { RestorePart } from "../restore/restore.ts";
 /** An SVG file of the reference build that asks for the Nova pref. */
 export interface IconSource {
   readonly url: string;
+  /** Other URLs by which the build's own files ask for it. */
+  readonly otherUrls: readonly string[];
   /** Its root element. */
   readonly root: IconNode;
 }
@@ -68,7 +70,7 @@ const GEOMETRY: Readonly<Record<string, readonly string[]>> = {
 const SCALE = /^scale\([-.\d]+\)$/;
 
 /** The URL by which a page's icon is asked for; Firefox's default one for a page without. */
-const PAGE_ICON = "page-icon:";
+const PAGE_ICON = 'url-prefix("page-icon:")';
 const DEFAULT_PAGE_ICON = "chrome://global/skin/icons/defaultFavicon.svg";
 
 /** Draws every icon of the reference build that differs in Nova as Proton has it. */
@@ -83,19 +85,14 @@ export function deriveIconRestore(sources: readonly IconSource[]): IconRestore {
       const places = placesFor(source, all);
       const shapes = places.map((place) => place.shape);
       if (shapes.length < all.length) faintLeftOut.push(source.url);
-      rules.push(documentRule(`url("${source.url}")`, "", places));
-      // The same file, which is asked for as the icon of a page: only where
-      // it is Firefox's own, which its Nova drawing says.
+      // A URL may have a fragment or a query behind it.
+      const urls = [source.url, ...source.otherUrls].map((url) => `url-prefix("${url}")`);
+      rules.push(`@-moz-document ${urls.join(", ")} {\n${fileRule("", places)}\n}`);
+      // That scheme also gives the icons of sites: only where the file is
+      // Firefox's own, which its Nova drawing says. A rule for all files by
+      // what is in them would be tried on every image.
       if (source.url === DEFAULT_PAGE_ICON) {
-        const [outline] = outlinesOf(drawingIn(source, "nova"));
-        if (!outline) throw new Error("no outline in Nova's drawing");
-        rules.push(
-          documentRule(
-            `url-prefix("${PAGE_ICON}")`,
-            `svg|svg:has(svg|path[d="${outline}"]) `,
-            places,
-          ),
-        );
+        rules.push(`@-moz-document ${PAGE_ICON} {\n${fileRule(holdsNova(source), places)}\n}`);
       }
       redrawn[source.url] = shapes.length;
     } catch (error) {
@@ -122,16 +119,30 @@ function pathAt(place: number): string {
   return place === 1 ? FIRST_PATH : `${FIRST_PATH} ~ svg|path:nth-child(${place} of svg|path)`;
 }
 
-function documentRule(where: string, under: string, places: readonly Place[]): string {
+export function nameOf(url: string): string {
+  return url.slice(url.lastIndexOf("/") + 1);
+}
+
+/** What a file that holds Nova's drawing is recognised by, as a condition on its root. */
+function holdsNova(source: IconSource): string {
+  const outlines = outlinesOf(drawingIn(source, "nova"));
+  if (outlines.length === 0 || outlines.some((outline) => !/^[-+.,\w\s]+$/.test(outline))) {
+    throw new Error("no plain outline in Nova's drawing");
+  }
+  return outlines.map((outline) => `:has(svg|path[d="${outline}"])`).join("");
+}
+
+/** The rules that draw a file anew, for the root of its document and what else has to hold there. */
+function fileRule(holds: string, places: readonly Place[]): string {
   const drawn = places.map(({ selector, shape }) => {
     const outline = shape.circle ?? { d: `path("${shape.outline}")` };
     const declarations = Object.entries({ ...shape.paint, ...outline });
     const block = declarations.map(([name, value]) => `${name}: ${value} !important;`).join(" ");
-    return `  ${under}${selector} { all: unset !important; ${block} display: inline !important; }`;
+    return `  ${selector} { all: unset !important; ${block} display: inline !important; }`;
   });
-  return `@-moz-document ${where} {
-  ${under}svg|g { all: unset !important; }
-  ${under}svg|path, ${under}svg|*:not(svg|svg, svg|g, svg|path) { display: none !important; }
+  return `svg|svg:root${holds} {
+  svg|g { all: unset !important; }
+  svg|path, svg|*:not(svg|svg, svg|g, svg|path) { display: none !important; }
 ${drawn.join("\n")}
 }`;
 }
@@ -152,7 +163,8 @@ function placesFor(source: IconSource, all: readonly Shape[]): Place[] {
   const nova = drawingIn(source, "nova");
   const children = nova.tag === "g" ? nova.children : [nova];
   const paths = children.filter((child) => child.tag === "path").length;
-  const isFaint = ({ paint }: Shape) => Number(paint["fill-opacity"]) <= FAINT;
+  const isFaint = ({ paint }: Shape) =>
+    paint.stroke === "none" && Number(paint["fill-opacity"]) <= FAINT;
   const shapes = all.length > paths ? all.filter((shape) => !isFaint(shape)) : all;
   const [first, ...rest] = shapes;
   const circle = first?.circle && children[0]?.tag === "circle" ? first : undefined;
@@ -180,6 +192,9 @@ function drawingIn(source: IconSource, design: "proton" | "nova"): IconNode {
 /** What Proton's drawing in a file consists of, in order. */
 function shapesOf(source: IconSource): Shape[] {
   const drawing = drawingIn(source, "proton");
+  for (const name of Object.keys(source.root.attributes)) {
+    if (!(name in INHERITED) && !IGNORED.has(name)) throw new Error(`the attribute ${name} of svg`);
+  }
   return flatten(drawing, source.root.attributes, clipsOf(source.root));
 }
 
@@ -290,38 +305,29 @@ function startAbsolute(data: string): string {
   const match = new RegExp(`^m\\s*(${numeral})[\\s,]*(${numeral})([\\s\\S]*)$`).exec(text);
   if (!match) throw new Error("a path that does not begin with a move");
   const rest = (match[3] ?? "").trim();
-  return `M${match[1]} ${match[2]}${/^[-+.\d]/.test(rest) ? `l${rest}` : rest}`;
+  const line = /^,?\s*([-+.\d][\s\S]*)$/.exec(rest)?.[1];
+  return `M${match[1]} ${match[2]}${line ? `l${line}` : rest}`;
 }
 
 /**
- * The file as it would be if Mozilla removed Proton's drawing from it and left
- * nothing of the switch between the designs, as it has done with some.
+ * Reads the files that ask for the Nova pref out of the given build's
+ * archives, with every URL that the files of the build name them by.
  */
-export function withoutProton(source: IconSource): string {
-  const write = (node: IconNode): string => {
-    const attributes = Object.entries(node.attributes)
-      .filter(([name]) => name !== "class")
-      .map(
-        ([name, value]) =>
-          ` ${name}="${value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`,
-      );
-    return `<${node.tag}${attributes.join("")}>${node.children.map(write).join("")}</${node.tag}>`;
-  };
-  const children = source.root.children.flatMap((child) => {
-    if (child.tag === "style" || child.attributes.class === "proton") return [];
-    return child.attributes.class === "nova" && child.tag === "g" ? child.children : [child];
-  });
-  return write({ ...source.root, children });
-}
-
-/** Reads the files that ask for the Nova pref out of the given build's archives. */
 export async function probeIcons(binary: string, platform: Platform): Promise<IconSource[]> {
   const state = { nova: false, density: "normal", scheme: "light" } as const;
-  const archives = await withBrowser(binary, platform, state, (client) =>
-    client.executeScript(readArchives, []),
-  );
-  return archives.flatMap((archive) => {
-    const urlOf = urlsOf(archive);
-    return archive.files.flatMap(({ path, root }) => (root ? [{ url: urlOf(path), root }] : []));
+  return withBrowser(binary, platform, state, async (client) => {
+    const archives = await client.executeScript(readArchives, []);
+    const files = archives.flatMap((archive) => {
+      const urlOf = urlsOf(archive);
+      return archive.files.flatMap(({ path, root }) =>
+        root ? [{ url: urlOf(path), archiveUrl: archive.root + path, root }] : [],
+      );
+    });
+    const named = await client.executeScript(findUrls, [files.map((file) => file.archiveUrl)]);
+    return files.map(({ url, root }, index) => ({
+      url,
+      otherUrls: (named[index] ?? []).filter((other) => other !== url),
+      root,
+    }));
   });
 }

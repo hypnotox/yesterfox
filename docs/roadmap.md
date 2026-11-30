@@ -16,7 +16,7 @@ Nothing is shippable yet. The restore has only been applied to Firefox 161 with 
 
 ## Next, in order
 
-1. **A target other than 161** ([later targets](decisions/later-targets.md)). Developer Edition and Nightly come first ([distribution](decisions/distribution.md)). Needs the element-key and moving-target questions below answered first. Mozilla's release data listed 162 for 2026-12-04, with Developer Edition at 162.0b4 and Nightly at 163.0a1 (read 2026-11-30). Icons have to be looked up by name there, since some have moved ([restore generation](topics/restore-generation.md)).
+1. **A target other than 161** ([later targets](decisions/later-targets.md)). Developer Edition and Nightly come first ([distribution](decisions/distribution.md)). Needs the element-key and moving-target questions below answered first. Mozilla's release data listed 162 for 2026-12-04, with Developer Edition at 162.0b4 and Nightly at 163.0a1 (read 2026-11-30). The icons' URLs have to be asked for in that build, since some have moved ([restore generation](topics/restore-generation.md)).
 2. **Installed themes keep their colours** ([distribution](decisions/distribution.md)), before the first release. An `!important` token override on `:root` beats the values that theme code sets, so installed themes lose some colours under the restore. With the built-in Alpenglow theme the token part changes about 190 values on Proton itself (reported). How the generator keeps them is not designed, and no check runs with a theme.
 3. **The accepted-differences file, the published restore, and the site** ([distribution](decisions/distribution.md)).
 4. **Scheduled runs against Beta and Nightly** that open an issue on a regression, with a keepalive ([later targets](decisions/later-targets.md)).

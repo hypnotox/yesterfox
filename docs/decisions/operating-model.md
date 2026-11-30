@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision
 title: Operating model
-description: The project is public and fully agent-managed, the owner decides only what is marked as theirs, and the repository follows the AWF workflow; governs who decides and where knowledge is recorded.
+description: The project is public and fully agent-managed, the owner decides what is marked as theirs and is asked before a consequential decision of theirs is replaced, and the repository follows the AWF workflow; governs who decides and where knowledge is recorded.
 decision_status: active
 status: stable
 ---

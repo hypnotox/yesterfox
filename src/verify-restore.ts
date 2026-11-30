@@ -4,7 +4,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
-import { captureFiles, captureIcons, urlInFolder } from "./capture/icons.ts";
+import { captureFiles, captureIcons, urlInFolder, withoutProton } from "./capture/icons.ts";
 import {
   type Comparison,
   countElements,
@@ -16,7 +16,7 @@ import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
-import { deriveIconRestore, withoutProton } from "./generate/icons.ts";
+import { deriveIconRestore, nameOf } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { assessIcons, checkStripped, describeIcons } from "./verify/icons.ts";
@@ -109,9 +109,11 @@ summary.icons = {
 // not depend on anything of Proton's being left in them.
 const strippedDir = join(outDir, "stripped");
 await mkdir(strippedDir, { recursive: true });
-const strippedNames = probe.icons.map((_, index) => `${index}.svg`);
+// Each in a folder of its own, since some rules go by the name of the file.
+const strippedNames = probe.icons.map(({ url }, index) => `${index}/${nameOf(url)}`);
 for (const [index, source] of probe.icons.entries()) {
-  await writeFile(join(strippedDir, strippedNames[index] ?? ""), withoutProton(source));
+  await mkdir(join(strippedDir, String(index)), { recursive: true });
+  await writeFile(join(strippedDir, strippedNames[index] ?? ""), withoutProton(source.root));
 }
 const strippedRestore = await writeRestore(join(outDir, "stripped-chrome"), {
   chrome: [],

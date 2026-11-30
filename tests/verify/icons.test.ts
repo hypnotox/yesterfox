@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { BLANK, type Icon, PIXELS } from "../../src/capture/icons.ts";
 import {
+  AREA,
   assessIcons,
   checkIconsRepeatable,
   checkStripped,
   difference,
+  LACK_SOMETHING_FAINT,
   listFiles,
   MAY_LOOK_ALIKE,
   TOLERANCE,
@@ -216,13 +218,24 @@ describe("listFiles", () => {
 const shade = (value: number) => PIXELS + Buffer.from([value, value, value]).toString("base64");
 
 describe("difference", () => {
-  it("is the largest difference of any colour of any pixel, and whole for what is not pixels", () => {
-    const pixels = (...values: number[]) => PIXELS + Buffer.from(values).toString("base64");
-    expect(difference(pixels(0, 10, 0, 5, 5, 5), pixels(0, 0, 0, 5, 5, 12))).toBe(10);
-    expect(difference("abc", "abc")).toBe(0);
-    expect(difference("abc", "def")).toBe(255);
-    expect(difference(shade(0), BLANK)).toBe(255);
-    expect(difference(shade(0), pixels(0, 0, 0, 0, 0, 0))).toBe(255);
+  const pixels = (...values: number[]) => PIXELS + Buffer.from(values).toString("base64");
+
+  it("is the largest of any colour of any pixel, with how many pixels show it", () => {
+    expect(difference(pixels(0, 10, 0, 5, 5, 5), pixels(0, 0, 0, 5, 5, 12))).toEqual({
+      most: 10,
+      area: 0,
+    });
+    expect(difference(pixels(0, 0, 0, 0, 0, 0), pixels(17, 0, 0, 0, 0, 16))).toEqual({
+      most: 17,
+      area: 1,
+    });
+  });
+
+  it("is whole for what is not pixels, and none for what is the same", () => {
+    expect(difference("abc", "abc").most).toBe(0);
+    expect(difference("abc", "def").most).toBe(255);
+    expect(difference(shade(0), BLANK).most).toBe(255);
+    expect(difference(shade(0), pixels(0, 0, 0, 0, 0, 0)).most).toBe(255);
   });
 });
 
@@ -246,6 +259,22 @@ describe("the tolerance for what is drawn anew", () => {
     expect(judge(20, 10)).toEqual([]);
     expect(judge(20, 11)).toEqual(["chrome://x/a.svg"]);
     expect(judge(20, 20)).toEqual(["chrome://x/a.svg"]);
+  });
+
+  it("does not let an icon be a little off over its surface, unless it is known to", () => {
+    const surface = (value: number) =>
+      PIXELS + Buffer.alloc(3 * (AREA + 1), value).toString("base64");
+    const judgeNamed = (name: string) => {
+      const icons = (value: number) => [icon(name, surface(value), { asksNova: true })];
+      return assessIcons({
+        proton: icons(0),
+        nova: icons(200),
+        protonRestored: icons(20),
+        novaRestored: icons(20),
+      }).remaining;
+    };
+    expect(judgeNamed("chrome://x/a.svg")).toEqual(["chrome://x/a.svg"]);
+    expect(judgeNamed(LACK_SOMETHING_FAINT[0] ?? "")).toEqual([]);
   });
 
   it("does not hold for what does not ask for the pref", () => {

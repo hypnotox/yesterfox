@@ -5,10 +5,11 @@ import type { Capture } from "./model.ts";
 import { snapshotWhenStable } from "./snapshot.ts";
 
 // A capture is returned once this many snapshots in a row, this far apart,
-// agree. The budget leaves the browser time to report that it ran out.
+// agree. Four browsers at once have taken 8 seconds for one snapshot on a slow
+// hosted machine. The budget leaves time to report that it ran out.
 const SETTLE_INTERVAL_MS = 750;
 const SETTLE_REPEATS = 3;
-const SETTLE_BUDGET_MS = SCRIPT_TIMEOUT_MS / 2;
+const SETTLE_BUDGET_MS = (SCRIPT_TIMEOUT_MS * 3) / 4;
 
 /**
  * Starts Firefox in the given state and captures its main window, in the

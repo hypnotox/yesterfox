@@ -129,10 +129,15 @@ export const SPLIT_VIEW_NOTIFICATION: Scene = {
     const inSplitView = "#tabbrowser-tabpanels[splitview] .split-view-panel notification-message";
     for (let waited = 0; ; waited += 100) {
       const drawn = bar.getBoundingClientRect().height > 0 && bar.shadowRoot?.childElementCount;
-      if (drawn && bar.matches(inSplitView)) return;
-      if (waited >= 10_000) {
+      // The bar slides in and the new tab widens. Snapshots taken meanwhile
+      // are wasted, and on a slow machine each of them costs seconds.
+      const moving = document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).length;
+      if (drawn && bar.matches(inSplitView) && moving === 0) return;
+      if (waited >= 20_000) {
         throw new Error(
-          `No notification bar in split view (drawn: ${Boolean(drawn)}, in split view: ${bar.matches(inSplitView)}).`,
+          `No notification bar at rest in split view (drawn: ${Boolean(drawn)}, in split view: ${bar.matches(inSplitView)}, animations: ${moving}).`,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

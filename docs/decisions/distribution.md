@@ -12,7 +12,7 @@ Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 
 
 ## Decision and rationale
 
-- **The output is a folder, not one file.** Icons cannot be restyled from CSS, so the download is a `chrome/` folder (`userChrome.css` plus assets) for the Firefox profile. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
+- **The output is a folder, not one file.** The download is a `chrome/` folder for the Firefox profile with two stylesheets, `userChrome.css` and `userContent.css`, because Firefox applies only the latter inside icons ([how the restore is derived](derived-restore.md)). It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
 - **Installation stays manual.** Users install the folder by hand; there is no extension.
 - **Distribution is a static site on GitHub Pages,** with no backend. It offers the downloads with install instructions per operating system.
 - **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline and not in the user's browser.
@@ -27,7 +27,7 @@ Checked in the 161.0 release build on 2026-11-29. An ordinary theme can set 42 c
 
 ## Open
 
-- A second pref, `svg.context-properties.content.enabled = true`, is reported to be needed for bundled icons to take the toolbar colour. Confirm it on the pinned release build when icons are built.
+- People may have a `userChrome.css` or `userContent.css` of their own; copying the folder over them loses them, and text added to the end of such a file is not valid, because the namespaces at its start come too late. The install instructions need to say how to combine them; `@import` is the way that works (reported).
 - Flatpak and Snap keep profiles in different locations; the install instructions need to cover them.
 - How the generator keeps the colours of installed themes is not designed; today they lose some ([roadmap](../roadmap.md)).
 - Developer Edition and Nightly use profiles of their own; the install instructions need to say how to find the right one.

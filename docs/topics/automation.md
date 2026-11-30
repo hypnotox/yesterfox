@@ -21,8 +21,8 @@ Two workflows run on every push to the repository; CI also runs on pull requests
 
 The artifact is how Windows and macOS results reach an agent, who can run only the Linux build locally:
 
-- `out/reference/`: the instrument check's reports, including the `elements.txt` and `properties.txt` from which the Windows and macOS lists under `reference/` are refreshed, and `noise-<scene>-<state>.json` when two captures of a scene differ ([measurement](measurement.md)).
-- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a comparison of two captures found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
+- `out/reference/`: the instrument check's reports, including the `elements.txt`, `properties.txt`, and `icons.txt` from which the Windows and macOS lists under `reference/` are refreshed, and `noise-<scene>-<state>.json` when two captures of a scene differ, `noise-icons.json` when the icons do or are not the recorded ones ([measurement](measurement.md)).
+- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `icons.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a comparison of two captures found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
 
 Download a run's artifacts with `gh run download <run id>`.
 

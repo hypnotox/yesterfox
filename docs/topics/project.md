@@ -17,10 +17,10 @@ Nothing is published yet. What is done, what is next, and what is undecided are 
 | Step | What it does | Code | Topic |
 |---|---|---|---|
 | Builds | Downloads the hash-pinned Firefox 161.0 for this system and starts it headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
-| Capture and compare | Records the box and computed standard properties of every element of the main window, in the idle window and in other scenes, and lists the differences between two captures | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
+| Capture and compare | Records the box and computed standard properties of every element of the main window, in the idle window and in other scenes, and lists the differences between two captures; draws every SVG file of the build | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
 | Instrument check | Proves on the reference build that the instrument measures something, repeatably and completely (`npm run verify:reference`) | `src/verify/instrument.ts`, `reference/` | [Measurement](measurement.md) |
-| Generate | Reads the stylesheets the running browser loads and derives `userChrome.css` from them | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
-| Restore check | Installs the generated restore in the reference build and judges what it does there (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/loaded.ts` | [Restore check](restore-check.md) |
+| Generate | Reads the stylesheets the running browser loads and derives `userChrome.css` from them; `userContent.css`, which restores the icons, comes with it | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
+| Restore check | Installs the generated restore in the reference build and judges what it does there (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/loaded.ts`, `src/verify/icons.ts` | [Restore check](restore-check.md) |
 
 Each system's hosted runner generates and verifies its own restore; a developer machine does so for Linux only. A change to the generator or to a check is therefore verified only once the Reference workflow has passed for the pushed commit on all three systems ([automation](automation.md)): Nova changes other things on Windows and macOS than on Linux, and Firefox has rejected a generated rule on Windows alone.
 
@@ -31,11 +31,10 @@ Why the project is built this way is in `docs/decisions/`: [how the restore is d
 Keep this list true; it becomes the published "not restorable" list.
 
 - **Behaviour.** CSS cannot reach what Firefox's scripts do differently with Nova.
-- **The list of results under the URL bar** keeps Nova's look entirely. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`). Under the Proton-shaped field it is placed as neither design places it: Nova's rounded panel, about 9 px wider than the field on each side (161.0 on Linux).
+- **The list of results under the URL bar** keeps Nova's look entirely, apart from icons that hold both drawings, which are Proton's everywhere. The badges on its rows stay Nova's. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`). Under the Proton-shaped field it is placed as neither design places it: Nova's rounded panel, about 9 px wider than the field on each side (161.0 on Linux).
 - **The tab-group editor** gets Proton's styling on Nova's order of elements: the colour swatches above the name field.
 - **The inside of some components.** Where Nova styles an element inside a component's own tree with a rule of that component, a user stylesheet cannot undo it for that component alone. This leaves Nova's values on the find bar's fields and buttons, a row of the sidebar's tab preview, and the placing of the icon in a notification bar ([restore generation](restore-generation.md)).
-- **Everything outside the main window's own stylesheets.** The generator reads 33 of the 99 CSS files that mention the Nova pref (reported, 161.0 on Linux). The rest belong to content pages such as the new tab page and settings, the sidebar's own document, the AI window, and similar, and are not restored. Vertical tabs are outside what is read as well.
-- **Icons** are not restored yet.
+- **Everything outside the main window's own stylesheets.** The generator reads 33 of the 99 CSS files that mention the Nova pref (reported, 161.0 on Linux). The rest belong to content pages such as the new tab page and settings, the sidebar's own document, the AI window, and similar, and are not restored, apart from icons that hold both drawings. Where Nova's CSS names another file there, as on the private browsing page, it stays. Vertical tabs are outside what is read as well.
 - **Installed themes** lose some of their colours under the restore.
 
 ## Labels on what is known

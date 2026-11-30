@@ -1,0 +1,210 @@
+import { describe, expect, it } from "vitest";
+import { BLANK, type Icon } from "../../src/capture/icons.ts";
+import {
+  assessIcons,
+  checkIconsRepeatable,
+  listFiles,
+  MAY_LOOK_ALIKE,
+} from "../../src/verify/icons.ts";
+
+const icon = (name: string, drawing: string, more: Partial<Icon> = {}): Icon => ({
+  name,
+  kind: "file",
+  drawing,
+  asksNova: false,
+  unsteady: false,
+  ...more,
+});
+
+/** Icons of which Nova draws two differently and the restore puts them back, and a site's own. */
+function evidence() {
+  const icons = (close: string) => [
+    icon("chrome://x/close.svg", close, { asksNova: true }),
+    icon("chrome://x/logo.svg", "logo"),
+    icon("page-icon:https://x/", close, { kind: "icon", asksNova: true }),
+    icon("a web page", "page", { kind: "site" }),
+  ];
+  return {
+    proton: icons("cross"),
+    nova: icons("round cross"),
+    protonRestored: icons("cross"),
+    novaRestored: icons("cross"),
+  };
+}
+
+const withIcon = (from: readonly Icon[], changed: Icon) =>
+  from.map((each) => (each.name === changed.name ? changed : each));
+
+describe("assessIcons", () => {
+  it("passes when the restore puts back what Nova changes and nothing else", () => {
+    const { problems, scope, remaining } = assessIcons(evidence());
+    expect(problems).toEqual([]);
+    expect(scope).toEqual(["chrome://x/close.svg", "page-icon:https://x/"]);
+    expect(remaining).toEqual([]);
+  });
+
+  it("finds an icon that is not put back", () => {
+    const { proton, nova, protonRestored } = evidence();
+    const { problems, remaining } = assessIcons({
+      proton,
+      nova,
+      protonRestored,
+      novaRestored: nova,
+    });
+    expect(remaining).toEqual(["chrome://x/close.svg", "page-icon:https://x/"]);
+    expect(problems.join()).toMatch(/still differ from Proton.*close\.svg/);
+  });
+
+  it("finds an icon that the restore changes on Proton, and one that only it changes on Nova", () => {
+    const broken = icon("chrome://x/logo.svg", "nothing");
+    const base = evidence();
+    const { problems } = assessIcons({
+      ...base,
+      protonRestored: withIcon(base.protonRestored, broken),
+      novaRestored: withIcon(base.novaRestored, broken),
+    });
+    expect(problems.join()).toMatch(/changes icons on Proton.*logo\.svg/);
+    expect(problems.join()).toMatch(/still differ from Proton.*logo\.svg/);
+  });
+
+  it("finds a drawing that measures nothing", () => {
+    const blank = (icons: readonly Icon[]) => icons.map((each) => ({ ...each, drawing: "blank" }));
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const { problems } = assessIcons({
+      proton: blank(proton),
+      nova: blank(nova),
+      protonRestored: blank(protonRestored),
+      novaRestored: blank(novaRestored),
+    });
+    expect(problems.join()).toMatch(/look the same with it.*close\.svg/);
+  });
+
+  it("finds a build none of whose files asks for the pref", () => {
+    const deaf = (icons: readonly Icon[]) =>
+      icons.filter((each) => each.kind !== "file" || !each.asksNova);
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const { problems } = assessIcons({
+      proton: deaf(proton),
+      nova: deaf(nova),
+      protonRestored: deaf(protonRestored),
+      novaRestored: deaf(novaRestored),
+    });
+    expect(problems.join()).toMatch(/No SVG file of the build asks/);
+  });
+
+  it("finds a site's own things that do not show, whose staying the same says nothing", () => {
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const unseen = icon("a web page", BLANK, { kind: "site" });
+    const { problems } = assessIcons({
+      proton: withIcon(proton, unseen),
+      nova: withIcon(nova, unseen),
+      protonRestored: withIcon(protonRestored, unseen),
+      novaRestored: withIcon(novaRestored, unseen),
+    });
+    expect(problems.join()).toMatch(/do not show \(proton\).*a web page/);
+  });
+
+  it("lets a file of the build be blank", () => {
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const white = icon("chrome://x/logo.svg", BLANK);
+    expect(
+      assessIcons({
+        proton: withIcon(proton, white),
+        nova: withIcon(nova, white),
+        protonRestored: withIcon(protonRestored, white),
+        novaRestored: withIcon(novaRestored, white),
+      }).problems,
+    ).toEqual([]);
+  });
+
+  it("finds icons that could not be drawn, also when that is so every time", () => {
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const missing = icon("chrome://x/logo.svg", "");
+    const { problems } = assessIcons({
+      proton: withIcon(proton, missing),
+      nova: withIcon(nova, missing),
+      protonRestored: withIcon(protonRestored, missing),
+      novaRestored: withIcon(novaRestored, missing),
+    });
+    expect(problems.join()).toMatch(/could not be drawn \(proton\).*logo\.svg/);
+  });
+
+  it("compares no unsteady icon, but refuses one that asks for the pref", () => {
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const add = (icons: readonly Icon[], drawing: string, asksNova: boolean) => [
+      ...icons,
+      icon("chrome://x/spinner.svg", drawing, { unsteady: true, asksNova }),
+    ];
+    const assess = (asksNova: boolean) =>
+      assessIcons({
+        proton: add(proton, "1", asksNova),
+        nova: add(nova, "2", asksNova),
+        protonRestored: add(protonRestored, "3", asksNova),
+        novaRestored: add(novaRestored, "4", asksNova),
+      });
+    expect(assess(false).problems).toEqual([]);
+    expect(assess(false).unsteady).toEqual(["chrome://x/spinner.svg"]);
+    expect(assess(true).problems.join()).toMatch(/nothing can tell.*spinner\.svg/);
+  });
+
+  it("lets only the listed icons ask for the pref without looking different", () => {
+    const add = (icons: readonly Icon[], url: string) => [
+      ...icons,
+      icon(url, "same", { asksNova: true }),
+    ];
+    const assess = (url: string) => {
+      const { proton, nova, protonRestored, novaRestored } = evidence();
+      return assessIcons({
+        proton: add(proton, url),
+        nova: add(nova, url),
+        protonRestored: add(protonRestored, url),
+        novaRestored: add(novaRestored, url),
+      }).problems;
+    };
+    expect(assess(MAY_LOOK_ALIKE[0] ?? "")).toEqual([]);
+    expect(assess("chrome://x/other.svg").join()).toMatch(/look the same with it.*other\.svg/);
+  });
+
+  it("finds an icon that Nova changes in another way than by the pref", () => {
+    const base = evidence();
+    const nova = withIcon(base.nova, icon("chrome://x/logo.svg", "other logo"));
+    expect(assessIcons({ ...base, nova }).problems.join()).toMatch(
+      /do not ask for its pref.*logo\.svg/,
+    );
+  });
+
+  it("names what only some browsers have drawn, and compares nothing then", () => {
+    const { proton, nova, protonRestored, novaRestored } = evidence();
+    const { problems } = assessIcons({
+      proton,
+      nova: nova.filter((each) => each.name !== "chrome://x/logo.svg"),
+      protonRestored: [...protonRestored, icon("chrome://x/new.svg", "new")],
+      novaRestored,
+    });
+    expect(problems).toEqual([
+      "Icons that proton has and nova has not: chrome://x/logo.svg.",
+      "Icons that protonRestored has and proton has not: chrome://x/new.svg.",
+    ]);
+  });
+});
+
+describe("checkIconsRepeatable", () => {
+  it("finds an icon that comes out differently, unless it is known to be unsteady", () => {
+    const { proton } = evidence();
+    expect(checkIconsRepeatable(proton, proton)).toEqual([]);
+    const other = withIcon(proton, icon("chrome://x/logo.svg", "other logo"));
+    expect(checkIconsRepeatable(proton, other).join()).toMatch(/Two drawings.*logo\.svg/);
+    const unsteady = (drawing: string) =>
+      withIcon(proton, icon("chrome://x/logo.svg", drawing, { unsteady: true }));
+    expect(checkIconsRepeatable(unsteady("a"), unsteady("b"))).toEqual([]);
+  });
+});
+
+describe("listFiles", () => {
+  it("lists the files of the build and which of them ask for the pref", () => {
+    expect(listFiles(evidence().proton)).toEqual([
+      "chrome://x/close.svg asks for Nova",
+      "chrome://x/logo.svg",
+    ]);
+  });
+});

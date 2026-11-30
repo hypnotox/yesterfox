@@ -3,15 +3,16 @@
 
 import type { Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
-import type { RestorePart } from "../restore/restore.ts";
+import type { RestoreSheets } from "../restore/restore.ts";
+import { ICON_PART } from "./icons.ts";
 import { derivePropertyRestore, type PropertyRestore } from "./properties.ts";
 import { probeSheets, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 import { BUILT_DIFFERENTLY } from "./structure.ts";
 import { deriveTokenRestore, type TokenRestore } from "./tokens.ts";
 
 export interface DerivedRestore {
-  /** The parts of the stylesheet, lowest priority first. */
-  readonly parts: readonly RestorePart[];
+  /** The parts of each stylesheet. */
+  readonly sheets: RestoreSheets;
   /** Every token the restore bears on, for a check to record. */
   readonly tokens: readonly string[];
   /** What each part did and could not do. */
@@ -28,7 +29,7 @@ export function deriveRestore(probe: SheetProbe): DerivedRestore {
   const tokens = deriveTokenRestore(occurrences, reach);
   const properties = derivePropertyRestore(occurrences, reach);
   return {
-    parts: [tokens, properties],
+    sheets: { chrome: [tokens, properties], content: [ICON_PART] },
     tokens: tokens.tokens,
     report: { tokens: tokens.report, properties: properties.report },
   };

@@ -4,6 +4,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
+import { captureIcons } from "./capture/icons.ts";
 import {
   type Comparison,
   countElements,
@@ -17,6 +18,7 @@ import { allEnded, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
+import { assessIcons } from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
@@ -33,7 +35,7 @@ await mkdir(outDir, { recursive: true });
 const probe = await probeBuild(binary, platform);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
 const derived = deriveRestore(probe);
-const restore = await writeRestore(join(outDir, "chrome"), derived.parts);
+const restore = await writeRestore(join(outDir, "chrome"), derived.sheets);
 await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties } = derived.report;
 
@@ -61,6 +63,42 @@ const loaded = await withBrowser(
 const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
 summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
+
+// The icons, in one state: the document that an icon is knows nothing of the
+// window's density, and no icon that Nova changes asks for the colour scheme.
+const drawn = (nova: boolean, restored: boolean) =>
+  captureIcons(binary, platform, {
+    density: "normal",
+    scheme: "light",
+    nova,
+    ...(restored ? { restore } : {}),
+  });
+const [protonIcons, novaIcons, protonRestoredIcons, novaRestoredIcons] = await allEnded([
+  drawn(false, false),
+  drawn(true, false),
+  drawn(false, true),
+  drawn(true, true),
+]);
+const iconEvidence = {
+  proton: protonIcons,
+  nova: novaIcons,
+  protonRestored: protonRestoredIcons,
+  novaRestored: novaRestoredIcons,
+};
+// Everything drawn, for the names that a problem leaves out.
+await writeFile(join(outDir, "icons.json"), JSON.stringify(iconEvidence, null, 1));
+const icons = assessIcons(iconEvidence);
+problems.push(...icons.problems.map((problem) => `icons: ${problem}`));
+const fileNames = new Set(
+  protonIcons.filter((icon) => icon.kind === "file").map((icon) => icon.name),
+);
+summary.icons = {
+  files: fileNames.size,
+  filesNovaChanges: icons.scope.filter((name) => fileNames.has(name)).length,
+  filesNotCompared: icons.unsteady.length,
+  otherThingsDrawn: protonIcons.length - fileNames.size,
+  stillDifferent: icons.remaining.length,
+};
 
 const empty: Comparison = {
   elementsOnlyInA: [],
@@ -107,6 +145,11 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       elementsNovaChanges: countElements(own(assessment.scope)),
       elementsStillDifferent: countElements(own(assessment.remaining)),
       elementsMovedByWhatRemains: countElements(assessment.sideEffects),
+      // Four browsers at once take long on a slow machine, and a window that
+      // has not settled in its time fails the check.
+      slowestToSettle: [proton, nova, protonRestored, novaRestored]
+        .map((each) => each.settled)
+        .reduce((slowest, each) => (each.afterMs > slowest.afterMs ? each : slowest)),
     };
     await writeFile(
       join(outDir, `remaining-${sceneName}-${stateName}.json`),

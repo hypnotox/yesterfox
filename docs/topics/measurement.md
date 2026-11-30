@@ -1,7 +1,7 @@
 ---
 type: Project Topic
 title: Measurement
-description: What a capture records, how elements are keyed and differences counted, and how the instrument check and the recorded lists under reference/ guard the instrument; read before changing capture, compare, the sentinels, the states, or the recorded lists.
+description: What a capture records, how elements are keyed and differences counted, how icons are drawn, and how the instrument check and the recorded lists under reference/ guard the instrument; read before changing capture, compare, the sentinels, the states, or the recorded lists.
 paths:
   - 'src/capture/**'
   - 'src/compare/**'
@@ -9,6 +9,7 @@ paths:
   - 'src/verify/states.ts'
   - 'src/verify-reference.ts'
   - 'reference/**'
+  - 'tests/capture/**'
   - 'tests/compare/**'
   - 'tests/verify/instrument.test.ts'
   - 'tests/helpers/capture.ts'
@@ -27,9 +28,18 @@ The instrument is capture and compare. Every check of the restore has the form "
 - **Element keys:** the nearest ancestor with an id that is unique in its tree and that Firefox does not count up, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
 - **A mark:** elements inside a part named by a selector the caller passes are marked, which the restore check uses for the parts left to Nova.
 - **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
-- **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
+- **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait. A window that does not come to that within 90 seconds fails and says how many snapshots were taken and what changed last; `summary.json` of the restore check says how long the slowest window of each scene and state took, and what changed last. On hosted runners that was 8 to 21 seconds on Linux, 7 to 37 on Windows, and 11 to 30 on macOS (72 to 96 samples each, 2026-11-30, before split view was handed over at rest). Where snapshots were counted, there were never more than five: time goes into taking a snapshot, up to 8 seconds with four browsers at once on Windows, and not into a window that keeps changing.
 
 The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme. The scenes are `SCENES` in `src/firefox/scenes.ts` ([Firefox builds](firefox-builds.md)).
+
+## The icons
+
+`captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records a hash of each drawing. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
+
+- **Which files:** all those in the build's two `omni.ja` archives, read in the browser, so that the list does not depend on where icons are used. The archives' chrome manifests say which URL each has; on Linux every URL was found to lead to the file it stands for.
+- **They are repeatable and complete.** `npm run verify:reference` draws them on Proton twice, at once, and requires the same drawings (`checkIconsRepeatable`) and exactly the files recorded in `reference/161.0/<system>/icons.txt`, with which of them ask for the Nova pref.
+- **What is drawn beside them:** an icon by `page-icon:`, where Firefox gives its default one; three of Firefox's icons in a web page, which runs in another process; and three things the rules must leave alone, the page's own SVG and HTML with the icons' class names and a site's icon with one of them. The URLs are 161's: from 162 a web page may no longer show icons by `chrome://global/skin/` (tested).
+- **Unsteady files.** A file that moves, or that holds a raster picture, is marked by its text, and the check compares it with nothing. Firefox decodes such a picture when it can, and two files of this kind came out in two ways in unchanged browsers. Without the 21 marked files, 48 captures, taken four at once, were identical (Linux, tested).
 
 ## Differences
 
@@ -47,7 +57,7 @@ In the idle window, `npm run verify:reference` captures Proton twice and Nova on
 
 In every other scene it captures Proton twice in each state, with both browsers running at once, and requires the two captures to be identical (`checkRepeatable`). The second capture enters the scene by its other way where it has one (`openOtherwise`), so that whatever depends on how the scene came about differs every time, and not only when two browsers happen to differ. When they differ, `out/reference/noise-<scene>-<state>.json` holds every element and property only one capture has and every differing value. The sentinels and the recorded lists are those of the idle window only: their keys name where elements are in that window. That a scene really shows what it claims is the scene's own duty when it opens.
 
-Refresh the recorded lists with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
+The lists recorded with that command are the elements, the properties, and the SVG files. Refresh them with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
 
 ## What is known about the instrument
 
@@ -73,4 +83,4 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
 - **Keys count positions,** so an element inserted in another version shifts its same-tag siblings, and one key can then pair two different elements. The id-less `key` children of `#mainKeyset` already sit at different positions on Linux and Windows, which is harmless only because systems are never compared with each other. The same key scheme matched 98% of elements from 161 to 163 (reported).
 - **The automation indicator is measured too.** `#remote-control-box` inside `#urlbar` exists only under automation, and Nova resizes it from 28 to 24 px, so it appears among Nova's differences (reported). Whether automation changes anything else about `#urlbar`'s computed styles or geometry is unknown, and no workaround was tested: a URL-bar measurement describes the URL bar under automation.
 - **Headless only.** A headed run under Xvfb differed from headless (no `customtitlebar`, a generic 16 px font), but the set of Nova-against-Proton differences was nearly the same: one extra element (reported, Linux). Whether headless matches a real window on Windows and macOS is unchecked.
-- **Icons need pixels.** Computed values cannot tell whether an icon renders ([verification by measurement](../decisions/measured-verification.md)).
+- **Icons are drawn file by file,** not where they are used, and only those that come as SVG files ([restore check](restore-check.md)).

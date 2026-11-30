@@ -1,0 +1,1154 @@
+chrome://activity-stream/content/data/content/assets/backdrop-adaptive.svg
+chrome://activity-stream/content/data/content/assets/br-amo-fox-paint.svg
+chrome://activity-stream/content/data/content/assets/br-backup-fox-in-box.svg
+chrome://activity-stream/content/data/content/assets/br-backup-fox-outside-box.svg
+chrome://activity-stream/content/data/content/assets/br-fxa-fox-mirror.svg
+chrome://activity-stream/content/data/content/assets/br-gratitude-fox-rock.svg
+chrome://activity-stream/content/data/content/assets/br-import-fox-house.svg
+chrome://activity-stream/content/data/content/assets/br-kit-with-heart.svg
+chrome://activity-stream/content/data/content/assets/br-migration-fox-juggle.svg
+chrome://activity-stream/content/data/content/assets/br-set-default-fox-heart.svg
+chrome://activity-stream/content/data/content/assets/confetti.svg
+chrome://activity-stream/content/data/content/assets/euo-chatbot.svg
+chrome://activity-stream/content/data/content/assets/euo-tab-orientation.svg
+chrome://activity-stream/content/data/content/assets/fox-doodle-backup-restore.svg
+chrome://activity-stream/content/data/content/assets/kit-sit-look-up.svg
+chrome://activity-stream/content/data/content/assets/long-zap.svg
+chrome://activity-stream/content/data/content/assets/mobile-download-qr-existing-user.svg
+chrome://activity-stream/content/data/content/assets/mr-kit-smart-window.svg
+chrome://activity-stream/content/data/content/assets/mr-rtamo-background-image.svg
+chrome://activity-stream/content/data/content/assets/noodle-C.svg
+chrome://activity-stream/content/data/content/assets/noodle-outline-L.svg
+chrome://activity-stream/content/data/content/assets/noodle-solid-L.svg
+chrome://activity-stream/content/data/content/assets/person-typing.svg
+chrome://activity-stream/content/data/content/assets/pic-cursor.svg
+chrome://activity-stream/content/data/content/assets/pic-shield.svg
+chrome://activity-stream/content/data/content/assets/short-zap.svg
+chrome://activity-stream/content/data/content/assets/splash-logo.svg
+chrome://activity-stream/content/data/content/assets/tabs-side-zap-transparent.svg
+chrome://activity-stream/content/data/content/assets/tabs-top-zap-transparent.svg
+chrome://activity-stream/content/data/content/tippytop/images/bing-com@2x.svg
+chrome://activity-stream/content/data/content/tippytop/images/duckduckgo-com@2x.svg
+chrome://branding/content/about-logo.svg
+chrome://branding/content/about-wordmark.svg
+chrome://branding/content/document_pdf.svg
+chrome://branding/content/firefox-wordmark.svg
+chrome://browser/content/aboutlogins/icons/breached-website.svg
+chrome://browser/content/aboutlogins/icons/vulnerable-password.svg
+chrome://browser/content/aiwindow/assets/agent-watch-empty.svg
+chrome://browser/content/aiwindow/assets/agent-watch.svg
+chrome://browser/content/aiwindow/assets/ai-chat-grid-loading.svg
+chrome://browser/content/aiwindow/assets/aitab-error-kit.svg
+chrome://browser/content/aiwindow/assets/applied-policy.svg
+chrome://browser/content/aiwindow/assets/ask-icon.svg
+chrome://browser/content/aiwindow/assets/error-outline.svg
+chrome://browser/content/aiwindow/assets/icon-grid-view.svg
+chrome://browser/content/aiwindow/assets/icon-list-view.svg
+chrome://browser/content/aiwindow/assets/kit-meditating.svg
+chrome://browser/content/aiwindow/assets/kit.svg
+chrome://browser/content/aiwindow/assets/loader.svg
+chrome://browser/content/aiwindow/assets/memories-off.svg
+chrome://browser/content/aiwindow/assets/memories-on.svg
+chrome://browser/content/aiwindow/assets/model-choice-0.svg
+chrome://browser/content/aiwindow/assets/model-choice-gemini.svg
+chrome://browser/content/aiwindow/assets/model-choice-mistral.svg
+chrome://browser/content/aiwindow/assets/model-choice-qwen.svg
+chrome://browser/content/aiwindow/assets/new-chat.svg
+chrome://browser/content/aiwindow/assets/set-default-onboarding.svg
+chrome://browser/content/aiwindow/assets/smart-page-16.svg
+chrome://browser/content/aiwindow/assets/smart-window-promo-default.svg
+chrome://browser/content/aiwindow/assets/smart-window.svg
+chrome://browser/content/aiwindow/assets/stop-generation.svg
+chrome://browser/content/aiwindow/assets/warning.svg
+chrome://browser/content/asrouter/assets/arrow-down-tiny.svg asks for Nova
+chrome://browser/content/asrouter/assets/checkmark-16.svg
+chrome://browser/content/asrouter/assets/close-16.svg
+chrome://browser/content/asrouter/assets/desktop-to-mobile-banner.svg
+chrome://browser/content/asrouter/assets/desktop-to-mobile-eu-QR.svg
+chrome://browser/content/asrouter/assets/desktop-to-mobile-non-eu-QR.svg
+chrome://browser/content/asrouter/assets/fox-with-box-on-cloud.svg
+chrome://browser/content/asrouter/assets/fox-with-checkmark.svg
+chrome://browser/content/asrouter/assets/fox-with-devices.svg
+chrome://browser/content/asrouter/assets/fox-with-locked-box.svg
+chrome://browser/content/asrouter/assets/fox-with-mobile.svg
+chrome://browser/content/asrouter/assets/fox-with-profiles.svg
+chrome://browser/content/asrouter/assets/glyph-mail-mask-16.svg asks for Nova
+chrome://browser/content/asrouter/assets/hero-relay-email-masks.svg
+chrome://browser/content/asrouter/assets/hnt-center-animated-no-loop.svg
+chrome://browser/content/asrouter/assets/kit-checkmark-flipped.svg
+chrome://browser/content/asrouter/assets/kit-checkmark.svg
+chrome://browser/content/asrouter/assets/kit-peek-bottom.svg
+chrome://browser/content/asrouter/assets/kit-peek.svg
+chrome://browser/content/asrouter/assets/shield-checkmark-16.svg
+chrome://browser/content/asrouter/assets/smiling-fox-icon.svg
+chrome://browser/content/asrouter/assets/subtract-16.svg
+chrome://browser/content/asrouter/assets/tabgroups/hort-animated-dark.svg
+chrome://browser/content/asrouter/assets/tabgroups/hort-animated-light.svg
+chrome://browser/content/asrouter/assets/tabgroups/hort-static-dark.svg
+chrome://browser/content/asrouter/assets/tabgroups/hort-static-light.svg
+chrome://browser/content/asrouter/assets/tabgroups/vert-animated-dark.svg
+chrome://browser/content/asrouter/assets/tabgroups/vert-animated-light.svg
+chrome://browser/content/asrouter/assets/tabgroups/vert-static-dark.svg
+chrome://browser/content/asrouter/assets/tabgroups/vert-static-light.svg
+chrome://browser/content/asrouter/assets/windows-guidance-static.svg
+chrome://browser/content/assets/focus-logo.svg
+chrome://browser/content/assets/moz-vpn.svg
+chrome://browser/content/assets/private-promo-asset.svg
+chrome://browser/content/assets/relay-promo.svg
+chrome://browser/content/assets/vpn-logo.svg
+chrome://browser/content/callout-tab-pickup-dark.svg
+chrome://browser/content/callout-tab-pickup.svg
+chrome://browser/content/controlcenter/assets/breach-alert-shield-check.svg
+chrome://browser/content/controlcenter/assets/breach-alert-shield-cross.svg
+chrome://browser/content/controlcenter/assets/breach-alert-shield-warning.svg
+chrome://browser/content/controlcenter/assets/fox-concern.svg
+chrome://browser/content/firefoxview/empty-chat.svg
+chrome://browser/content/firefoxview/history-empty.svg
+chrome://browser/content/firefoxview/synced-tabs-empty.svg
+chrome://browser/content/firefoxview/synced-tabs-error.svg
+chrome://browser/content/firefoxview/view-chats.svg
+chrome://browser/content/firefoxview/view-recentlyclosed.svg
+chrome://browser/content/genai/assets/brands/chatgpt.svg
+chrome://browser/content/genai/assets/brands/claude.svg
+chrome://browser/content/genai/assets/brands/copilot.svg
+chrome://browser/content/genai/assets/brands/gemini.svg
+chrome://browser/content/genai/assets/brands/huggingchat.svg
+chrome://browser/content/genai/assets/brands/lechat.svg
+chrome://browser/content/genai/assets/brands/scout.svg
+chrome://browser/content/genai/assets/onboarding-link-preview-image-longpress.svg
+chrome://browser/content/ipprotection/assets/cfr-mozilla-vpn-dark.svg
+chrome://browser/content/ipprotection/assets/cfr-mozilla-vpn-light.svg
+chrome://browser/content/ipprotection/assets/cfr-vpn-bandwith-reset-dark.svg
+chrome://browser/content/ipprotection/assets/cfr-vpn-bandwith-reset-light.svg
+chrome://browser/content/ipprotection/assets/ipprotection-unauthenticated.svg
+chrome://browser/content/ipprotection/assets/mozilla-vpn-promo.svg
+chrome://browser/content/ipprotection/assets/shield-vpn-exceptions.svg asks for Nova
+chrome://browser/content/ipprotection/assets/states/ipprotection-error.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-excluded.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-included.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-info.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-loading.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-off.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-on.svg
+chrome://browser/content/ipprotection/assets/states/ipprotection-paused.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-error.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-excluded.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-included.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-info.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-off.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-on.svg
+chrome://browser/content/ipprotection/assets/toolbaricons/ipprotection-paused.svg
+chrome://browser/content/ipprotection/assets/vpn-settings-get-started.svg
+chrome://browser/content/ipprotection/assets/vpn-website-rules-icon.svg
+chrome://browser/content/ipprotection/assets/vpn-website-rules-settings-empty-state.svg
+chrome://browser/content/kit-signed-out.svg
+chrome://browser/content/logos/etp-mobile.svg
+chrome://browser/content/logos/firefox-enterprise.svg
+chrome://browser/content/logos/lockwise.svg
+chrome://browser/content/logos/monitor.svg
+chrome://browser/content/logos/passkey.svg
+chrome://browser/content/logos/relay-monochrome.svg
+chrome://browser/content/logos/relay.svg
+chrome://browser/content/logos/send.svg
+chrome://browser/content/logos/share-firefox.svg
+chrome://browser/content/logos/tracking-protection-dark-theme.svg
+chrome://browser/content/logos/tracking-protection.svg
+chrome://browser/content/logos/vpn-promo-logo.svg
+chrome://browser/content/logos/vpn.svg
+chrome://browser/content/messagepreview/limelight.svg
+chrome://browser/content/messagepreview/switch.svg
+chrome://browser/content/miniwindow/assets/mini-window.svg
+chrome://browser/content/policies/policies-active.svg
+chrome://browser/content/policies/policies-documentation.svg
+chrome://browser/content/policies/policies-error.svg
+chrome://browser/content/preferences/browser-layout-horizontal.svg
+chrome://browser/content/preferences/browser-layout-vertical.svg
+chrome://browser/content/preferences/etp-advanced-banner.svg
+chrome://browser/content/preferences/etp-toggle-promo.svg
+chrome://browser/content/preferences/more-from-mozilla-qr-code-simple.svg
+chrome://browser/content/preferences/spell-check-promo.svg
+chrome://browser/content/preferences/web-appearance-dark.svg
+chrome://browser/content/preferences/web-appearance-light.svg
+chrome://browser/content/profiles/assets/16_barbell.svg
+chrome://browser/content/profiles/assets/16_bike.svg
+chrome://browser/content/profiles/assets/16_book.svg
+chrome://browser/content/profiles/assets/16_briefcase.svg
+chrome://browser/content/profiles/assets/16_canvas.svg
+chrome://browser/content/profiles/assets/16_craft.svg
+chrome://browser/content/profiles/assets/16_default-favicon.svg
+chrome://browser/content/profiles/assets/16_diamond.svg
+chrome://browser/content/profiles/assets/16_flower.svg
+chrome://browser/content/profiles/assets/16_folder.svg
+chrome://browser/content/profiles/assets/16_hammer.svg
+chrome://browser/content/profiles/assets/16_heart-rate.svg
+chrome://browser/content/profiles/assets/16_heart.svg
+chrome://browser/content/profiles/assets/16_history.svg
+chrome://browser/content/profiles/assets/16_leaf.svg
+chrome://browser/content/profiles/assets/16_lightbulb.svg
+chrome://browser/content/profiles/assets/16_makeup.svg
+chrome://browser/content/profiles/assets/16_message.svg
+chrome://browser/content/profiles/assets/16_musical-note.svg
+chrome://browser/content/profiles/assets/16_palette.svg
+chrome://browser/content/profiles/assets/16_paw-print.svg
+chrome://browser/content/profiles/assets/16_plane.svg
+chrome://browser/content/profiles/assets/16_present.svg
+chrome://browser/content/profiles/assets/16_shopping.svg
+chrome://browser/content/profiles/assets/16_soccer.svg
+chrome://browser/content/profiles/assets/16_sparkle-single.svg
+chrome://browser/content/profiles/assets/16_star.svg
+chrome://browser/content/profiles/assets/16_video-game-controller.svg
+chrome://browser/content/profiles/assets/20_barbell.svg
+chrome://browser/content/profiles/assets/20_bike.svg
+chrome://browser/content/profiles/assets/20_book.svg
+chrome://browser/content/profiles/assets/20_briefcase.svg
+chrome://browser/content/profiles/assets/20_canvas.svg
+chrome://browser/content/profiles/assets/20_craft.svg
+chrome://browser/content/profiles/assets/20_default-favicon.svg
+chrome://browser/content/profiles/assets/20_diamond.svg
+chrome://browser/content/profiles/assets/20_flower.svg
+chrome://browser/content/profiles/assets/20_folder.svg
+chrome://browser/content/profiles/assets/20_hammer.svg
+chrome://browser/content/profiles/assets/20_heart-rate.svg
+chrome://browser/content/profiles/assets/20_heart.svg
+chrome://browser/content/profiles/assets/20_history.svg
+chrome://browser/content/profiles/assets/20_leaf.svg
+chrome://browser/content/profiles/assets/20_lightbulb.svg
+chrome://browser/content/profiles/assets/20_makeup.svg
+chrome://browser/content/profiles/assets/20_message.svg
+chrome://browser/content/profiles/assets/20_musical-note.svg
+chrome://browser/content/profiles/assets/20_palette.svg
+chrome://browser/content/profiles/assets/20_paw-print.svg
+chrome://browser/content/profiles/assets/20_plane.svg
+chrome://browser/content/profiles/assets/20_present.svg
+chrome://browser/content/profiles/assets/20_shopping.svg
+chrome://browser/content/profiles/assets/20_soccer.svg
+chrome://browser/content/profiles/assets/20_sparkle-single.svg
+chrome://browser/content/profiles/assets/20_star.svg
+chrome://browser/content/profiles/assets/20_video-game-controller.svg
+chrome://browser/content/profiles/assets/24_book.svg
+chrome://browser/content/profiles/assets/24_briefcase.svg
+chrome://browser/content/profiles/assets/24_flower.svg
+chrome://browser/content/profiles/assets/24_heart.svg
+chrome://browser/content/profiles/assets/24_shopping.svg
+chrome://browser/content/profiles/assets/24_star.svg
+chrome://browser/content/profiles/assets/48_barbell.svg
+chrome://browser/content/profiles/assets/48_bike.svg
+chrome://browser/content/profiles/assets/48_book.svg
+chrome://browser/content/profiles/assets/48_briefcase.svg
+chrome://browser/content/profiles/assets/48_canvas.svg
+chrome://browser/content/profiles/assets/48_craft.svg
+chrome://browser/content/profiles/assets/48_default-favicon.svg
+chrome://browser/content/profiles/assets/48_diamond.svg
+chrome://browser/content/profiles/assets/48_flower.svg
+chrome://browser/content/profiles/assets/48_folder.svg
+chrome://browser/content/profiles/assets/48_hammer.svg
+chrome://browser/content/profiles/assets/48_heart-rate.svg
+chrome://browser/content/profiles/assets/48_heart.svg
+chrome://browser/content/profiles/assets/48_history.svg
+chrome://browser/content/profiles/assets/48_leaf.svg
+chrome://browser/content/profiles/assets/48_lightbulb.svg
+chrome://browser/content/profiles/assets/48_makeup.svg
+chrome://browser/content/profiles/assets/48_message.svg
+chrome://browser/content/profiles/assets/48_musical-note.svg
+chrome://browser/content/profiles/assets/48_palette.svg
+chrome://browser/content/profiles/assets/48_paw-print.svg
+chrome://browser/content/profiles/assets/48_plane.svg
+chrome://browser/content/profiles/assets/48_present.svg
+chrome://browser/content/profiles/assets/48_shopping.svg
+chrome://browser/content/profiles/assets/48_soccer.svg
+chrome://browser/content/profiles/assets/48_sparkle-single.svg
+chrome://browser/content/profiles/assets/48_star.svg
+chrome://browser/content/profiles/assets/48_video-game-controller.svg
+chrome://browser/content/profiles/assets/60_book.svg
+chrome://browser/content/profiles/assets/60_briefcase.svg
+chrome://browser/content/profiles/assets/60_flower.svg
+chrome://browser/content/profiles/assets/60_heart.svg
+chrome://browser/content/profiles/assets/60_shopping.svg
+chrome://browser/content/profiles/assets/60_star.svg
+chrome://browser/content/profiles/assets/80_barbell.svg
+chrome://browser/content/profiles/assets/80_bike.svg
+chrome://browser/content/profiles/assets/80_book.svg
+chrome://browser/content/profiles/assets/80_briefcase.svg
+chrome://browser/content/profiles/assets/80_canvas.svg
+chrome://browser/content/profiles/assets/80_craft.svg
+chrome://browser/content/profiles/assets/80_default-favicon.svg
+chrome://browser/content/profiles/assets/80_diamond.svg
+chrome://browser/content/profiles/assets/80_flower.svg
+chrome://browser/content/profiles/assets/80_folder.svg
+chrome://browser/content/profiles/assets/80_hammer.svg
+chrome://browser/content/profiles/assets/80_heart-rate.svg
+chrome://browser/content/profiles/assets/80_heart.svg
+chrome://browser/content/profiles/assets/80_history.svg
+chrome://browser/content/profiles/assets/80_leaf.svg
+chrome://browser/content/profiles/assets/80_lightbulb.svg
+chrome://browser/content/profiles/assets/80_makeup.svg
+chrome://browser/content/profiles/assets/80_message.svg
+chrome://browser/content/profiles/assets/80_musical-note.svg
+chrome://browser/content/profiles/assets/80_palette.svg
+chrome://browser/content/profiles/assets/80_paw-print.svg
+chrome://browser/content/profiles/assets/80_plane.svg
+chrome://browser/content/profiles/assets/80_present.svg
+chrome://browser/content/profiles/assets/80_shopping.svg
+chrome://browser/content/profiles/assets/80_soccer.svg
+chrome://browser/content/profiles/assets/80_sparkle-single.svg
+chrome://browser/content/profiles/assets/80_star.svg
+chrome://browser/content/profiles/assets/80_video-game-controller.svg
+chrome://browser/content/profiles/assets/kit-profiles-dark.svg
+chrome://browser/content/profiles/assets/kit-profiles-light.svg
+chrome://browser/content/profiles/assets/plus.svg
+chrome://browser/content/profiles/assets/profilesBackground0.svg
+chrome://browser/content/profiles/assets/profilesBackground1.svg
+chrome://browser/content/profiles/assets/profilesBackground2.svg
+chrome://browser/content/profiles/assets/profilesBackground3.svg
+chrome://browser/content/profiles/assets/profilesBackground4.svg
+chrome://browser/content/profiles/assets/system-theme-background.svg
+chrome://browser/content/profiles/assets/theme-selector-background.svg
+chrome://browser/content/screenshots/copied-notification.svg
+chrome://browser/content/screenshots/menu-fullpage.svg
+chrome://browser/content/screenshots/menu-visible.svg
+chrome://browser/content/sharing/background-dark.svg
+chrome://browser/content/sharing/background-light.svg
+chrome://browser/content/sharing/content-sharing-icon.svg
+chrome://browser/content/sharing/copy-link.svg
+chrome://browser/content/sharing/mail.svg
+chrome://browser/content/sharing/qr-code.svg
+chrome://browser/content/sharing/share-alt.svg
+chrome://browser/skin/add-circle-fill.svg asks for Nova
+chrome://browser/skin/addons/addon-install-blocked.svg
+chrome://browser/skin/addons/addon-install-installed.svg
+chrome://browser/skin/addons/extensions-panel-empty-onboarding.svg
+chrome://browser/skin/addons/extensions-panel-empty.svg
+chrome://browser/skin/back.svg asks for Nova
+chrome://browser/skin/bookmark-12.svg
+chrome://browser/skin/bookmark-hollow.svg asks for Nova
+chrome://browser/skin/bookmark-star-on-tray.svg asks for Nova
+chrome://browser/skin/bookmark.svg asks for Nova
+chrome://browser/skin/bookmarks-toolbar.svg
+chrome://browser/skin/calendar-24.svg
+chrome://browser/skin/canvas-blocked.svg asks for Nova
+chrome://browser/skin/characterEncoding.svg
+chrome://browser/skin/chevron-animation.svg
+chrome://browser/skin/circle-check-dotted.svg
+chrome://browser/skin/closed-tabs.svg
+chrome://browser/skin/contrast.svg
+chrome://browser/skin/controlcenter/3rdpartycookies.svg asks for Nova
+chrome://browser/skin/controlcenter/cryptominers.svg asks for Nova
+chrome://browser/skin/controlcenter/dashboard.svg
+chrome://browser/skin/controlcenter/etp-milestone.svg
+chrome://browser/skin/controlcenter/hero-message-background.svg
+chrome://browser/skin/controlcenter/mcb-disabled.svg
+chrome://browser/skin/controlcenter/tracking-protection.svg asks for Nova
+chrome://browser/skin/customizableui/density-compact.svg
+chrome://browser/skin/customizableui/density-normal.svg
+chrome://browser/skin/customizableui/density-touch.svg
+chrome://browser/skin/customize.svg
+chrome://browser/skin/device-desktop.svg asks for Nova
+chrome://browser/skin/device-phone.svg asks for Nova
+chrome://browser/skin/device-tablet.svg
+chrome://browser/skin/device-tv.svg
+chrome://browser/skin/device-vr.svg asks for Nova
+chrome://browser/skin/downloads/download-summary.svg
+chrome://browser/skin/downloads/downloads.svg asks for Nova
+chrome://browser/skin/downloads/notification-finish-animation.svg
+chrome://browser/skin/downloads/notification-start-animation.svg
+chrome://browser/skin/downloads/progress-ring-20.svg
+chrome://browser/skin/drm-icon.svg
+chrome://browser/skin/edit-cut.svg
+chrome://browser/skin/edit-paste.svg
+chrome://browser/skin/fingerprint.svg asks for Nova
+chrome://browser/skin/firefox-view.svg asks for Nova
+chrome://browser/skin/flame-hover-animation.svg
+chrome://browser/skin/flame.svg asks for Nova
+chrome://browser/skin/forget.svg asks for Nova
+chrome://browser/skin/formautofill/icon-capture-address-fields.svg asks for Nova
+chrome://browser/skin/formautofill/icon-capture-email-fields.svg asks for Nova
+chrome://browser/skin/formautofill/icon-doorhanger-menu.svg
+chrome://browser/skin/forward.svg asks for Nova
+chrome://browser/skin/fullscreen-exit.svg asks for Nova
+chrome://browser/skin/fullscreen.svg asks for Nova
+chrome://browser/skin/fxa/avatar-color.svg
+chrome://browser/skin/fxa/avatar-empty-circle.svg
+chrome://browser/skin/fxa/avatar-empty.svg asks for Nova
+chrome://browser/skin/fxa/avatar-fox-circle.svg
+chrome://browser/skin/fxa/avatar-fox.svg
+chrome://browser/skin/fxa/avatar.svg asks for Nova
+chrome://browser/skin/fxa/circle.svg
+chrome://browser/skin/fxa/fxa-spinner.svg
+chrome://browser/skin/fxa/monitor.svg
+chrome://browser/skin/fxa/send-to-device.svg
+chrome://browser/skin/fxa/send.svg
+chrome://browser/skin/fxa/sync-devices.svg
+chrome://browser/skin/fxa/sync-illustration-issue.svg
+chrome://browser/skin/fxa/sync-illustration.svg
+chrome://browser/skin/fxa/sync-promo-bookmarks.svg
+chrome://browser/skin/fxa/sync-promo-connectdevice.svg
+chrome://browser/skin/fxa/sync-promo-signin.svg
+chrome://browser/skin/fxa/sync-promo-turnonsync.svg
+chrome://browser/skin/grid-sparkle.svg
+chrome://browser/skin/history-20.svg
+chrome://browser/skin/history.svg asks for Nova
+chrome://browser/skin/home.svg asks for Nova
+chrome://browser/skin/illustrations/market-opt-in.svg
+chrome://browser/skin/illustrations/tab-groups.svg
+chrome://browser/skin/illustrations/yelpRealtime-opt-in.svg
+chrome://browser/skin/import.svg asks for Nova
+chrome://browser/skin/labs-16.svg asks for Nova
+chrome://browser/skin/library.svg asks for Nova
+chrome://browser/skin/lightning-bolt.svg asks for Nova
+chrome://browser/skin/login.svg asks for Nova
+chrome://browser/skin/logo-android.svg
+chrome://browser/skin/logo-ios.svg
+chrome://browser/skin/mail.svg
+chrome://browser/skin/menu-badged.svg asks for Nova
+chrome://browser/skin/menu.svg asks for Nova
+chrome://browser/skin/migration/chrome-icon-3dots.svg
+chrome://browser/skin/migration/progress-mask.svg
+chrome://browser/skin/migration/safari-icon-3dots.svg
+chrome://browser/skin/migration/success.svg asks for Nova
+chrome://browser/skin/new-tab.svg
+chrome://browser/skin/notification-fill-12.svg asks for Nova
+chrome://browser/skin/notification-icons/autoplay-media-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/autoplay-media.svg asks for Nova
+chrome://browser/skin/notification-icons/camera-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/camera.svg asks for Nova
+chrome://browser/skin/notification-icons/desktop-notification-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/desktop-notification.svg asks for Nova
+chrome://browser/skin/notification-icons/drag-indicator.svg
+chrome://browser/skin/notification-icons/geo-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/geo.svg asks for Nova
+chrome://browser/skin/notification-icons/local-host-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/local-network-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/local-network.svg asks for Nova
+chrome://browser/skin/notification-icons/microphone-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/microphone.svg asks for Nova
+chrome://browser/skin/notification-icons/midi.svg asks for Nova
+chrome://browser/skin/notification-icons/minimize.svg
+chrome://browser/skin/notification-icons/persistent-storage-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/persistent-storage.svg asks for Nova
+chrome://browser/skin/notification-icons/popup.svg asks for Nova
+chrome://browser/skin/notification-icons/screen-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/screen.svg asks for Nova
+chrome://browser/skin/notification-icons/serial.svg asks for Nova
+chrome://browser/skin/notification-icons/speaker.svg
+chrome://browser/skin/notification-icons/xr-blocked.svg asks for Nova
+chrome://browser/skin/notification-icons/xr.svg asks for Nova
+chrome://browser/skin/open-tabs.svg
+chrome://browser/skin/open.svg
+chrome://browser/skin/payment-methods-16.svg asks for Nova
+chrome://browser/skin/permissions.svg asks for Nova
+chrome://browser/skin/personal-info-16.svg
+chrome://browser/skin/pin-12.svg
+chrome://browser/skin/pin.svg asks for Nova
+chrome://browser/skin/places/bookmarksMenu.svg
+chrome://browser/skin/places/bookmarksToolbar.svg
+chrome://browser/skin/places/folder-smart.svg asks for Nova
+chrome://browser/skin/places/tag.svg asks for Nova
+chrome://browser/skin/preferences/android-menu.svg
+chrome://browser/skin/preferences/category-accessibility.svg
+chrome://browser/skin/preferences/category-general.svg
+chrome://browser/skin/preferences/category-privacy-security.svg
+chrome://browser/skin/preferences/category-search.svg
+chrome://browser/skin/preferences/category-sync.svg
+chrome://browser/skin/preferences/fox-ai.svg
+chrome://browser/skin/preferences/ios-menu.svg
+chrome://browser/skin/preferences/mdn-logo.svg
+chrome://browser/skin/preferences/monitor-logo.svg
+chrome://browser/skin/preferences/mozilla-16.svg
+chrome://browser/skin/preferences/mozilla-logo.svg
+chrome://browser/skin/preferences/relay-logo.svg
+chrome://browser/skin/preferences/search-arrow-indicator.svg
+chrome://browser/skin/preferences/thunderbird-color-16.svg
+chrome://browser/skin/preferences/vpn-logo.svg
+chrome://browser/skin/privateBrowsing.svg asks for Nova
+chrome://browser/skin/privatebrowsing/favicon.svg
+chrome://browser/skin/privatebrowsing/fox-tail.svg
+chrome://browser/skin/privatebrowsing/kit-pbw.svg
+chrome://browser/skin/privatebrowsing/pbm-logo.svg
+chrome://browser/skin/protections/breached-password.svg
+chrome://browser/skin/protections/new-feature.svg
+chrome://browser/skin/protections/resolved-breach-gray.svg
+chrome://browser/skin/protections/resolved-breach.svg
+chrome://browser/skin/reader-mode.svg asks for Nova
+chrome://browser/skin/remote-control.svg
+chrome://browser/skin/save.svg asks for Nova
+chrome://browser/skin/screenshot.svg
+chrome://browser/skin/search-indicator-badge-add.svg
+chrome://browser/skin/search-tabs.svg
+chrome://browser/skin/send-tab.svg
+chrome://browser/skin/share.svg asks for Nova
+chrome://browser/skin/sidebar-collapsed-right.svg asks for Nova
+chrome://browser/skin/sidebar-collapsed.svg asks for Nova
+chrome://browser/skin/sidebar-expanded-right.svg asks for Nova
+chrome://browser/skin/sidebar-expanded.svg asks for Nova
+chrome://browser/skin/sidebar/firefox.svg
+chrome://browser/skin/sidebar/foxy.svg
+chrome://browser/skin/sidebar/gmail.svg
+chrome://browser/skin/sidebar/kit-history-import.svg
+chrome://browser/skin/sidebar/kit-page-history.svg
+chrome://browser/skin/sidebar/kit-pinned-tabs-promo.svg
+chrome://browser/skin/sidebar/kit-qr-tabs-devices-empty.svg
+chrome://browser/skin/sidebar/kit-tabs-devices-error.svg
+chrome://browser/skin/sidebar/kit-tabs-devices.svg
+chrome://browser/skin/sidebar/slack.svg
+chrome://browser/skin/smart-window-dot.svg
+chrome://browser/skin/smart-window-mono-32.svg
+chrome://browser/skin/smart-window-simplified.svg
+chrome://browser/skin/sort.svg asks for Nova
+chrome://browser/skin/split-view-left-16.svg asks for Nova
+chrome://browser/skin/split-view-right-16.svg asks for Nova
+chrome://browser/skin/subtract-circle-fill.svg asks for Nova
+chrome://browser/skin/success-animation.svg
+chrome://browser/skin/sync.svg asks for Nova
+chrome://browser/skin/synced-tabs.svg asks for Nova
+chrome://browser/skin/tab-crashed.svg
+chrome://browser/skin/tab.svg asks for Nova
+chrome://browser/skin/tabbrowser/crashed.svg
+chrome://browser/skin/tabbrowser/loading.svg
+chrome://browser/skin/tabbrowser/tab-audio-blocked-circle-12.svg asks for Nova
+chrome://browser/skin/tabbrowser/tab-audio-blocked-small.svg asks for Nova
+chrome://browser/skin/tabbrowser/tab-audio-muted-small.svg asks for Nova
+chrome://browser/skin/tabbrowser/tab-audio-playing-small.svg asks for Nova
+chrome://browser/skin/tabbrowser/tab-drag-indicator.svg
+chrome://browser/skin/tabbrowser/tab-group-chicklet.svg asks for Nova
+chrome://browser/skin/tabbrowser/tab-group-label-22.svg
+chrome://browser/skin/tabbrowser/tab-groups.svg asks for Nova
+chrome://browser/skin/tabs.svg asks for Nova
+chrome://browser/skin/taskbar-tabs-add-tab.svg asks for Nova
+chrome://browser/skin/taskbar-tabs-move-tab.svg asks for Nova
+chrome://browser/skin/thumb-down.svg asks for Nova
+chrome://browser/skin/toolbar-drag-indicator.svg
+chrome://browser/skin/topsites.svg
+chrome://browser/skin/tracking-protection-active.svg
+chrome://browser/skin/tracking-protection-disabled.svg asks for Nova
+chrome://browser/skin/tracking-protection.svg asks for Nova
+chrome://browser/skin/translations-companion.svg
+chrome://browser/skin/translations.svg
+chrome://browser/skin/trust-icon-active.svg asks for Nova
+chrome://browser/skin/trust-icon-disabled.svg asks for Nova
+chrome://browser/skin/trust-icon-insecure.svg asks for Nova
+chrome://browser/skin/trust-icon-warning.svg asks for Nova
+chrome://browser/skin/trustpanel-graphic-disabled.svg
+chrome://browser/skin/trustpanel-graphic-enabled.svg
+chrome://browser/skin/trustpanel-graphic-warning.svg
+chrome://browser/skin/update-badge.svg asks for Nova
+chrome://browser/skin/urlbar/badge-bookmark.svg
+chrome://browser/skin/urlbar/badge-history.svg
+chrome://browser/skin/urlbar/badge-pin.svg
+chrome://browser/skin/urlbar/badge-tab.svg
+chrome://browser/skin/urlbar/engine-wordmarks/Bing.svg
+chrome://browser/skin/urlbar/engine-wordmarks/DuckDuckGo.svg
+chrome://browser/skin/urlbar/engine-wordmarks/Google.svg
+chrome://browser/skin/urlbar/engine-wordmarks/Perplexity.svg
+chrome://browser/skin/urlbar/engine-wordmarks/Startpage.svg
+chrome://browser/skin/urlbar/engine-wordmarks/Wikipedia.svg
+chrome://browser/skin/urlbar/engine-wordmarks/eBay.svg
+chrome://browser/skin/urlbar/flight-airline.svg
+chrome://browser/skin/urlbar/flight-inflight-progress-0.svg
+chrome://browser/skin/urlbar/flight-inflight-progress-1.svg
+chrome://browser/skin/urlbar/flight-inflight-progress-2.svg
+chrome://browser/skin/urlbar/flight-inflight-progress-3.svg
+chrome://browser/skin/urlbar/flight-inflight-progress-4.svg
+chrome://browser/skin/urlbar/market-down.svg
+chrome://browser/skin/urlbar/market-unchanged.svg
+chrome://browser/skin/urlbar/market-up.svg
+chrome://browser/skin/urlbar/sports-american-football.svg asks for Nova
+chrome://browser/skin/urlbar/sports-baseball.svg asks for Nova
+chrome://browser/skin/urlbar/sports-basketball.svg asks for Nova
+chrome://browser/skin/urlbar/sports-cricket.svg asks for Nova
+chrome://browser/skin/urlbar/sports-golf.svg asks for Nova
+chrome://browser/skin/urlbar/sports-hockey.svg asks for Nova
+chrome://browser/skin/urlbar/sports-racing.svg asks for Nova
+chrome://browser/skin/urlbar/sports-soccer.svg asks for Nova
+chrome://browser/skin/weather/cloudy.svg
+chrome://browser/skin/weather/flurries.svg
+chrome://browser/skin/weather/fog.svg
+chrome://browser/skin/weather/freezing-rain.svg
+chrome://browser/skin/weather/hazy-sunshine.svg
+chrome://browser/skin/weather/hot.svg
+chrome://browser/skin/weather/ice.svg
+chrome://browser/skin/weather/mostly-cloudy-with-showers.svg
+chrome://browser/skin/weather/mostly-cloudy-with-thunderstorms.svg
+chrome://browser/skin/weather/mostly-sunny.svg
+chrome://browser/skin/weather/night-clear.svg
+chrome://browser/skin/weather/night-hazy-moonlight.svg
+chrome://browser/skin/weather/night-mostly-clear.svg
+chrome://browser/skin/weather/night-mostly-cloudy-with-flurries.svg
+chrome://browser/skin/weather/night-partly-cloudy-with-showers.svg
+chrome://browser/skin/weather/night-partly-cloudy-with-thunderstorms.svg
+chrome://browser/skin/weather/partly-sunny-with-flurries.svg
+chrome://browser/skin/weather/partly-sunny.svg
+chrome://browser/skin/weather/rain.svg
+chrome://browser/skin/weather/showers.svg
+chrome://browser/skin/weather/snow.svg
+chrome://browser/skin/weather/sunny.svg
+chrome://browser/skin/weather/thunderstorms.svg
+chrome://browser/skin/weather/windy.svg
+chrome://browser/skin/window-firefox.svg asks for Nova
+chrome://browser/skin/window.svg asks for Nova
+chrome://devtools/content/debugger/images/blackBox.svg
+chrome://devtools/content/debugger/images/breakpoint.svg
+chrome://devtools/content/debugger/images/column-marker.svg
+chrome://devtools/content/debugger/images/command-chevron.svg
+chrome://devtools/content/debugger/images/disable-pausing.svg
+chrome://devtools/content/debugger/images/enable-pausing.svg
+chrome://devtools/content/debugger/images/file-small.svg
+chrome://devtools/content/debugger/images/folder.svg
+chrome://devtools/content/debugger/images/globe.svg
+chrome://devtools/content/debugger/images/help.svg
+chrome://devtools/content/debugger/images/next-circle.svg
+chrome://devtools/content/debugger/images/next.svg
+chrome://devtools/content/debugger/images/pane-collapse.svg
+chrome://devtools/content/debugger/images/pane-expand.svg
+chrome://devtools/content/debugger/images/pause.svg
+chrome://devtools/content/debugger/images/search.svg
+chrome://devtools/content/debugger/images/sourcemap-active.svg
+chrome://devtools/content/debugger/images/sourcemap-disabled.svg
+chrome://devtools/content/debugger/images/sources/aframe.svg
+chrome://devtools/content/debugger/images/sources/angular.svg
+chrome://devtools/content/debugger/images/sources/babel.svg
+chrome://devtools/content/debugger/images/sources/backbone.svg
+chrome://devtools/content/debugger/images/sources/coffeescript.svg
+chrome://devtools/content/debugger/images/sources/dojo.svg
+chrome://devtools/content/debugger/images/sources/ember.svg
+chrome://devtools/content/debugger/images/sources/express.svg
+chrome://devtools/content/debugger/images/sources/immutable.svg
+chrome://devtools/content/debugger/images/sources/javascript.svg
+chrome://devtools/content/debugger/images/sources/jquery.svg
+chrome://devtools/content/debugger/images/sources/lodash.svg
+chrome://devtools/content/debugger/images/sources/marko.svg
+chrome://devtools/content/debugger/images/sources/mobx.svg
+chrome://devtools/content/debugger/images/sources/nextjs.svg
+chrome://devtools/content/debugger/images/sources/node.svg
+chrome://devtools/content/debugger/images/sources/nuxtjs.svg
+chrome://devtools/content/debugger/images/sources/preact.svg
+chrome://devtools/content/debugger/images/sources/pug.svg
+chrome://devtools/content/debugger/images/sources/react.svg
+chrome://devtools/content/debugger/images/sources/redux.svg
+chrome://devtools/content/debugger/images/sources/rxjs.svg
+chrome://devtools/content/debugger/images/sources/sencha-extjs.svg
+chrome://devtools/content/debugger/images/sources/typescript.svg
+chrome://devtools/content/debugger/images/sources/underscore.svg
+chrome://devtools/content/debugger/images/sources/vuejs.svg
+chrome://devtools/content/debugger/images/sources/webpack.svg
+chrome://devtools/content/debugger/images/stepIn.svg
+chrome://devtools/content/debugger/images/stepOut.svg
+chrome://devtools/content/debugger/images/tab.svg
+chrome://devtools/content/jsonview/images/array.svg
+chrome://devtools/content/jsonview/images/boolean.svg
+chrome://devtools/content/jsonview/images/null.svg
+chrome://devtools/content/jsonview/images/number.svg
+chrome://devtools/content/jsonview/images/object.svg
+chrome://devtools/content/jsonview/images/string.svg
+chrome://devtools/content/netmonitor/src/assets/icons/play.svg
+chrome://devtools/content/netmonitor/src/assets/icons/shield.svg
+chrome://devtools/content/netmonitor/src/assets/icons/turtle.svg
+chrome://devtools/content/responsive/images/grippers.svg
+chrome://devtools/content/responsive/images/rotate-viewport.svg
+chrome://devtools/content/responsive/images/touch-events.svg
+chrome://devtools/content/shared/components/images/arrow-down.svg
+chrome://devtools/content/shared/components/images/arrow-up.svg
+chrome://devtools/content/shared/components/images/arrow.svg
+chrome://devtools/content/shared/components/images/case-match.svg
+chrome://devtools/content/shared/components/images/extension.svg
+chrome://devtools/content/shared/components/images/globe-small.svg
+chrome://devtools/content/shared/components/images/loader.svg
+chrome://devtools/content/shared/components/images/markup-breakpoint.svg
+chrome://devtools/content/shared/components/images/prettyPrint.svg
+chrome://devtools/content/shared/components/images/regex-match.svg
+chrome://devtools/content/shared/components/images/sourcemap.svg
+chrome://devtools/content/shared/components/images/trace.svg
+chrome://devtools/content/shared/components/images/webconsole-logpoint.svg
+chrome://devtools/content/shared/components/images/whole-word-match.svg
+chrome://devtools/content/shared/components/images/window.svg
+chrome://devtools/content/shared/components/images/worker.svg
+chrome://devtools/content/shared/components/reps/images/input.svg
+chrome://devtools/content/shared/components/reps/images/jump-definition.svg
+chrome://devtools/content/shared/components/reps/images/open-a11y.svg
+chrome://devtools/skin/images/aboutdebugging-connect-icon.svg
+chrome://devtools/skin/images/aboutdebugging-error.svg
+chrome://devtools/skin/images/aboutdebugging-fenix-nightly.svg
+chrome://devtools/skin/images/aboutdebugging-fenix.svg
+chrome://devtools/skin/images/aboutdebugging-firefox-aurora.svg
+chrome://devtools/skin/images/aboutdebugging-firefox-beta.svg
+chrome://devtools/skin/images/aboutdebugging-firefox-logo.svg
+chrome://devtools/skin/images/aboutdebugging-firefox-nightly.svg
+chrome://devtools/skin/images/aboutdebugging-firefox-release.svg
+chrome://devtools/skin/images/aboutdebugging-globe-icon.svg
+chrome://devtools/skin/images/aboutdebugging-information.svg
+chrome://devtools/skin/images/aboutdebugging-process-icon.svg
+chrome://devtools/skin/images/aboutdebugging-usb-icon.svg
+chrome://devtools/skin/images/accessibility.svg
+chrome://devtools/skin/images/add.svg
+chrome://devtools/skin/images/alert-tiny.svg
+chrome://devtools/skin/images/alert.svg
+chrome://devtools/skin/images/angle-swatch.svg
+chrome://devtools/skin/images/animation-fast-track.svg
+chrome://devtools/skin/images/application-debug.svg
+chrome://devtools/skin/images/application-manifest.svg
+chrome://devtools/skin/images/application-session-history.svg
+chrome://devtools/skin/images/arrow-big.svg
+chrome://devtools/skin/images/arrow-dropdown-12.svg
+chrome://devtools/skin/images/arrow-e.svg
+chrome://devtools/skin/images/arrow.svg
+chrome://devtools/skin/images/arrowhead-down.svg
+chrome://devtools/skin/images/arrowhead-left.svg
+chrome://devtools/skin/images/arrowhead-right.svg
+chrome://devtools/skin/images/arrowhead-up.svg
+chrome://devtools/skin/images/back.svg
+chrome://devtools/skin/images/blocked.svg
+chrome://devtools/skin/images/breadcrumbs-divider.svg
+chrome://devtools/skin/images/breadcrumbs-scrollbutton.svg
+chrome://devtools/skin/images/browsers/chrome.svg
+chrome://devtools/skin/images/browsers/edge.svg
+chrome://devtools/skin/images/browsers/firefox.svg
+chrome://devtools/skin/images/browsers/ie.svg
+chrome://devtools/skin/images/browsers/mobile.svg
+chrome://devtools/skin/images/browsers/opera.svg
+chrome://devtools/skin/images/browsers/safari.svg
+chrome://devtools/skin/images/case-match.svg
+chrome://devtools/skin/images/check.svg
+chrome://devtools/skin/images/checkbox.svg
+chrome://devtools/skin/images/clear.svg
+chrome://devtools/skin/images/close-3-pane.svg
+chrome://devtools/skin/images/close.svg
+chrome://devtools/skin/images/command-accented.svg
+chrome://devtools/skin/images/command-always-on-top-window.svg
+chrome://devtools/skin/images/command-bidi.svg
+chrome://devtools/skin/images/command-chevron.svg
+chrome://devtools/skin/images/command-console.svg
+chrome://devtools/skin/images/command-eyedropper.svg
+chrome://devtools/skin/images/command-frames.svg
+chrome://devtools/skin/images/command-measure.svg
+chrome://devtools/skin/images/command-noautohide.svg
+chrome://devtools/skin/images/command-pick-accessibility.svg
+chrome://devtools/skin/images/command-responsivemode.svg
+chrome://devtools/skin/images/command-rulers.svg
+chrome://devtools/skin/images/command-screenshot.svg
+chrome://devtools/skin/images/copy.svg
+chrome://devtools/skin/images/cubic-bezier-swatch.svg
+chrome://devtools/skin/images/datastore.svg
+chrome://devtools/skin/images/debugging-addons.svg
+chrome://devtools/skin/images/debugging-tabs.svg
+chrome://devtools/skin/images/debugging-workers.svg
+chrome://devtools/skin/images/diff.svg
+chrome://devtools/skin/images/dock-auto.svg
+chrome://devtools/skin/images/dock-bottom.svg
+chrome://devtools/skin/images/dock-side-left.svg
+chrome://devtools/skin/images/dock-side-right.svg
+chrome://devtools/skin/images/dock-undock.svg
+chrome://devtools/skin/images/dropmarker.svg
+chrome://devtools/skin/images/error-tiny.svg
+chrome://devtools/skin/images/error.svg
+chrome://devtools/skin/images/eye-closed.svg
+chrome://devtools/skin/images/eye-opened.svg
+chrome://devtools/skin/images/eye.svg
+chrome://devtools/skin/images/filter-small.svg
+chrome://devtools/skin/images/filter-swatch.svg
+chrome://devtools/skin/images/flexbox-swatch.svg
+chrome://devtools/skin/images/folder.svg
+chrome://devtools/skin/images/forward.svg
+chrome://devtools/skin/images/fox-smiling.svg
+chrome://devtools/skin/images/geometry-editor.svg
+chrome://devtools/skin/images/globe.svg
+chrome://devtools/skin/images/grid.svg
+chrome://devtools/skin/images/help.svg
+chrome://devtools/skin/images/highlight-selector.svg
+chrome://devtools/skin/images/import.svg
+chrome://devtools/skin/images/info-tiny.svg
+chrome://devtools/skin/images/info.svg
+chrome://devtools/skin/images/item-arrow-dark-ltr.svg
+chrome://devtools/skin/images/item-arrow-dark-rtl.svg
+chrome://devtools/skin/images/item-arrow-ltr.svg
+chrome://devtools/skin/images/item-arrow-rtl.svg
+chrome://devtools/skin/images/linear-easing-swatch.svg
+chrome://devtools/skin/images/lock.svg
+chrome://devtools/skin/images/mdn.svg
+chrome://devtools/skin/images/more.svg
+chrome://devtools/skin/images/next.svg
+chrome://devtools/skin/images/open-3-pane.svg
+chrome://devtools/skin/images/open-inspector.svg
+chrome://devtools/skin/images/pane-collapse.svg
+chrome://devtools/skin/images/pane-expand.svg
+chrome://devtools/skin/images/pause.svg
+chrome://devtools/skin/images/pencil-icon.svg
+chrome://devtools/skin/images/play.svg
+chrome://devtools/skin/images/profiler-stopwatch.svg
+chrome://devtools/skin/images/pseudo-class.svg
+chrome://devtools/skin/images/reload.svg
+chrome://devtools/skin/images/report.svg
+chrome://devtools/skin/images/reveal.svg
+chrome://devtools/skin/images/rewind.svg
+chrome://devtools/skin/images/rules-view-dark-mode-emulation.svg
+chrome://devtools/skin/images/rules-view-light-mode-emulation.svg
+chrome://devtools/skin/images/rules-view-no-preference-motion-emulation.svg
+chrome://devtools/skin/images/rules-view-reduced-motion-emulation.svg
+chrome://devtools/skin/images/sad-face.svg
+chrome://devtools/skin/images/search-clear.svg
+chrome://devtools/skin/images/search.svg
+chrome://devtools/skin/images/security-state-insecure.svg
+chrome://devtools/skin/images/security-state-secure-custom-root.svg
+chrome://devtools/skin/images/security-state-secure.svg
+chrome://devtools/skin/images/security-state-weak.svg
+chrome://devtools/skin/images/select-arrow.svg
+chrome://devtools/skin/images/settings.svg
+chrome://devtools/skin/images/shape-swatch.svg
+chrome://devtools/skin/images/sort-ascending-arrow.svg
+chrome://devtools/skin/images/sort-descending-arrow.svg
+chrome://devtools/skin/images/tool-accessibility.svg
+chrome://devtools/skin/images/tool-application.svg
+chrome://devtools/skin/images/tool-debugger.svg
+chrome://devtools/skin/images/tool-dom.svg
+chrome://devtools/skin/images/tool-inspector.svg
+chrome://devtools/skin/images/tool-memory.svg
+chrome://devtools/skin/images/tool-network.svg
+chrome://devtools/skin/images/tool-profiler.svg
+chrome://devtools/skin/images/tool-storage.svg
+chrome://devtools/skin/images/tool-styleeditor.svg
+chrome://devtools/skin/images/tool-webconsole.svg
+chrome://devtools/skin/images/webconsole/editor.svg
+chrome://devtools/skin/images/webconsole/input.svg
+chrome://devtools/skin/images/webconsole/navigation.svg
+chrome://devtools/skin/images/webconsole/return.svg
+chrome://devtools/skin/images/webconsole/reverse-search.svg
+chrome://devtools/skin/images/webconsole/run.svg
+chrome://devtools/skin/images/whatsnew.svg
+chrome://global/content/aboutconfig/background.svg
+chrome://global/content/aboutconfig/toggle.svg
+chrome://global/content/httpsonlyerror/secure-broken.svg
+chrome://global/content/megalist/icons/cpm-fox-illustration.svg
+chrome://global/skin/arrow/panelarrow-vertical.svg
+chrome://global/skin/icons/EU-trust-mark-inverted.svg
+chrome://global/skin/icons/EU-trust-mark.svg
+chrome://global/skin/icons/arrow-counterclockwise-16.svg asks for Nova
+chrome://global/skin/icons/arrow-down-12.svg asks for Nova
+chrome://global/skin/icons/arrow-down.svg asks for Nova
+chrome://global/skin/icons/arrow-left-12.svg asks for Nova
+chrome://global/skin/icons/arrow-left.svg asks for Nova
+chrome://global/skin/icons/arrow-right-12.svg asks for Nova
+chrome://global/skin/icons/arrow-right.svg asks for Nova
+chrome://global/skin/icons/arrow-up-12.svg asks for Nova
+chrome://global/skin/icons/arrow-up.svg asks for Nova
+chrome://global/skin/icons/arrows-updown.svg asks for Nova
+chrome://global/skin/icons/autoscroll-horizontal.svg
+chrome://global/skin/icons/autoscroll-vertical.svg
+chrome://global/skin/icons/autoscroll.svg
+chrome://global/skin/icons/badge-blue.svg
+chrome://global/skin/icons/block.svg asks for Nova
+chrome://global/skin/icons/blocked.svg asks for Nova
+chrome://global/skin/icons/canvas.svg asks for Nova
+chrome://global/skin/icons/check-filled.svg asks for Nova
+chrome://global/skin/icons/check-partial.svg
+chrome://global/skin/icons/check.svg asks for Nova
+chrome://global/skin/icons/chevron.svg asks for Nova
+chrome://global/skin/icons/clipboard.svg
+chrome://global/skin/icons/close-fill.svg asks for Nova
+chrome://global/skin/icons/close.svg asks for Nova
+chrome://global/skin/icons/color-picker-20.svg asks for Nova
+chrome://global/skin/icons/columnpicker.svg
+chrome://global/skin/icons/comment-24.svg
+chrome://global/skin/icons/content-analysis.svg
+chrome://global/skin/icons/cursor-arrow.svg asks for Nova
+chrome://global/skin/icons/defaultFavicon.svg asks for Nova
+chrome://global/skin/icons/delete.svg asks for Nova
+chrome://global/skin/icons/developer.svg
+chrome://global/skin/icons/double-checkmark.svg
+chrome://global/skin/icons/edit-copy.svg asks for Nova
+chrome://global/skin/icons/edit-outline.svg asks for Nova
+chrome://global/skin/icons/edit.svg
+chrome://global/skin/icons/error.svg asks for Nova
+chrome://global/skin/icons/experiments.svg
+chrome://global/skin/icons/eye-slash.svg asks for Nova
+chrome://global/skin/icons/eye.svg asks for Nova
+chrome://global/skin/icons/find-in-page-24.svg
+chrome://global/skin/icons/folder.svg asks for Nova
+chrome://global/skin/icons/heart.svg
+chrome://global/skin/icons/help.svg asks for Nova
+chrome://global/skin/icons/highlighter-24.svg
+chrome://global/skin/icons/highlights.svg asks for Nova
+chrome://global/skin/icons/indicator-private-browsing.svg
+chrome://global/skin/icons/info-filled.svg asks for Nova
+chrome://global/skin/icons/info.svg asks for Nova
+chrome://global/skin/icons/lightbulb.svg asks for Nova
+chrome://global/skin/icons/link.svg
+chrome://global/skin/icons/loading.svg
+chrome://global/skin/icons/local-host.svg asks for Nova
+chrome://global/skin/icons/mdn.svg
+chrome://global/skin/icons/minus.svg asks for Nova
+chrome://global/skin/icons/moon.svg
+chrome://global/skin/icons/more.svg asks for Nova
+chrome://global/skin/icons/move-16.svg asks for Nova
+chrome://global/skin/icons/newsfeed.svg asks for Nova
+chrome://global/skin/icons/odd-spreads-24.svg
+chrome://global/skin/icons/open-in-new.svg asks for Nova
+chrome://global/skin/icons/organizational-unit.svg
+chrome://global/skin/icons/page-landscape.svg asks for Nova
+chrome://global/skin/icons/page-portrait.svg asks for Nova
+chrome://global/skin/icons/pdf.svg
+chrome://global/skin/icons/performance.svg
+chrome://global/skin/icons/plugin.svg asks for Nova
+chrome://global/skin/icons/plus-20.svg asks for Nova
+chrome://global/skin/icons/plus.svg asks for Nova
+chrome://global/skin/icons/presentation-mode-24.svg
+chrome://global/skin/icons/print.svg asks for Nova
+chrome://global/skin/icons/rating-star.svg
+chrome://global/skin/icons/reload.svg asks for Nova
+chrome://global/skin/icons/resizer.svg
+chrome://global/skin/icons/search-glass.svg asks for Nova
+chrome://global/skin/icons/search-textbox.svg asks for Nova
+chrome://global/skin/icons/security-broken.svg asks for Nova
+chrome://global/skin/icons/security-custom-root.svg
+chrome://global/skin/icons/security-warning.svg asks for Nova
+chrome://global/skin/icons/security.svg asks for Nova
+chrome://global/skin/icons/settings.svg asks for Nova
+chrome://global/skin/icons/shaft-arrow-down.svg
+chrome://global/skin/icons/shaft-arrow-left.svg
+chrome://global/skin/icons/shaft-arrow-right.svg
+chrome://global/skin/icons/shaft-arrow-up.svg
+chrome://global/skin/icons/signature-24.svg
+chrome://global/skin/icons/sort-arrow.svg
+chrome://global/skin/icons/sun.svg
+chrome://global/skin/icons/swap-horizontal-20.svg asks for Nova
+chrome://global/skin/icons/tab-notes-12.svg asks for Nova
+chrome://global/skin/icons/tab-notes.svg asks for Nova
+chrome://global/skin/icons/thumbs-down-20.svg asks for Nova
+chrome://global/skin/icons/thumbs-up-20.svg asks for Nova
+chrome://global/skin/icons/trending.svg asks for Nova
+chrome://global/skin/icons/trophy.svg asks for Nova
+chrome://global/skin/icons/undo.svg
+chrome://global/skin/icons/update-icon.svg asks for Nova
+chrome://global/skin/icons/users.svg
+chrome://global/skin/icons/warning-fill-12.svg
+chrome://global/skin/icons/warning.svg asks for Nova
+chrome://global/skin/illustrations/about-license.svg
+chrome://global/skin/illustrations/error-malformed-url.svg
+chrome://global/skin/illustrations/kit-concerned.svg
+chrome://global/skin/illustrations/kit-confetti.svg
+chrome://global/skin/illustrations/kit-happy.svg
+chrome://global/skin/illustrations/kit-holding-lock.svg
+chrome://global/skin/illustrations/kit-in-circle.svg
+chrome://global/skin/illustrations/kit-sympathetic.svg
+chrome://global/skin/illustrations/no-connection.svg
+chrome://global/skin/illustrations/security-error.svg
+chrome://global/skin/illustrations/shield-alert.svg
+chrome://global/skin/illustrations/shield-check.svg
+chrome://global/skin/in-content/wifi.svg
+chrome://global/skin/media/audio-muted.svg asks for Nova
+chrome://global/skin/media/audio.svg asks for Nova
+chrome://global/skin/media/audioNoAudioButton.svg
+chrome://global/skin/media/closed-caption-settings-button.svg asks for Nova
+chrome://global/skin/media/closedCaptionButton-cc-off.svg
+chrome://global/skin/media/closedCaptionButton-cc-on.svg
+chrome://global/skin/media/fullscreenEnterButton.svg
+chrome://global/skin/media/fullscreenExitButton.svg
+chrome://global/skin/media/pause-fill.svg asks for Nova
+chrome://global/skin/media/picture-in-picture-closed.svg asks for Nova
+chrome://global/skin/media/picture-in-picture-enter-fullscreen-button.svg asks for Nova
+chrome://global/skin/media/picture-in-picture-exit-fullscreen-button.svg asks for Nova
+chrome://global/skin/media/picture-in-picture-open.svg asks for Nova
+chrome://global/skin/media/picture-in-picture-seekBackward-button.svg
+chrome://global/skin/media/picture-in-picture-seekForward-button.svg
+chrome://global/skin/media/play-fill.svg asks for Nova
+chrome://global/skin/media/playback-speed-button.svg asks for Nova
+chrome://global/skin/narrate/fast.svg
+chrome://global/skin/narrate/headphone-active.svg
+chrome://global/skin/narrate/headphone.svg
+chrome://global/skin/narrate/skip-backward-20.svg asks for Nova
+chrome://global/skin/narrate/skip-forward-20.svg asks for Nova
+chrome://global/skin/narrate/slow.svg
+chrome://global/skin/reader/RM-Type-Controls-24x24.svg
+chrome://global/skin/reader/align-center-20.svg asks for Nova
+chrome://global/skin/reader/align-justify-20.svg
+chrome://global/skin/reader/align-left-20.svg asks for Nova
+chrome://global/skin/reader/align-right-20.svg asks for Nova
+chrome://global/skin/reader/character-spacing-20.svg asks for Nova
+chrome://global/skin/reader/content-width-20.svg asks for Nova
+chrome://global/skin/reader/line-spacing-20.svg asks for Nova
+chrome://global/skin/reader/word-spacing-20.svg asks for Nova
+chrome://global/skin/tree/sort-asc.svg
+chrome://global/skin/tree/sort-dsc.svg
+chrome://mozapps/skin/extensions/category-available.svg asks for Nova
+chrome://mozapps/skin/extensions/category-extensions.svg asks for Nova
+chrome://mozapps/skin/extensions/category-plugins.svg asks for Nova
+chrome://mozapps/skin/extensions/category-recent.svg
+chrome://mozapps/skin/extensions/category-sitepermission.svg asks for Nova
+chrome://mozapps/skin/extensions/dictionaryGeneric.svg
+chrome://mozapps/skin/extensions/extension.svg asks for Nova
+chrome://mozapps/skin/extensions/extensionGeneric.svg asks for Nova
+chrome://mozapps/skin/extensions/kit-addons.svg
+chrome://mozapps/skin/extensions/kit-themes.svg
+chrome://mozapps/skin/extensions/line.svg
+chrome://mozapps/skin/extensions/themeGeneric.svg asks for Nova
+resource://builtin-addons/formautofill/content/formfill-anchor.svg asks for Nova
+resource://builtin-addons/formautofill/content/icon-credit-card-generic.svg asks for Nova
+resource://builtin-addons/formautofill/content/third-party/cc-logo-diners.svg
+resource://builtin-addons/formautofill/content/third-party/cc-logo-jcb.svg
+resource://builtin-addons/formautofill/content/third-party/cc-logo-mastercard.svg
+resource://builtin-addons/formautofill/content/third-party/cc-logo-mir.svg
+resource://builtin-addons/formautofill/content/third-party/cc-logo-unionpay.svg
+resource://builtin-addons/formautofill/content/third-party/cc-logo-visa.svg
+resource://builtin-addons/newtab/data/data/content/assets/arrow-clockwise-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-dark-narrow.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-dark-responsive.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-dark.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-light-narrow.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-light-responsive.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-heart-light.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-mascot-prop-paintbucket-rgb.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox-motion-head-pop-up-no-bg.svg
+resource://builtin-addons/newtab/data/data/content/assets/firefox.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-add-circle-fill-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-info-critical-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-mail-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-maximize-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-minimize-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-modal-delete-20.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-newWindow-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-open-file-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-pin-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-unpin-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/glyph-webextension-16.svg
+resource://builtin-addons/newtab/data/data/content/assets/highlights/firefox-mascot-prop-paintbucket-rgb.svg
+resource://builtin-addons/newtab/data/data/content/assets/highlights/firefox-wallpaper-desktop-hills-light-rgb.svg
+resource://builtin-addons/newtab/data/data/content/assets/highlights/omc-newtab-follow.svg
+resource://builtin-addons/newtab/data/data/content/assets/highlights/omc-newtab-wallpapers.svg
+resource://builtin-addons/newtab/data/data/content/assets/icon-removed-bookmark.svg
+resource://builtin-addons/newtab/data/data/content/assets/kit-circle-animated.svg
+resource://builtin-addons/newtab/data/data/content/assets/kit-in-circle.svg
+resource://builtin-addons/newtab/data/data/content/assets/kit-stocks-watchlist.svg
+resource://builtin-addons/newtab/data/data/content/assets/lists-empty-state-comet.svg
+resource://builtin-addons/newtab/data/data/content/assets/lists-empty-state-dark.svg
+resource://builtin-addons/newtab/data/data/content/assets/lists-empty-state-light.svg
+resource://builtin-addons/newtab/data/data/content/assets/lists-empty-state-nova.svg
+resource://builtin-addons/newtab/data/data/content/assets/pocket-swoosh.svg
+resource://builtin-addons/newtab/data/data/content/assets/puzzle-fox.svg
+resource://builtin-addons/newtab/data/data/content/assets/spinner.svg
+resource://builtin-addons/newtab/data/data/content/assets/wallpaper-landscape-planet.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-bolt.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-etp-off.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-kit.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-planet.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-shield-check.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-shield.svg
+resource://builtin-addons/newtab/data/data/content/assets/widget-privacy-star.svg
+resource://builtin-addons/newtab/data/data/content/assets/widgets-cta.svg
+resource://builtin-addons/webcompat/shims/disqus.svg
+resource://builtin-addons/webcompat/shims/facebook.svg
+resource://builtin-addons/webcompat/shims/instagram.svg
+resource://builtin-addons/webcompat/shims/play.svg
+resource://builtin-addons/webcompat/shims/tiktok.svg
+resource://builtin-addons/webcompat/shims/video-embed.svg
+resource://builtin-addons/webcompat/shims/x-logo.svg
+resource://builtin-themes/alpenglow/background-noodles-left-dark.svg
+resource://builtin-themes/alpenglow/background-noodles-left.svg
+resource://builtin-themes/alpenglow/background-noodles-right-dark.svg
+resource://builtin-themes/alpenglow/background-noodles-right.svg
+resource://builtin-themes/alpenglow/icon.svg
+resource://builtin-themes/alpenglow/preview.svg
+resource://builtin-themes/dark/icon.svg
+resource://builtin-themes/dark/preview.svg
+resource://builtin-themes/light/icon.svg
+resource://builtin-themes/light/preview.svg
+resource://default-theme/icon.svg
+resource://default-theme/preview-nova.svg
+resource://default-theme/preview.svg
+resource://devtools/shared/images/alert-small.svg
+resource://devtools/shared/images/command-pick-remote-touch.svg
+resource://devtools/shared/images/command-pick.svg
+resource://devtools/shared/images/error-small.svg
+resource://devtools/shared/images/info-small.svg
+resource://devtools/shared/images/resume.svg
+resource://devtools/shared/images/stepOver.svg
+resource://gre/contentaccessible/close-12.svg
+resource://normandy/skin/shared/heartbeat-icon.svg
+resource://pdf.js/web/images/altText_add.svg
+resource://pdf.js/web/images/altText_disclaimer.svg
+resource://pdf.js/web/images/altText_done.svg
+resource://pdf.js/web/images/altText_spinner.svg
+resource://pdf.js/web/images/altText_warning.svg
+resource://pdf.js/web/images/annotation-check.svg
+resource://pdf.js/web/images/annotation-comment.svg
+resource://pdf.js/web/images/annotation-help.svg
+resource://pdf.js/web/images/annotation-insert.svg
+resource://pdf.js/web/images/annotation-key.svg
+resource://pdf.js/web/images/annotation-newparagraph.svg
+resource://pdf.js/web/images/annotation-noicon.svg
+resource://pdf.js/web/images/annotation-note.svg
+resource://pdf.js/web/images/annotation-paperclip.svg
+resource://pdf.js/web/images/annotation-paragraph.svg
+resource://pdf.js/web/images/annotation-pushpin.svg
+resource://pdf.js/web/images/checkmark.svg
+resource://pdf.js/web/images/comment-actionsButton.svg
+resource://pdf.js/web/images/comment-closeButton.svg
+resource://pdf.js/web/images/comment-editButton.svg
+resource://pdf.js/web/images/comment-popup-editButton.svg
+resource://pdf.js/web/images/cursor-editorFreeHighlight.svg
+resource://pdf.js/web/images/cursor-editorFreeText.svg
+resource://pdf.js/web/images/cursor-editorInk.svg
+resource://pdf.js/web/images/cursor-editorTextHighlight.svg
+resource://pdf.js/web/images/editor-toolbar-delete.svg
+resource://pdf.js/web/images/editor-toolbar-edit.svg
+resource://pdf.js/web/images/findbarButton-next.svg
+resource://pdf.js/web/images/findbarButton-previous.svg
+resource://pdf.js/web/images/loading.svg
+resource://pdf.js/web/images/messageBar_closingButton.svg
+resource://pdf.js/web/images/messageBar_info.svg
+resource://pdf.js/web/images/messageBar_warning.svg
+resource://pdf.js/web/images/pages_closeButton.svg
+resource://pdf.js/web/images/pages_selected.svg
+resource://pdf.js/web/images/pages_viewArrow.svg
+resource://pdf.js/web/images/pages_viewButton.svg
+resource://pdf.js/web/images/secondaryToolbarButton-documentProperties.svg
+resource://pdf.js/web/images/secondaryToolbarButton-firstPage.svg
+resource://pdf.js/web/images/secondaryToolbarButton-handTool.svg
+resource://pdf.js/web/images/secondaryToolbarButton-lastPage.svg
+resource://pdf.js/web/images/secondaryToolbarButton-rotateCcw.svg
+resource://pdf.js/web/images/secondaryToolbarButton-rotateCw.svg
+resource://pdf.js/web/images/secondaryToolbarButton-scrollHorizontal.svg
+resource://pdf.js/web/images/secondaryToolbarButton-scrollPage.svg
+resource://pdf.js/web/images/secondaryToolbarButton-scrollVertical.svg
+resource://pdf.js/web/images/secondaryToolbarButton-scrollWrapped.svg
+resource://pdf.js/web/images/secondaryToolbarButton-selectTool.svg
+resource://pdf.js/web/images/secondaryToolbarButton-spreadEven.svg
+resource://pdf.js/web/images/secondaryToolbarButton-spreadNone.svg
+resource://pdf.js/web/images/secondaryToolbarButton-spreadOdd.svg
+resource://pdf.js/web/images/signature-properties-row-check.svg
+resource://pdf.js/web/images/toolbarButton-bookmark.svg
+resource://pdf.js/web/images/toolbarButton-currentOutlineItem.svg
+resource://pdf.js/web/images/toolbarButton-download.svg
+resource://pdf.js/web/images/toolbarButton-editorFreeText.svg
+resource://pdf.js/web/images/toolbarButton-editorHighlight.svg
+resource://pdf.js/web/images/toolbarButton-editorInk.svg
+resource://pdf.js/web/images/toolbarButton-editorSignature.svg
+resource://pdf.js/web/images/toolbarButton-editorStamp.svg
+resource://pdf.js/web/images/toolbarButton-menuArrow.svg
+resource://pdf.js/web/images/toolbarButton-menuArrowNova.svg
+resource://pdf.js/web/images/toolbarButton-pageDown.svg
+resource://pdf.js/web/images/toolbarButton-pageUp.svg
+resource://pdf.js/web/images/toolbarButton-presentationMode.svg
+resource://pdf.js/web/images/toolbarButton-print.svg
+resource://pdf.js/web/images/toolbarButton-search.svg
+resource://pdf.js/web/images/toolbarButton-secondaryToolbarToggle.svg
+resource://pdf.js/web/images/toolbarButton-signaturePropertiesError.svg
+resource://pdf.js/web/images/toolbarButton-signaturePropertiesVerified.svg
+resource://pdf.js/web/images/toolbarButton-viewAttachments.svg
+resource://pdf.js/web/images/toolbarButton-viewLayers.svg
+resource://pdf.js/web/images/toolbarButton-viewOutline.svg
+resource://pdf.js/web/images/toolbarButton-viewThumbnail.svg
+resource://pdf.js/web/images/toolbarButton-viewsManagerToggle.svg
+resource://pdf.js/web/images/toolbarButton-zoomIn.svg
+resource://pdf.js/web/images/toolbarButton-zoomOut.svg
+resource://pdf.js/web/images/treeitem-collapsed.svg
+resource://pdf.js/web/images/treeitem-expanded.svg
+resource://usercontext-content/briefcase.svg asks for Nova
+resource://usercontext-content/cart.svg asks for Nova
+resource://usercontext-content/chill.svg asks for Nova
+resource://usercontext-content/circle.svg asks for Nova
+resource://usercontext-content/dollar.svg asks for Nova
+resource://usercontext-content/fence.svg asks for Nova
+resource://usercontext-content/fingerprint.svg asks for Nova
+resource://usercontext-content/food.svg asks for Nova
+resource://usercontext-content/fruit.svg asks for Nova
+resource://usercontext-content/gift.svg asks for Nova
+resource://usercontext-content/pet.svg asks for Nova
+resource://usercontext-content/tree.svg asks for Nova
+resource://usercontext-content/vacation.svg asks for Nova

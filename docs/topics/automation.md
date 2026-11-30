@@ -24,7 +24,9 @@ The artifact is how Windows and macOS results reach an agent, who can run only t
 - `out/reference/`: the instrument check's reports, including the `elements.txt`, `properties.txt`, and `icons.txt` from which the Windows and macOS lists under `reference/` are refreshed, and `noise-<scene>-<state>.json` when two captures of a scene differ, `noise-icons.json` when the icons do or are not the recorded ones ([measurement](measurement.md)).
 - `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `icons.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a comparison of two captures found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
 
-Download a run's artifacts with `gh run download <run id>`.
+The restore is generated and checked also when the instrument check before it has failed, so that a commit that records a new list still brings the other systems' restore data; the job fails all the same.
+
+Download a run's artifacts with `gh run download <run id>`. A push to a branch cancels that branch's run in progress, and a run whose job had already failed then says `cancelled`. Read the jobs of a cancelled run (`gh run view <run id> --json jobs`) before counting failures: a failed job is a failure whatever its run is called.
 
 ## What `main` requires
 

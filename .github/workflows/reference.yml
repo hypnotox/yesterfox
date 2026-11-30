@@ -51,6 +51,9 @@ jobs:
       - name: Verify the reference build
         run: npm run verify:reference
       - name: Generate and verify the restore
+        # Also after a failed instrument check, whose report alone would not
+        # say what this system's restore looks like. The job fails regardless.
+        if: ${{ !cancelled() }}
         run: npm run verify:restore
       - name: Upload the reports and the restore
         if: always()

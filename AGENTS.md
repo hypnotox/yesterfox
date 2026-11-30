@@ -13,7 +13,7 @@ This repository uses the AWF workflow skills (also readable as `./awf docs <page
 - Measure with the pinned Firefox binary under test, never a system Firefox.
 - Start every browser through `withBrowser` in `src/firefox/session.ts`. It holds the settings that keep a build's UI fixed, so that everything that looks at a running browser looks at the same one.
 - Add a dependency only when code uses it; nobody upgrades dependencies by hand.
-- A question marked "owner decides" in `docs/roadmap.md`, and anything else that needs the owner's confirmation, is the owner's: ask them if they are present in the session. Otherwise open a GitHub issue for it and continue with work that does not depend on the answer.
+- A question marked "owner decides" in `docs/roadmap.md`, replacing a consequential decision recorded as agreed with or made by the owner, also when its premise proves false ([operating model](docs/decisions/operating-model.md)), and anything else that needs the owner's confirmation, is the owner's: ask them if they are present in the session. Otherwise open a GitHub issue for it and continue with work that does not depend on the answer.
 - Record a new decision in `docs/decisions/`, a changed fact in the topic that states it, and a finished or newly found piece of work in `docs/roadmap.md`, in the same commit as the change.
 
 ## Commands

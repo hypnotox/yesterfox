@@ -186,7 +186,11 @@ export async function snapshotWhenStable(
     taken += 1;
     identical = text === previousText ? identical + 1 : 1;
     if (identical >= repeats) {
-      return { ...capture, settled: { afterMs: Date.now() - start, snapshots: taken } };
+      const afterMs = Date.now() - start;
+      return {
+        ...capture,
+        settled: { afterMs, snapshots: taken, lastChange: lastChange.slice(0, 5) },
+      };
     }
     if (previous && identical === 1) {
       lastChange = whatChanged(previous, capture);

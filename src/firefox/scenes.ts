@@ -129,15 +129,18 @@ export const SPLIT_VIEW_NOTIFICATION: Scene = {
     const inSplitView = "#tabbrowser-tabpanels[splitview] .split-view-panel notification-message";
     for (let waited = 0; ; waited += 100) {
       const drawn = bar.getBoundingClientRect().height > 0 && bar.shadowRoot?.childElementCount;
-      // The bar slides in and the new tab widens. Snapshots taken meanwhile
-      // are wasted, and on a slow machine each of them costs seconds.
+      // The bar slides in, the new tab widens, and the button in the URL bar
+      // gets its icon a little later. Snapshots taken meanwhile are wasted, and
+      // on a slow machine each of them costs seconds.
+      const button = document.getElementById("split-view-button");
+      const told = button?.hasAttribute("data-active-index");
       const moving = document
         .getAnimations()
         .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).length;
-      if (drawn && bar.matches(inSplitView) && moving === 0) return;
+      if (drawn && bar.matches(inSplitView) && moving === 0 && told) return;
       if (waited >= 20_000) {
         throw new Error(
-          `No notification bar at rest in split view (drawn: ${Boolean(drawn)}, in split view: ${bar.matches(inSplitView)}, animations: ${moving}).`,
+          `No notification bar at rest in split view (drawn: ${Boolean(drawn)}, in split view: ${bar.matches(inSplitView)}, animations: ${moving}, button has its icon: ${Boolean(told)}).`,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, 100));

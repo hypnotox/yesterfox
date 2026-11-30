@@ -5,7 +5,7 @@ import type { Capture } from "./model.ts";
 import { snapshotWhenStable } from "./snapshot.ts";
 
 // A capture is returned once this many snapshots in a row, this far apart,
-// agree. Four browsers at once have taken 8 seconds for one snapshot on a slow
+// agree. Four browsers at once can take many seconds for one snapshot on a slow
 // hosted machine. The budget leaves time to report that it ran out.
 const SETTLE_INTERVAL_MS = 750;
 const SETTLE_REPEATS = 3;

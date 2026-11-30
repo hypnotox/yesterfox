@@ -23,6 +23,8 @@ export interface Capture {
   /** Every distinct property value; elements refer to values by index. */
   readonly values: readonly string[];
   readonly elements: readonly CapturedElement[];
+  /** How long the window took to settle, and how many snapshots that was. */
+  readonly settled: { readonly afterMs: number; readonly snapshots: number };
 }
 
 export interface CapturedElement {

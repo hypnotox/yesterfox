@@ -23,7 +23,8 @@ export async function snapshotWhenStable(
   alsoRecord: string[],
   mark: string,
 ): Promise<Capture> {
-  const snapshot = (): Capture => {
+  type Snapshot = Omit<Capture, "settled">;
+  const snapshot = (): Snapshot => {
     const rootStyle = getComputedStyle(document.documentElement);
     const logicalAlias = /(^|-)(block|inline)(-|$)|^border-(start|end)-(start|end)-radius$/;
     const properties: string[] = [];
@@ -143,7 +144,7 @@ export async function snapshotWhenStable(
 
   // What tells two snapshots apart, for the one who has to find out why the
   // window does not settle: that cannot be looked at afterwards.
-  const whatChanged = (a: Capture, b: Capture): string[] => {
+  const whatChanged = (a: Snapshot, b: Snapshot): string[] => {
     const before = new Map(a.elements.map((element) => [element.key, element]));
     const after = new Set(b.elements.map((element) => element.key));
     const changed = a.elements
@@ -168,7 +169,7 @@ export async function snapshotWhenStable(
   };
 
   const start = Date.now();
-  let previous: Capture | undefined;
+  let previous: Snapshot | undefined;
   let previousText = "";
   let identical = 1;
   let taken = 0;
@@ -179,7 +180,9 @@ export async function snapshotWhenStable(
     const text = JSON.stringify(capture);
     taken += 1;
     identical = text === previousText ? identical + 1 : 1;
-    if (identical >= repeats) return capture;
+    if (identical >= repeats) {
+      return { ...capture, settled: { afterMs: Date.now() - start, snapshots: taken } };
+    }
     if (previous && identical === 1) {
       lastChange = whatChanged(previous, capture);
       lastChangeAt = Date.now() - start;

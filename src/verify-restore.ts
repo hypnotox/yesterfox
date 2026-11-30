@@ -139,6 +139,11 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       elementsNovaChanges: countElements(own(assessment.scope)),
       elementsStillDifferent: countElements(own(assessment.remaining)),
       elementsMovedByWhatRemains: countElements(assessment.sideEffects),
+      // Four browsers at once take long on a slow machine, and a window that
+      // has not settled in its time fails the check.
+      slowestToSettleMs: Math.max(
+        ...[proton, nova, protonRestored, novaRestored].map((each) => each.settled.afterMs),
+      ),
     };
     await writeFile(
       join(outDir, `remaining-${sceneName}-${stateName}.json`),

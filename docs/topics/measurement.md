@@ -28,7 +28,7 @@ The instrument is capture and compare. Every check of the restore has the form "
 - **Element keys:** the nearest ancestor with an id that is unique in its tree and that Firefox does not count up, then a path of tag names and positions among same-tag siblings; `>>` steps into a shadow tree. Keys are unique within a capture. A `tag#id` path was not: it identified only 1,849 of 2,250 elements (reported).
 - **A mark:** elements inside a part named by a selector the caller passes are marked, which the restore check uses for the parts left to Nova.
 - **The state the browser reports,** including the marker of the restore it loaded. A capture fails if that is not the state and restore asked for.
-- **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait.
+- **When:** once three snapshots in a row, 750 ms apart, are identical. This replaced a fixed wait. A window that does not come to that fails and says how many snapshots were taken and what changed last.
 
 The states every check runs in are `STATES` in `src/verify/states.ts`: default, compact density, and dark scheme. The scenes are `SCENES` in `src/firefox/scenes.ts` ([Firefox builds](firefox-builds.md)).
 
@@ -37,7 +37,8 @@ The states every check runs in are `STATES` in `src/verify/states.ts`: default, 
 `captureIcons` in `src/capture/icons.ts` starts one browser in one state and draws every SVG file of the build, as images of 48 by 48 pixels in the browser window, with colours of their own for what an icon takes from its surroundings. It records a hash of each drawing. This is the one thing measured in pixels ([verification by measurement](../decisions/measured-verification.md)), and only within one build.
 
 - **Which files:** all those in the build's two `omni.ja` archives, read in the browser, so that the list does not depend on where icons are used. The archives' chrome manifests say which URL each has; on Linux every URL was found to lead to the file it stands for.
-- **Unsteady files.** A file that moves, or that holds a raster picture, is marked by its text, and the check compares it with nothing. Firefox decodes such a picture when it can, and two files of this kind came out in two ways in unchanged browsers. Without the 21 marked files, 48 captures by four browsers at once were identical (Linux, tested).
+- **What is drawn beside them:** an icon by `page-icon:`, where Firefox gives its default one; three of Firefox's icons in a web page, which runs in another process; and three things the rules must leave alone, the page's own SVG and HTML with the icons' class names and a site's icon with one of them. The URLs are 161's: from 162 a web page may no longer show icons by `chrome://global/skin/` (tested).
+- **Unsteady files.** A file that moves, or that holds a raster picture, is marked by its text, and the check compares it with nothing. Firefox decodes such a picture when it can, and two files of this kind came out in two ways in unchanged browsers. Without the 21 marked files, 48 captures, taken four at once, were identical (Linux, tested).
 
 ## Differences
 

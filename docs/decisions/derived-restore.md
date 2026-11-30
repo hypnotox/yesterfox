@@ -50,7 +50,7 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 
 ## Material alternatives
 
-- **Shipping Proton's SVG files and pointing every use at them.** It would survive the removal of Proton's drawings, and one could choose where icons change. But every use in every stylesheet and script-built `<img>` has to be found and overridden, documents other than the main window keep Nova's icons, a copied icon does not take the toolbar's colour without a second pref that users would have to set (reported), and each file's licence has to be checked.
+- **Shipping Proton's SVG files and pointing every use at them.** It would survive the removal of Proton's drawings, and one could choose where icons change. But every use in every stylesheet and script-built `<img>` has to be found and overridden, documents other than the main window keep Nova's icons, a copied icon stays black without a second pref that users would have to set (reported, for a file in the profile and for `data:`), and each file's licence has to be checked. An independent check of the choice came to the same view.
 - **Computed token values on the root,** and **rules copied from the files without a probe:** see the table above.
 - **Stating each replayed rule with its own list of the elements concerned:** the stylesheet came to 40 MB.
 - **`@scope` in place of nesting** for the replayed rules: about twice as slow to restyle.

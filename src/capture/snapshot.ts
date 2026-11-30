@@ -141,16 +141,55 @@ export async function snapshotWhenStable(
     };
   };
 
+  // What tells two snapshots apart, for the one who has to find out why the
+  // window does not settle: that cannot be looked at afterwards.
+  const whatChanged = (a: Capture, b: Capture): string[] => {
+    const before = new Map(a.elements.map((element) => [element.key, element]));
+    const after = new Set(b.elements.map((element) => element.key));
+    const changed = a.elements
+      .filter((element) => !after.has(element.key))
+      .map((element) => `${element.key} went`);
+    for (const element of b.elements) {
+      const old = before.get(element.key);
+      if (!old) {
+        changed.push(`${element.key} came`);
+        continue;
+      }
+      if (String(old.box) !== String(element.box)) {
+        changed.push(`${element.key} box ${old.box} to ${element.box}`);
+      }
+      for (const [index, name] of b.properties.entries()) {
+        const from = a.values[old.style[index] as number];
+        const to = b.values[element.style[index] as number];
+        if (from !== to) changed.push(`${element.key} ${name} ${from} to ${to}`);
+      }
+    }
+    return changed;
+  };
+
   const start = Date.now();
-  let previous = "";
+  let previous: Capture | undefined;
+  let previousText = "";
   let identical = 1;
+  let taken = 0;
+  let lastChange: string[] = [];
+  let lastChangeAt = 0;
   while (Date.now() - start < budgetMs) {
     const capture = snapshot();
     const text = JSON.stringify(capture);
-    identical = text === previous ? identical + 1 : 1;
+    taken += 1;
+    identical = text === previousText ? identical + 1 : 1;
     if (identical >= repeats) return capture;
-    previous = text;
+    if (previous && identical === 1) {
+      lastChange = whatChanged(previous, capture);
+      lastChangeAt = Date.now() - start;
+    }
+    previous = capture;
+    previousText = text;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  throw new Error(`The browser UI did not settle within ${budgetMs} ms.`);
+  const changes = `${lastChange.slice(0, 5).join("; ")}${lastChange.length > 5 ? ` and ${lastChange.length - 5} more` : ""}`;
+  throw new Error(
+    `The browser UI did not settle within ${budgetMs} ms: ${taken} snapshots, the last ${identical} alike; the last change, by ${lastChangeAt} ms: ${changes || "none"}.`,
+  );
 }

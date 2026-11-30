@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Icon } from "../../src/capture/icons.ts";
 import { assessIcons, MAY_LOOK_ALIKE } from "../../src/verify/icons.ts";
 
-const icon = (url: string, drawing: string, more: Partial<Icon> = {}): Icon => ({
-  url,
+const icon = (name: string, drawing: string, more: Partial<Icon> = {}): Icon => ({
+  name,
   drawing,
   asksNova: false,
   unsteady: false,
@@ -25,7 +25,7 @@ function evidence() {
 }
 
 const withIcon = (from: readonly Icon[], changed: Icon) =>
-  from.map((each) => (each.url === changed.url ? changed : each));
+  from.map((each) => (each.name === changed.name ? changed : each));
 
 describe("assessIcons", () => {
   it("passes when the restore puts back what Nova changes and nothing else", () => {
@@ -129,6 +129,14 @@ describe("assessIcons", () => {
     };
     expect(assess(MAY_LOOK_ALIKE[0] ?? "")).toEqual([]);
     expect(assess("chrome://x/other.svg").join()).toMatch(/look the same with it.*other\.svg/);
+  });
+
+  it("finds an icon that Nova changes in another way than by the pref", () => {
+    const base = evidence();
+    const nova = withIcon(base.nova, icon("chrome://x/logo.svg", "other logo"));
+    expect(assessIcons({ ...base, nova }).problems.join()).toMatch(
+      /do not ask for its pref.*logo\.svg/,
+    );
   });
 
   it("refuses to compare different lists of icons", () => {

@@ -27,7 +27,7 @@ Checked in the 161.0 release build on 2026-11-29. An ordinary theme can set 42 c
 
 ## Open
 
-- People may have a `userChrome.css` or `userContent.css` of their own; the install instructions need to say how to keep it.
+- People may have a `userChrome.css` or `userContent.css` of their own; copying the folder over them loses them, and text added to the end of such a file is not valid, because the namespaces at its start come too late. The install instructions need to say how to combine them; `@import` is the way that works (reported).
 - Flatpak and Snap keep profiles in different locations; the install instructions need to cover them.
 - How the generator keeps the colours of installed themes is not designed; today they lose some ([roadmap](../roadmap.md)).
 - Developer Edition and Nightly use profiles of their own; the install instructions need to say how to find the right one.

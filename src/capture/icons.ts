@@ -1,16 +1,21 @@
-// How every SVG file that comes with a build is drawn. Computed style cannot
-// tell which drawing an icon shows, or whether it shows any, so this is the
-// one thing that is measured in pixels, and only within one build.
+// How every SVG file that comes with a build is drawn, and what stands beside
+// them: icons that come from elsewhere or are shown elsewhere, and a web page's
+// own content. Computed style cannot tell which drawing an icon shows, or
+// whether it shows any, so this is the one thing that is measured in pixels,
+// and only within one build.
 
 import type { Platform } from "../firefox/pins.ts";
 import { type BrowserConfig, withBrowser } from "../firefox/session.ts";
 import { MARKER_PROPERTY } from "../restore/restore.ts";
 
-/** An SVG file of a build, as a browser in one state draws it. */
+/** Something that a browser in one state has drawn, in most cases an SVG file of the build. */
 export interface Icon {
-  /** The URL that Firefox's own documents use for it. Unique within a capture. */
-  readonly url: string;
-  /** Whether the file asks for the Nova pref. */
+  /**
+   * The URL by which Firefox's own documents ask for the file, or what else
+   * was drawn. Unique within a capture.
+   */
+  readonly name: string;
+  /** Whether what is drawn asks for the Nova pref. */
   readonly asksNova: boolean;
   /** Whether two drawings of it need not be alike: it moves, or it holds a picture that is decoded when it can be. */
   readonly unsteady: boolean;
@@ -34,17 +39,61 @@ export interface IconArchive {
 // Provided by Firefox to scripts that run in the browser UI.
 declare const Services: {
   prefs: { getBoolPref(name: string): boolean };
+  io: { newURI(url: string): unknown };
+  scriptSecurityManager: { getSystemPrincipal(): unknown };
   dirsvc: { get(name: string, type: unknown): { clone(): { append(name: string): void } } };
 };
+declare const ChromeUtils: { importESModule(url: string): Record<string, unknown> };
 declare const Ci: Record<string, unknown>;
 declare const Cc: Record<string, { createInstance(type: unknown): unknown }>;
 
 const ICON_SIZE = 48;
 
+// A web page's own SVG, with the classes of Firefox's icons. In a page it
+// holds a drawing for each design, as they do, and the rules must leave it
+// alone even so. As the icon of a site it holds one: the rules do reach a
+// site's icon that holds both side by side.
+const svgOf = (drawings: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="${ICON_SIZE}" height="${ICON_SIZE}"><style>rect { opacity: 0.9 }</style>${drawings}</svg>`;
+const NOVA_DRAWING = '<g class="nova"><rect x="8" width="8" height="16" fill="blue"/></g>';
+const OWN_ICON = svgOf(NOVA_DRAWING);
+const OWN_SVG = svgOf(
+  `<g class="proton"><rect width="8" height="16" fill="red"/></g>${NOVA_DRAWING}`,
+);
+const asImage = (url: string) => `<img src="${url}" width="${ICON_SIZE}" height="${ICON_SIZE}">`;
+const svgUrl = (svg: string) => `data:image/svg+xml;base64,${btoa(svg)}`;
+
 /**
- * Starts Firefox in the given state and draws every SVG file of the build.
- * Fails if the browser is not in the state asked for, if the build holds no
- * such files, or if two of them have the same URL.
+ * Icons that the rules must reach although no file of the archives is asked
+ * for by that URL. `page-icon:` with a page that has no icon gives Firefox's
+ * default one.
+ */
+const OTHER_ICONS = ["page-icon:https://no-icon.yesterfox.invalid/"];
+
+/** A page whose icon is an SVG file of its own, which the rules must leave alone. */
+const SITE = "https://site.yesterfox.invalid/";
+const SITE_ICON = `page-icon:${SITE}`;
+
+/** What a web page shows, as HTML. What of it asks for the Nova pref is an icon of Firefox. */
+const IN_A_PAGE: readonly { name: string; asksNova: boolean; html: string }[] = [
+  ...[
+    "chrome://global/skin/icons/close.svg",
+    "chrome://global/skin/media/audio.svg",
+    "resource://usercontext-content/briefcase.svg",
+  ].map((url) => ({ name: `${url} in a web page`, asksNova: true, html: asImage(url) })),
+  { name: "an SVG element of a web page", asksNova: false, html: OWN_SVG },
+  { name: "an SVG image of a web page", asksNova: false, html: asImage(svgUrl(OWN_SVG)) },
+  {
+    name: "HTML of a web page",
+    asksNova: false,
+    html: `<i class="proton" style="background: red"></i><i class="nova" style="background: blue"></i>`,
+  },
+];
+
+/**
+ * Starts Firefox in the given state and draws every SVG file of the build and
+ * what is listed above. Fails if the browser is not in the state asked for, if
+ * the build holds no such files, or if two of them have the same URL.
  */
 export async function captureIcons(
   binary: string,
@@ -54,10 +103,20 @@ export async function captureIcons(
   return withBrowser(binary, platform, config, async (client) => {
     const files = (await client.executeScript(readArchives, [])).flatMap((archive) => {
       const urlOf = urlsOf(archive);
-      return archive.files.map((file) => ({ ...file, url: urlOf(file.path) }));
+      return archive.files.map(({ path, asksNova, unsteady }) => ({
+        name: urlOf(path),
+        asksNova,
+        unsteady,
+      }));
     });
-    const urls = files.map((file) => file.url);
-    if (urls.length === 0) throw new Error("The build's archives hold no SVG files.");
+    if (files.length === 0) throw new Error("The build's archives hold no SVG files.");
+    await client.executeScript(giveIcon, [SITE, svgUrl(OWN_ICON)]);
+    const icons = [
+      ...files,
+      ...OTHER_ICONS.map((name) => ({ name, asksNova: true, unsteady: false })),
+      { name: SITE_ICON, asksNova: false, unsteady: false },
+    ];
+    const urls = icons.map((icon) => icon.name);
     const twice = urls.find((url, index) => urls.indexOf(url) !== index);
     if (twice) throw new Error(`Two SVG files of the build have the URL ${twice}.`);
     const drawn = await client.executeScript(drawIcons, [urls, ICON_SIZE, MARKER_PROPERTY]);
@@ -67,12 +126,19 @@ export async function captureIcons(
         `Asked for nova ${config.nova}, restore "${marker}"; the browser reports nova ${drawn.novaEnabled}, restore "${drawn.restoreMarker}".`,
       );
     }
-    return files.map(({ url, asksNova, unsteady }, index) => ({
-      url,
-      asksNova,
-      unsteady,
-      drawing: drawn.drawings[index] ?? "",
-    }));
+    const inPage = await client.executeScript(drawInPage, [
+      IN_A_PAGE.map((each) => each.html),
+      ICON_SIZE,
+    ]);
+    return [
+      ...icons.map((icon, index) => ({ ...icon, drawing: drawn.drawings[index] ?? "" })),
+      ...IN_A_PAGE.map(({ name, asksNova }, index) => ({
+        name,
+        asksNova,
+        unsteady: false,
+        drawing: inPage[index] ?? "",
+      })),
+    ];
   });
 }
 
@@ -226,4 +292,92 @@ export async function drawIcons(
     restoreMarker: getComputedStyle(document.documentElement).getPropertyValue(markerProperty),
     drawings,
   };
+}
+
+/**
+ * Gives a page the icon that `icon` holds, as if it had been visited. Runs
+ * inside Firefox: only its source is sent, so it must not use anything else
+ * from this module.
+ */
+export async function giveIcon(page: string, icon: string): Promise<void> {
+  const { PlacesUtils } = ChromeUtils.importESModule(
+    "resource://gre/modules/PlacesUtils.sys.mjs",
+  ) as {
+    PlacesUtils: {
+      history: { insert(page: object): Promise<unknown> };
+      favicons: { setFaviconForPage(page: unknown, icon: unknown, data: unknown): Promise<void> };
+    };
+  };
+  await PlacesUtils.history.insert({ url: page, visits: [{ date: new Date() }] });
+  await PlacesUtils.favicons.setFaviconForPage(
+    Services.io.newURI(page),
+    Services.io.newURI(`${page}icon.svg`),
+    Services.io.newURI(icon),
+  );
+}
+
+/**
+ * Shows pieces of HTML in a web page, which Firefox runs in a process of its
+ * own, and returns a hash of how each is drawn. Throws if the page does not
+ * come or is not in such a process. Runs inside Firefox: only its source is
+ * sent, so it must not use anything else from this module.
+ */
+export async function drawInPage(pieces: string[], size: number): Promise<string[]> {
+  const browser = (
+    window as unknown as {
+      gBrowser: {
+        selectedBrowser: {
+          readonly isRemoteBrowser: boolean;
+          readonly contentTitle: string;
+          readonly browsingContext: {
+            readonly currentWindowGlobal: {
+              drawSnapshot(rect: DOMRect, scale: number, background: string): Promise<ImageBitmap>;
+            };
+          };
+          fixupAndLoadURIString(url: string, options: object): void;
+        };
+      };
+    }
+  ).gBrowser.selectedBrowser;
+  const boxes = pieces.map((html, index) => `<div style="left: ${index * size}px">${html}</div>`);
+  const page = `<!doctype html><meta charset="utf-8">
+    <style>
+      body { margin: 0; background: white }
+      div { position: absolute; top: 0; width: ${size}px; height: ${size}px; overflow: hidden }
+      i { float: left; width: 50%; height: 100% }
+    </style>
+    ${boxes.join("")}
+    <script>addEventListener("load", () => { document.title = "drawn"; })</script>`;
+  browser.fixupAndLoadURIString(`data:text/html;base64,${btoa(page)}`, {
+    triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal(),
+  });
+  for (let waited = 0; browser.contentTitle !== "drawn"; waited += 100) {
+    if (waited >= 10_000) throw new Error("The web page did not load.");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!browser.isRemoteBrowser) throw new Error("The web page is not in a process of its own.");
+  const width = pieces.length * size;
+  const snapshot = await browser.browsingContext.currentWindowGlobal.drawSnapshot(
+    new DOMRect(0, 0, width, size),
+    1,
+    "white",
+  );
+  const canvas = document.createElementNS(
+    "http://www.w3.org/1999/xhtml",
+    "canvas",
+  ) as HTMLCanvasElement;
+  canvas.width = width;
+  canvas.height = size;
+  const context = canvas.getContext("2d", {
+    willReadFrequently: true,
+  }) as CanvasRenderingContext2D;
+  context.drawImage(snapshot, 0, 0);
+  const drawings: string[] = [];
+  for (const index of pieces.keys()) {
+    const { data } = context.getImageData(index * size, 0, size, size);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    const text = Array.from(hash.slice(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
+    drawings.push(text.join(""));
+  }
+  return drawings;
 }

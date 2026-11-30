@@ -22,11 +22,12 @@ Once, with Nova and the restore (`src/verify/loaded.ts`):
 
 - **Firefox loaded every declaration as written.** For each longhand property and each token, the number of blocks of declarations that declare it must be the same in the written stylesheet and in what Firefox parsed from `userChrome.css`. This caught a selector that Firefox rejected on Windows only.
 
-Once, on the icons, in the default state (`assessIcons` in `src/verify/icons.ts`), from four drawings of every SVG file of the build (Proton and Nova, each with and without the restore; [measurement](measurement.md)):
+Once, on the icons, in the default state (`assessIcons` in `src/verify/icons.ts`), from four drawings of every SVG file of the build and of what is listed beside them (Proton and Nova, each with and without the restore; [measurement](measurement.md)):
 
-- **Nova with the restore draws every file as Proton does, and Proton with the restore draws it as without.** Files that are not drawn the same each time are left out.
-- **Every file that asks for the pref is measured.** It has to look different with Nova, or the drawing may have measured nothing, and it may not be one of the files left out. `MAY_LOOK_ALIKE` lists the one file whose two drawings differ by less than shows.
-- **Every file could be drawn.**
+- **Nova with the restore draws everything as Proton does, and Proton with the restore draws it as without.** Files that are not drawn the same each time are left out. What is listed beside the files includes a web page's own content and a site's own icon, so that a rule that reaches too far fails here.
+- **Everything that asks for the pref is measured.** It has to look different with Nova, or the drawing may have measured nothing, and it may not be one of the files left out. `MAY_LOOK_ALIKE` lists the one file whose two drawings differ by less than shows.
+- **Nothing else looks different with Nova.**
+- **Everything could be drawn.**
 
 One state is enough: the document that an icon is knows nothing of the window's density, and no file that asks for the pref asks for the colour scheme.
 
@@ -60,11 +61,11 @@ On hosted runners with the 161.0 release (2026-11-29), as elements with differen
 
 The first numbers count every element Nova changes, those in a part left to Nova included (57 of the 331 with the results open on Linux). The numbers after "to" leave such parts out, where the list of results stays Nova's altogether, with elements that Proton does not have. Outside them, what remains are the elements of `NOT_RESTORED`. The restore changes nothing on Proton and moves no box that Nova had not moved. With the token part alone, 67 to 73 elements remained in the idle window on every system; before reserved colours were taken through style queries, the sidebar's 3 to 5.
 
-Of the 1,154 SVG files on Linux, Nova draws 207 differently and the restore leaves none of them so; 21 are left out, none of which asks for the pref (local run, 2026-11-30). Five wrong versions of the rules each fail there: no rules, only on `g` elements, only under `chrome://`, showing both drawings, and hiding every group.
+Of the 1,154 SVG files on Linux, Nova draws 207 differently and the restore leaves none of them so; 21 are left out, none of which asks for the pref (local run, 2026-11-30). Ten wrong versions of the rules each fail there: no rules, without `resource://` or `page-icon:`, with `data:` as well, without any limit to a URL in two forms, for one of the classes alone, only on `g` elements, showing both drawings, and hiding every group.
 
 ## What the check cannot see
 
-- **Whether an icon is the one Proton has in that place.** The icons are drawn file by file. Which file an element names in CSS is in its computed style and so in the captures, as far as they go. Which file an `<img>` names is not: an icon that a script chooses differently with Nova goes unseen, and is behaviour the restore cannot change.
+- **Whether an icon is the one Proton has in that place.** The icons are drawn file by file. Which file an element names in CSS is in its computed style and so in the captures, as far as they go. Which file an `<img>` names is not: an icon that a script chooses differently with Nova goes unseen, and is behaviour the restore cannot change. In one review on Linux the restored main window, with about 20 extra buttons and the bookmarks toolbar, showed no pixel that differs from Proton's (reported).
 - **Colours inside a part left to Nova, on Windows and macOS.** Nearly every element of the results list has another text colour there than on Nova, inherited from the restored surroundings, so the third exception above lets any change of a text, background or border colour inside the list pass. On Linux the surroundings keep their text colour and no colour in the list may change: red rows injected into the stylesheet fail there (tested).
 - **A scene shows little beyond itself.** Of the elements Nova changes with the URL bar's results open, only 8 outside the list differ in a way the idle window does not show; the scene reads no further stylesheet.
 - **Only four scenes are captured** ([measurement](measurement.md)). The property rules are derived for every state of the window but checked in these. Every defect an independent review found was outside the idle window, which is why the URL-bar and split-view scenes exist: a notification bar in split view that lost its borders and background, an element in the open URL bar that an inline style should have hidden, and rows of the open URL bar's results broken into three lines. Put back one at a time on Linux, each fails its scene while the idle window passes: the first fails split view, and the broken rows fail the URL-bar scene whether the list is no longer left to Nova at all or only the property part reaches into it. The hidden element is now prevented twice, by leaving alike declarations be and by leaving the results to Nova, so undoing only the first of those goes unseen.

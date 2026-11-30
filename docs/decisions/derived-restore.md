@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision
 title: How the restore is derived
-description: The restore is generated mechanically from the stylesheets of a running pinned Firefox 161 by replaying Proton's own declarations, on each system's own runner, with icons switched inside Firefox's own files; read before changing what the generator reads, how it overrides Nova, or what it leaves alone.
+description: The restore is generated mechanically from the stylesheets of a running pinned Firefox 161 by replaying Proton's own declarations, on each system's own runner, with Proton's icons drawn anew on Firefox's files; read before changing what the generator reads, how it overrides Nova, or what it leaves alone.
 decision_status: active
 status: stable
 ---
@@ -34,7 +34,7 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 - **Only the elements concerned.** The replayed rules reach only elements that some pref-dependent declaration names, because an important declaration of a user stylesheet also beats inline styles and animations.
 - **What the restore keeps away from.** Where Proton's rule cannot be stated exactly, or the generator could not read what it would undo, or Proton's rules do not fit what Nova's script builds, the restore leaves those elements as Nova has them instead of guessing. The cases are listed in [restore generation](../topics/restore-generation.md).
 - **Refuse what is not modelled.** The generator fails on a form it does not know instead of leaving it out, and reports what it could not carry over.
-- **Icons are switched inside Firefox's own files, and none are shipped** (agent's choice, 2026-11-30, in place of the icon remaps to bundled Proton SVGs agreed on 2026-11-28). The files that differ hold both drawings, and `userContent.css` applies inside an SVG image ([user stylesheets](../topics/user-stylesheets.md)), so one pair of rules shows Proton's in all of them, with nothing to look up per icon. It needs no second pref, no licence question arises, and it reaches such a file wherever it is shown, as the pref does. The rules are not derived; the check, which draws every SVG file, carries them.
+- **The restore carries all of Proton's drawings and draws them anew** on the file the browser has, in `userContent.css`, which applies inside an SVG image ([user stylesheets](../topics/user-stylesheets.md)). Decided by the owner on 2026-11-30, who did not want to rely on what Mozilla leaves in the files and expects it to be cleaned up: one mechanism for every icon, with no rule that only shows a drawing the file still has, and a shipped file only for an icon that cannot be drawn anew. For the tag icon the faint tint is left out instead; whether the owner prefers a shipped file for that one is an open question ([roadmap](../roadmap.md)). It replaces the icon remaps to bundled Proton SVGs agreed on 2026-11-28, and an agent's interim rule that showed the drawings in Firefox's files. It needs no second pref, and it reaches such a file wherever it is shown, as the pref does. The drawings are Firefox's, so the sheet is under the same licence as they are ([licences](licence.md)).
 - **No rule conditional on `browser.nova.enabled` in the output.** Such a rule would be invisible to the check that the restore changes nothing on Proton, and the pref means nothing on later versions.
 - **Generation runs in CI, on each system's own hosted runner,** in the job that verifies that build (owner decided 2026-11-29). A developer machine therefore produces the Linux restore only. The restore is built separately for each supported Firefox version ([later targets](later-targets.md)).
 
@@ -44,12 +44,13 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 - An inline style or an animation on an element the restore reaches loses to it. This is checked only in the states the [restore check](../topics/restore-check.md) measures.
 - The list of results under the URL bar, the tab-group editor's order, and some rules inside components are not restored ([project topic](../topics/project.md)).
 - The restore depends on how Firefox treats user stylesheets, including one behaviour that contradicts the CSS specification; see [user stylesheets](../topics/user-stylesheets.md).
-- The icons depend on Mozilla keeping Proton's drawings in the files: 202 of 208 still hold them in 163.0a1. Where they are gone, a rule has to give the file Proton's outline, which is not built ([restore generation](../topics/restore-generation.md)).
+- A redrawn icon is off at its edges in some cases, and the tag icon, which has three paints in a file that offers two elements, lacks a faint tint ([restore generation](../topics/restore-generation.md)). What a later build changes about an icon's URL or the paths in it has to be looked up in that build.
 - The restore takes up the profile's `userContent.css` as well as its `userChrome.css`.
 
 ## Material alternatives
 
-- **Shipping Proton's SVG files and pointing every use at them.** It would survive the removal of Proton's drawings, and one could choose where icons change. But every use in every stylesheet and script-built `<img>` has to be found and overridden, documents other than the main window keep Nova's icons, a copied icon stays black without a second pref that users would have to set (reported, for a file in the profile and for `data:`), and each file's licence has to be checked. An independent check of the choice came to the same view.
+- **Shipping Proton's SVG files and pointing every use at them.** Independent of what Mozilla does to the files. But every use in every stylesheet and script-built `<img>` has to be found and overridden, in each version, documents other than the main window keep Nova's icons, and a copied icon stays black without a second pref that users would have to set (reported, for a file in the profile and for `data:`).
+- **Showing the drawings that Firefox's files still hold.** Two rules for all icons, and exact. It works in 162 and 163 for 202 of the 208, and fails for each drawing that Mozilla removes, which it was seen to do.
 - **Computed token values on the root,** and **rules copied from the files without a probe:** see the table above.
 - **Stating each replayed rule with its own list of the elements concerned:** the stylesheet came to 40 MB.
 - **`@scope` in place of nesting** for the replayed rules: about twice as slow to restyle.

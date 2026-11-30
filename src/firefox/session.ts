@@ -72,6 +72,7 @@ export async function withBrowser<Result>(
   config: BrowserConfig,
   use: (client: MarionetteClient) => Promise<Result>,
 ): Promise<Result> {
+  const started = Date.now();
   const firefox = await launchFirefox({
     binary,
     platform,
@@ -97,7 +98,11 @@ export async function withBrowser<Result>(
   } catch (error) {
     const { restore, scene, ...state } = config;
     const what = { ...state, restore: restore?.marker ?? "none", scene: scene !== undefined };
-    console.error(`--- Firefox failed as ${JSON.stringify(what)}; its output ---`);
+    // Of several browsers at once, only the first failure reaches whoever waits.
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(
+      `--- Firefox failed as ${JSON.stringify(what)} after ${Date.now() - started} ms: ${reason}; its output ---`,
+    );
     console.error(firefox.output());
     throw error;
   } finally {

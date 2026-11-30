@@ -4,7 +4,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
-import { captureIcons } from "./capture/icons.ts";
+import { captureFiles, captureIcons, urlInFolder, withoutProton } from "./capture/icons.ts";
 import {
   type Comparison,
   countElements,
@@ -16,9 +16,10 @@ import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
+import { deriveIconRestore, nameOf } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
-import { assessIcons } from "./verify/icons.ts";
+import { assessIcons, checkStripped, describeIcons } from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
@@ -37,7 +38,7 @@ await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
 const derived = deriveRestore(probe);
 const restore = await writeRestore(join(outDir, "chrome"), derived.sheets);
 await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
-const { tokens, properties } = derived.report;
+const { tokens, properties, icons: redraws } = derived.report;
 
 const problems: string[] = [];
 const summary: Record<string, unknown> = {
@@ -65,7 +66,7 @@ summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
 
 // The icons, in one state: the document that an icon is knows nothing of the
-// window's density, and no icon that Nova changes asks for the colour scheme.
+// window's density, and asks for the colour scheme only for what is not drawn.
 const drawn = (nova: boolean, restored: boolean) =>
   captureIcons(binary, platform, {
     density: "normal",
@@ -85,8 +86,8 @@ const iconEvidence = {
   protonRestored: protonRestoredIcons,
   novaRestored: novaRestoredIcons,
 };
-// Everything drawn, for the names that a problem leaves out.
-await writeFile(join(outDir, "icons.json"), JSON.stringify(iconEvidence, null, 1));
+// How far everything drawn is off, for the names that a problem leaves out.
+await writeFile(join(outDir, "icons.json"), JSON.stringify(describeIcons(iconEvidence), null, 1));
 const icons = assessIcons(iconEvidence);
 problems.push(...icons.problems.map((problem) => `icons: ${problem}`));
 const fileNames = new Set(
@@ -98,7 +99,60 @@ summary.icons = {
   filesNotCompared: icons.unsteady.length,
   otherThingsDrawn: protonIcons.length - fileNames.size,
   stillDifferent: icons.remaining.length,
+  redrawn: Object.keys(redraws.redrawn).length,
+  notRedrawn: redraws.notRedrawn,
+  faintLeftOut: redraws.faintLeftOut,
 };
+
+// The icons as they will be once Mozilla has removed Proton's drawings: the
+// same files without them, drawn by the same rules. What the restore does must
+// not depend on anything of Proton's being left in them.
+const strippedDir = join(outDir, "stripped");
+await mkdir(strippedDir, { recursive: true });
+// Each in a folder of its own, since several have the same name.
+const strippedNames = probe.icons.map(({ url }, index) => `${index}/${nameOf(url)}`);
+for (const [index, source] of probe.icons.entries()) {
+  await mkdir(join(strippedDir, String(index)), { recursive: true });
+  await writeFile(join(strippedDir, strippedNames[index] ?? ""), withoutProton(source.root));
+}
+const strippedRestore = await writeRestore(join(outDir, "stripped-chrome"), {
+  chrome: [],
+  content: [
+    deriveIconRestore(
+      probe.icons.map((source, index) => ({
+        ...source,
+        url: urlInFolder(strippedNames[index] ?? ""),
+      })),
+    ).part,
+  ],
+});
+const drawStripped = (restored: boolean) =>
+  captureFiles(
+    binary,
+    platform,
+    {
+      density: "normal",
+      scheme: "light",
+      nova: true,
+      ...(restored ? { restore: strippedRestore } : {}),
+    },
+    strippedDir,
+    strippedNames,
+  );
+const [stripped, strippedRestored] = await allEnded([drawStripped(false), drawStripped(true)]);
+const drawingsOf = (icons: typeof protonIcons) => {
+  const drawings = new Map(icons.map((icon) => [icon.name, icon.drawing]));
+  return probe.icons.map((source) => drawings.get(source.url) ?? "");
+};
+problems.push(
+  ...checkStripped({
+    names: probe.icons.map((source) => source.url),
+    proton: drawingsOf(protonIcons),
+    nova: drawingsOf(novaIcons),
+    stripped,
+    restored: strippedRestored,
+  }).map((problem) => `icons without Proton's drawings: ${problem}`),
+);
 
 const empty: Comparison = {
   elementsOnlyInA: [],

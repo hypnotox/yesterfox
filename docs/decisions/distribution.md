@@ -8,14 +8,17 @@ status: draft
 
 # Decision: output and distribution
 
-Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29). Not yet in effect: the generator writes the folder, but nothing is published and no site exists.
+Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30). Not yet in effect: the generator writes the folder, but nothing is published and no site exists.
 
 ## Decision and rationale
 
 - **The output is a folder, not one file.** Icons cannot be restyled from CSS, so the download is a `chrome/` folder (`userChrome.css` plus assets) for the Firefox profile. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
 - **Installation stays manual.** Users install the folder by hand; there is no extension.
 - **Distribution is a static site on GitHub Pages,** with no backend. It offers the downloads with install instructions per operating system.
-- **One download per supported Firefox version,** at least the current release and the current beta, built by the pipeline and not in the user's browser.
+- **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline and not in the user's browser.
+- **Developer Edition and Nightly first.** The owner expects the first users there: from 162 the pref is locked on, so people on those channels already have Nova without a way back, and have complained, while release users still have the pref until 162. So the first downloads are for Developer Edition and Nightly, with the current release following (agent's choice, from that expectation).
+- **A release is a tag.** Creating the tag triggers the build of the site, so every download comes from one commit. Creating a tag needs the owner's confirmation ([branches and merging](branching.md)).
+- **Installed themes keep their colours.** The restore must not take away what a theme sets, since many people use one. This is a condition of the first release, not a known limitation to publish.
 - **State what cannot be restored.** Publish a "not restorable" list alongside the download and keep it accurate as the project learns more. It also holds behaviours no check can measure.
 
 ## Why not an extension
@@ -26,4 +29,6 @@ Checked in the 161.0 release build on 2026-11-29. An ordinary theme can set 42 c
 
 - A second pref, `svg.context-properties.content.enabled = true`, is reported to be needed for bundled icons to take the toolbar colour. Confirm it on the pinned release build when icons are built.
 - Flatpak and Snap keep profiles in different locations; the install instructions need to cover them.
-- Installed themes lose some colours under the restore; the owner decides how the generator keeps them before the first release ([roadmap](../roadmap.md)).
+- How the generator keeps the colours of installed themes is not designed; today they lose some ([roadmap](../roadmap.md)).
+- Developer Edition and Nightly use profiles of their own; the install instructions need to say how to find the right one.
+- GitHub's `github-pages` environment lets only the default branch deploy unless told otherwise, so a build started by a tag may need that setting changed. Check it when the site is built.

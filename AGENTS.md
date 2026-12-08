@@ -2,7 +2,7 @@
 
 Yesterfox generates and verifies a `userChrome` restore of the previous Firefox look ("Proton") for current Firefox ("Nova"). Nothing is published yet. The project is public and agent-managed: agents implement, review, merge, and release, and the owner steps in only on problems. Own the project's ongoing correctness as well as the change at hand; automated verification is its main defence, because nobody uses the result daily.
 
-This repository uses the AWF workflow skills (also readable as `./awf docs <page>`): at the start of work, run `./awf resolve` for the paths you will change and read every returned topic; load applicable `awf-*` skills as work enters their scope, including `awf-completion` for every change to tracked files, even small fixes. When authoring Markdown under `docs/`, follow `./awf docs knowledge`.
+This repository uses the AWF workflow skills (or `./awf docs <page>` when native skills are unavailable): at the start of work, run `./awf resolve` for the paths you work on and read every returned topic; load applicable `awf-*` skills as work enters their scope—including `awf-completion` for every change to tracked files, even small fixes. When authoring Markdown under `docs/`, follow `./awf docs knowledge`.
 
 ## Repository rules
 

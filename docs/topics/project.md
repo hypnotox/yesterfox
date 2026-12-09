@@ -16,11 +16,11 @@ Nothing is published yet. What is done, what is next, and what is undecided are 
 
 | Step | What it does | Code | Topic |
 |---|---|---|---|
-| Builds | Downloads the hash-pinned Firefox 161.0 for this system and starts it headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
+| Builds | Downloads the hash-pinned Firefox 161.0 and the target, 162.0, for this system and starts them headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
 | Capture and compare | Records the box and computed standard properties of every element of the main window, in the idle window and in other scenes, and lists the differences between two captures; draws every SVG file of the build | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
 | Instrument check | Proves on the reference build that the instrument measures something, repeatably and completely (`npm run verify:reference`) | `src/verify/instrument.ts`, `reference/` | [Measurement](measurement.md) |
 | Generate | Reads the stylesheets the running browser loads and derives `userChrome.css` from them, and `userContent.css` from the icons that differ | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
-| Restore check | Installs the generated restore in the reference build and judges what it does there (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/target.ts`, `src/verify/accepted.ts`, `src/verify/loaded.ts`, `src/verify/icons.ts`, `src/verify/discovery.ts` | [Restore check](restore-check.md) |
+| Restore check | Installs the generated restore in the reference build and in the target, Firefox 162.0, and judges what it does in each (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/target.ts`, `src/verify/accepted.ts`, `src/verify/loaded.ts`, `src/verify/icons.ts`, `src/verify/discovery.ts` | [Restore check](restore-check.md) |
 | Publish | Builds the site from every system's checked restore, with a zip per system, the install instructions, and the "not restorable" list (`npm run site`); a release tag deploys it | `src/site/`, `src/build-site.ts`, `.github/workflows/release.yml` | [Publication](publication.md) |
 
 Each system's hosted runner generates and verifies its own restore; a developer machine does so for Linux only. A change to the generator or to a check is therefore verified only once the Reference workflow has passed for the pushed commit on all three systems ([automation](automation.md)): Nova changes other things on Windows and macOS than on Linux, and Firefox has rejected a generated rule on Windows alone.

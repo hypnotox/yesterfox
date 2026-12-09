@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import type { Platform } from "../firefox/pins.ts";
 import { type BrowserConfig, SCRIPT_TIMEOUT_MS, withBrowser } from "../firefox/session.ts";
 import { themeIdOf } from "../firefox/themes.ts";
@@ -20,6 +21,8 @@ const SETTLE_BUDGET_MS = (SCRIPT_TIMEOUT_MS * 3) / 4;
  * with the standard ones, and `mark` is a selector for elements to mark,
  * with everything inside them. `recordDeclared` also records what the rules
  * that apply to each element declare (`declared`), for `novaDeclared`.
+ * `screenshot` names a PNG file to write a picture of the window to, taken
+ * once the window has settled, for a person to look at.
  */
 export async function captureWindow(
   binary: string,
@@ -27,10 +30,13 @@ export async function captureWindow(
   config: BrowserConfig,
   alsoRecord: readonly string[] = [],
   mark = "",
-  { recordDeclared = false }: { readonly recordDeclared?: boolean } = {},
+  {
+    recordDeclared = false,
+    screenshot,
+  }: { readonly recordDeclared?: boolean; readonly screenshot?: string } = {},
 ): Promise<Capture> {
-  const capture = await withBrowser(binary, platform, config, (client) =>
-    client.executeScript(snapshotWhenStable, [
+  const { capture, picture } = await withBrowser(binary, platform, config, async (client) => {
+    const capture = await client.executeScript(snapshotWhenStable, [
       SETTLE_INTERVAL_MS,
       SETTLE_REPEATS,
       SETTLE_BUDGET_MS,
@@ -38,10 +44,19 @@ export async function captureWindow(
       [...alsoRecord],
       mark,
       recordDeclared,
-    ]),
-  );
+    ]);
+    if (screenshot === undefined) return { capture };
+    // In the chrome context, a picture of the whole window as drawn.
+    const reply = (await client.send("WebDriver:TakeScreenshot", {
+      full: false,
+      hash: false,
+      scroll: false,
+    })) as { value: string };
+    return { capture, picture: Buffer.from(reply.value, "base64") };
+  });
 
   checkState(config, capture.state);
+  if (screenshot !== undefined && picture) await writeFile(screenshot, picture);
   const keys = new Set<string>();
   for (const { key } of capture.elements) {
     if (keys.has(key)) throw new Error(`Two captured elements share the key ${key}.`);

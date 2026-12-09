@@ -1,10 +1,12 @@
 // Generates the restore from the pinned reference build on this machine and
-// checks, in each scene and state, what it does to that build, and what it
-// does to the icons of the target build.
+// checks, in each scene and state and on the icons, what it does to that build
+// and to the target build. What it finds on the target also goes to
+// target-<version>/, whose summary says whether the target passed.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
+import { novaDeclared } from "./capture/declared.ts";
 import {
   captureFiles,
   captureIcons,
@@ -13,6 +15,7 @@ import {
   urlInFolder,
   withoutProton,
 } from "./capture/icons.ts";
+import type { Capture } from "./capture/model.ts";
 import {
   type Comparison,
   countElements,
@@ -28,7 +31,14 @@ import { deriveIconRestore, locateIcons, nameOf, withTargetUrls } from "./genera
 import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
-import { ACCEPTED, type AcceptedKind, accepting, staleEntries, usage } from "./verify/accepted.ts";
+import {
+  ACCEPTED,
+  type AcceptedKind,
+  accepting,
+  type Run,
+  staleEntries,
+  usage,
+} from "./verify/accepted.ts";
 import { discover } from "./verify/discovery.ts";
 import {
   assessIcons,
@@ -40,6 +50,7 @@ import {
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { statesIn } from "./verify/states.ts";
+import { assessTarget } from "./verify/target.ts";
 
 const root = join(import.meta.dirname, "..");
 const platform = currentPlatform();
@@ -99,6 +110,25 @@ const loaded = await withBrowser(
 const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
 summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
+
+// The target is judged by everything below that names it. Its problems go to
+// its own summary, which is what offers the version to users (src/site), and
+// fail the run along with the reference build's.
+const targetVersion = targetPin.version;
+const targetProblems: string[] = [];
+// The same stylesheet, loaded by the target. The longhands are the reference
+// build's: those of the target are not recorded.
+const loadedInTarget = await withBrowser(
+  targetBinary,
+  platform,
+  { nova: true, density: "normal", scheme: "light", restore },
+  (client) => client.executeScript(loadedUserChrome, []),
+);
+targetProblems.push(
+  ...checkLoaded(written, loadedInTarget, probe.longhands).map(
+    (problem) => `loaded in ${targetVersion}: ${problem}`,
+  ),
+);
 
 // What the target's own stylesheets hold that the restore was not made for,
 // read with Nova on, which the target cannot turn off. A report that never
@@ -232,26 +262,54 @@ let passingOutputShown = false;
 // check asks only about what is not put back.
 const usedAccepted = new Set<string>();
 const askedKind: AcceptedKind = "notRestored";
+// On the target every kind is asked about, so each is held to the stale rule.
+const usedInTarget = new Set<string>();
+const targetKinds: readonly AcceptedKind[] = ["notRestored", "gone", "novaNew"];
+// Drift on a property that a Nova rule only the target has sets fails unless
+// an accepted difference takes it: the owner's answer (2026-12-09).
+const GATE_NOVA_NEW = true;
+const targetCounts: Record<string, unknown> = {};
+let targetBuildId: string | undefined;
+// Pictures of every scene in the default state, for a person to look at:
+// numbers can hide a broken layout.
+const shotsDir = join(outDir, "shots");
+await mkdir(shotsDir, { recursive: true });
+const isOf = (capture: Capture, version: string, what: string) => {
+  if (capture.firefox.version !== version) {
+    throw new Error(`${what} is Firefox ${capture.firefox.version}, not the pinned ${version}.`);
+  }
+};
+const settledSlowest = (captures: readonly Capture[]) =>
+  captures
+    .map((each) => each.settled)
+    .reduce((slowest, each) => (each.afterMs > slowest.afterMs ? each : slowest));
 for (const [sceneName, scene] of Object.entries(SCENES)) {
   const known = RESTORED_IN[sceneName];
   if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
   const counts: Record<string, unknown> = {};
+  const countsInTarget: Record<string, unknown> = {};
   for (const [stateName, state] of Object.entries(statesIn(sceneName))) {
-    const capture = (nova: boolean, restored: boolean) =>
+    const shot = (variant: string) =>
+      stateName === "default" ? { screenshot: join(shotsDir, `${sceneName}-${variant}.png`) } : {};
+    const capture = (nova: boolean, restored: boolean, variant: string) =>
       captureWindow(
         binary,
         platform,
         { ...state, nova, ...(scene ? { scene } : {}), ...(restored ? { restore } : {}) },
         derived.tokens,
         BUILT_DIFFERENTLY.join(", "),
+        shot(variant),
       );
     // The four browsers run at once; each waits for its own window to settle.
     const [proton, nova, protonRestored, novaRestored] = await allEnded([
-      capture(false, false),
-      capture(true, false),
-      capture(false, true),
-      capture(true, true),
+      capture(false, false, "proton"),
+      capture(true, false, "nova"),
+      capture(false, true, "proton-restored"),
+      capture(true, true, "nova-restored"),
     ]);
+    for (const each of [proton, nova, protonRestored, novaRestored]) {
+      isOf(each, pin.version, "The reference build");
+    }
     const where = `${sceneName}, ${stateName}`;
     // Once per job, the output of a browser that passed, to compare with that
     // of one that failed: of the first capture after the icons, where four
@@ -285,9 +343,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       elementsMovedByWhatRemains: countElements(assessment.sideEffects),
       // Four browsers at once take long on a slow machine, and a window that
       // has not settled in its time fails the check.
-      slowestToSettle: [proton, nova, protonRestored, novaRestored]
-        .map((each) => each.settled)
-        .reduce((slowest, each) => (each.afterMs > slowest.afterMs ? each : slowest)),
+      slowestToSettle: settledSlowest([proton, nova, protonRestored, novaRestored]),
     };
     await writeFile(
       join(outDir, `remaining-${sceneName}-${stateName}.json`),
@@ -297,8 +353,94 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
         1,
       ),
     );
+
+    // The target in the same scene and state, without and with the restore,
+    // judged against the reference build's Proton and Nova of this batch. A
+    // batch of its own, so that no more browsers run at once than before.
+    const captureTarget = (restored: boolean) =>
+      captureWindow(
+        targetBinary,
+        platform,
+        { ...state, nova: true, ...(scene ? { scene } : {}), ...(restored ? { restore } : {}) },
+        derived.tokens,
+        BUILT_DIFFERENTLY.join(", "),
+        {
+          recordDeclared: !restored,
+          ...shot(restored ? `${targetVersion}-restored` : targetVersion),
+        },
+      );
+    const [target, targetWithRestore] = await allEnded([captureTarget(false), captureTarget(true)]);
+    for (const each of [target, targetWithRestore]) {
+      isOf(each, targetVersion, "The target");
+      targetBuildId ??= each.firefox.buildId;
+      if (each.firefox.buildId !== targetBuildId) {
+        throw new Error(
+          `Two captures of ${targetVersion} name other builds: ${targetBuildId} and ${each.firefox.buildId}.`,
+        );
+      }
+    }
+    const judged = assessTarget(
+      {
+        proton,
+        nova,
+        target,
+        targetRestored: targetWithRestore,
+        novaDeclared: novaDeclared(target),
+      },
+      known,
+      ACCEPTED,
+      { platform, version: targetVersion, scene: sceneName },
+      { gateNovaNew: GATE_NOVA_NEW },
+    );
+    for (const use of judged.usedAccepted) usedInTarget.add(use);
+    targetProblems.push(
+      ...judged.problems.map((problem) => `${where}, target ${targetVersion}: ${problem}`),
+    );
+    const inTarget = (name: string) => join(targetDir, `${name}-${sceneName}-${stateName}.json`);
+    if (judged.evidence.length > 0) {
+      await writeFile(inTarget("problems"), JSON.stringify(judged.evidence, null, 1));
+    }
+    const {
+      remaining,
+      sideEffects,
+      unjudged,
+      novaNew,
+      putBackOverDrift,
+      restoredUnjudged,
+      tokensOffProton,
+      drift,
+    } = judged;
+    await writeFile(
+      inTarget("remaining"),
+      JSON.stringify(
+        {
+          remaining,
+          sideEffects,
+          unjudged,
+          novaNew,
+          putBackOverDrift,
+          restoredUnjudged,
+          tokensOffProton,
+        },
+        null,
+        1,
+      ),
+    );
+    await writeFile(inTarget("drift"), JSON.stringify(drift, null, 1));
+    countsInTarget[stateName] = {
+      elementsNovaChanges: countElements(own(judged.scope)),
+      elementsStillDifferent: countElements(remaining),
+      elementsChangedThatNovaHadNot: countElements(sideEffects),
+      elementsUnjudged: countElements(unjudged),
+      elementsWithNovaNewDrift: countElements(novaNew),
+      drift: drift.groups.reduce((sum, group) => sum + group.count, 0),
+      putBackOverDrift: putBackOverDrift.length,
+      restoredUnjudged: restoredUnjudged.length,
+      slowestToSettle: settledSlowest([target, targetWithRestore]),
+    };
   }
   summary[sceneName] = counts;
+  targetCounts[sceneName] = countsInTarget;
 }
 
 // The icons in the target, last, away from the scenes, where browsers once
@@ -338,8 +480,8 @@ const targetCheck = checkTargetIcons({
   proton: new Map(protonIcons.map((icon) => [icon.name, icon.drawing])),
   standIn: bySource(standIn),
 });
-problems.push(
-  ...targetCheck.problems.map((problem) => `icons in ${targetPin.version}: ${problem}`),
+targetProblems.push(
+  ...targetCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`),
 );
 const namedBefore = new Map(probe.icons.map((source) => [source.url, source]));
 const urlsAdded = iconSources.flatMap((source) => {
@@ -359,23 +501,50 @@ await writeFile(
   JSON.stringify({ urlsAdded, ...targetCheck.report }, null, 1),
 );
 
-const ran = {
+// The stale rule per build: an entry is stale only on a build it names.
+const stale = (used: ReadonlySet<string>, ran: Run) =>
+  staleEntries(ACCEPTED, used, ran).map(
+    ({ entry, name }) =>
+      `accepted differences: ${entry.key}${name ? ` ${name}` : ""} is accepted on ${platform} ${ran.version} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,
+  );
+const ran: Run = {
   platform,
   version: pin.version,
   scenes: Object.keys(SCENES),
   kinds: [askedKind],
 };
-for (const { entry, name } of staleEntries(ACCEPTED, usedAccepted, ran)) {
-  problems.push(
-    `accepted differences: ${entry.key}${name ? ` ${name}` : ""} is accepted on ${platform} ${pin.version} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,
-  );
-}
+problems.push(...stale(usedAccepted, ran));
 await writeFile(
   join(outDir, "accepted-used.json"),
   JSON.stringify({ [pin.version]: usage(ACCEPTED, usedAccepted, ran) }, null, 1),
 );
+const ranInTarget: Run = { ...ran, version: targetVersion, kinds: targetKinds };
+targetProblems.push(...stale(usedInTarget, ranInTarget));
+await writeFile(
+  join(targetDir, "accepted-used.json"),
+  JSON.stringify({ [targetVersion]: usage(ACCEPTED, usedInTarget, ranInTarget) }, null, 1),
+);
 
-summary.problems = problems;
+if (targetBuildId === undefined) throw new Error(`No scene captured ${targetVersion}.`);
+const targetSummary = {
+  platform,
+  version: targetVersion,
+  buildId: targetBuildId,
+  reference: pin.version,
+  restore: restore.marker,
+  gateNovaNew: GATE_NOVA_NEW,
+  ...targetCounts,
+  problems: targetProblems,
+};
+await writeFile(join(targetDir, "summary.json"), JSON.stringify(targetSummary, null, 2));
+summary.target = {
+  version: targetVersion,
+  buildId: targetBuildId,
+  problems: targetProblems.length,
+};
+
+// The run fails on the target's problems as on the reference build's.
+summary.problems = [...problems, ...targetProblems];
 await writeFile(join(outDir, "summary.json"), JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 2));
-if (problems.length > 0) process.exitCode = 1;
+if (problems.length > 0 || targetProblems.length > 0) process.exitCode = 1;

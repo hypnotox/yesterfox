@@ -30,7 +30,7 @@ export const THEMED_STATES: Readonly<
 /**
  * The states the restore is checked in, in the scene named `scene`: every
  * one of `STATES`, and those of `THEMED_STATES` that name the scene. The
- * reference build is checked in them, and so is to be a target, as the target
+ * reference build is checked in them, and so is the target, as the target
  * with the theme against the target with the restore and the theme.
  */
 export function statesIn(scene: string): Readonly<Record<string, State>> {

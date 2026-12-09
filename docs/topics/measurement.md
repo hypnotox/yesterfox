@@ -54,7 +54,7 @@ Between two builds a key can name two different elements: an element that one bu
 - in a group of same-tag siblings whose size differs, every sibling from the first position whose hints differ. A sibling before that stays paired only while no sibling at or after that position shares its hint in either build, since the insertion could otherwise be in front of it. With hints that are all alike, or only tag names, the whole group is unpaired;
 - every key inside an unpaired one, through `/` or `>>`.
 
-A key made from an id is never unpaired by its hint; one whose tag changed is listed as retagged. It is meant for 161 with Nova against the target, both with Nova on, since Proton and Nova may differ in an l10n id within one build; no check calls it yet. A hint beside the keys, rather than keys made from attributes, was chosen so that every recorded list, sentinel, and key named in an accepted difference stays valid.
+A key made from an id is never unpaired by its hint; one whose tag changed is listed as retagged. It is meant for 161 with Nova against the target, both with Nova on, since Proton and Nova may differ in an l10n id within one build; `assessTarget` calls it that way ([restore check](restore-check.md)). A hint beside the keys, rather than keys made from attributes, was chosen so that every recorded list, sentinel, and key named in an accepted difference stays valid.
 
 Between 161 and 162.0 with Nova, in the default state on Linux, it unpaired 11 keys in the idle window, the URL bar's results, and the sidebar, and 13 in split view (tested 2026-12-09):
 

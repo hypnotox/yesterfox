@@ -26,7 +26,7 @@ npm ci
 npm run check              # lint, type check, tests, docs check
 npm run format             # apply formatting and safe lint fixes
 npm run verify:reference   # check the measuring instrument against Firefox 161.0
-npm run verify:restore     # generate the restore from Firefox 161.0 and check it there
+npm run verify:restore     # generate the restore from Firefox 161.0, check it there and on 162.0
 npm run site -- --from <folder>  # build the site into out/site from a Reference run's artifacts
 ```
 

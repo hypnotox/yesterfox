@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Agreed with the owner on 2026-11-28, after an independent check tested the verification design. Not yet in effect: every check so far runs on Firefox 161 with Nova on, which is a test bed and not a version anyone needs the restore for.
+Agreed with the owner on 2026-11-28, after an independent check tested the verification design. Partly in effect: the restore check judges the restore on the first target, 162.0, from the four captures below, but the restore does not pass there yet, nothing is published, and nothing runs against Beta or Nightly.
 
 ## Context
 

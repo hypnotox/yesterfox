@@ -1,0 +1,93 @@
+name: Release
+
+# Publishes a release when its tag is pushed: runs the whole Reference
+# workflow on the tagged commit, and only if every system passes and the site
+# is built from their restores, deploys that site to GitHub Pages and attaches
+# its downloads to a GitHub release of the tag. Every published file comes
+# from the tagged commit. Creating a tag needs the owner's confirmation.
+#
+# The repository's Pages source must be "GitHub Actions", and the
+# github-pages environment must allow the tag (docs/topics/publication.md).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # A release is of what main holds, never of a branch that was not merged.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check that main contains the tagged commit
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+  verify:
+    needs: guard
+    permissions:
+      contents: read
+    uses: ./.github/workflows/reference.yml
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download the site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - name: Upload the site for Pages
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  release:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site
+      - name: Attach the downloads to the tag's release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_URL: ${{ needs.deploy.outputs.page_url }}
+        # A re-run of a failed job replaces the files of the release it made.
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" site/downloads/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" site/downloads/*.zip --verify-tag \
+              --repo "$GITHUB_REPOSITORY" --title "Yesterfox $GITHUB_REF_NAME" \
+              --notes "Install instructions, and what the restore cannot bring back: $PAGE_URL. The files are licensed under the Mozilla Public License 2.0; the licence text is in each zip."
+          fi

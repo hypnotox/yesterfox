@@ -15,7 +15,8 @@
     "test": "vitest run",
     "check": "npm run lint && npm run typecheck && npm test && ./awf check",
     "verify:reference": "node src/verify-reference.ts",
-    "verify:restore": "node src/verify-restore.ts"
+    "verify:restore": "node src/verify-restore.ts",
+    "site": "node src/build-site.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

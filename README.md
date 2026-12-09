@@ -11,7 +11,7 @@ Yesterfox is an independent project for Firefox. It is not affiliated with or en
 - The reference is Firefox 161 with Nova switched off, the last release where both designs can be compared with nothing else changed.
 - A generator derives the restore from that reference's own stylesheets: design tokens, and rules for what tokens do not cover. Proton's icons are drawn anew from the same Firefox.
 - A test harness drives headless Firefox, measures the browser UI, and checks that Nova plus the restore matches the reference.
-- The result is a `chrome/` folder for the Firefox profile, published with install instructions for Linux, Windows, and macOS.
+- The result is a `chrome/` folder for the Firefox profile, one per system, to be published at https://hypnotox.github.io/yesterfox/ with install instructions for Linux, Windows, and macOS.
 
 Some of Nova is behaviour rather than styling, and CSS cannot undo it. Yesterfox will publish what it cannot restore alongside the download.
 
@@ -27,6 +27,7 @@ npm run check              # lint, type check, tests, docs check
 npm run format             # apply formatting and safe lint fixes
 npm run verify:reference   # check the measuring instrument against Firefox 161.0
 npm run verify:restore     # generate the restore from Firefox 161.0 and check it there
+npm run site -- --from <folder>  # build the site into out/site from a Reference run's artifacts
 ```
 
 TypeScript files run directly under Node, with no build step.
@@ -35,4 +36,4 @@ TypeScript files run directly under Node, with no build step.
 
 Yesterfox's own code is licensed under [AGPL-3.0-only](LICENSE).
 
-The restore that Yesterfox ships, and the Firefox CSS and icons it is derived from, are licensed under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). The licence text will sit next to those files once they are added.
+The restore that Yesterfox ships, and the Firefox CSS and icons it is derived from, are licensed under the [Mozilla Public License 2.0](LICENSE-MPL-2.0). Each download holds a copy of that licence.

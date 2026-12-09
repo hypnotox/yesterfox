@@ -68,10 +68,13 @@ export interface Used {
   readonly movedUrls: readonly MovedUrl[];
 }
 
-export interface AcrossBuilds extends Comparison {
+export interface AcrossBuilds {
+  /** The comparison, with what `known` and the moved URLs account for left out. */
+  readonly comparison: Comparison;
   /**
    * Keys both builds hold that may name different elements. They are in
-   * both only-lists as well, and nothing is compared on them.
+   * both only-lists of the comparison as well, and nothing is compared on
+   * them.
    */
   readonly unpaired: Unpaired;
   readonly used: Used;
@@ -98,20 +101,28 @@ export function inEffect<Row extends Grounds>(rows: readonly Row[], version: str
  *   pairs where the target's URL is known to load what the reference
  *   build's did.
  *
- * Differences keep both captures' values as they are.
+ * Differences keep both captures' values as they are. A target URL given
+ * as moved from two places throws.
  */
 export function compareAcrossBuilds(
   reference: Capture,
   target: Capture,
   known: Known,
-  movedUrls: ReadonlyMap<string, string>,
+  movedUrls: readonly MovedUrl[],
 ): AcrossBuilds {
   const version = target.firefox.version;
+  const movedFrom = new Map<string, MovedUrl>();
+  for (const moved of movedUrls) {
+    if (movedFrom.has(moved.target)) {
+      throw new Error(`${moved.target} is given as moved more than once`);
+    }
+    movedFrom.set(moved.target, moved);
+  }
   const used = {
     values: new Set<ValueRename>(),
     properties: new Set<PropertyChange>(),
     mayPair: new Set<MayPair>(),
-    movedUrls: new Map<string, string>(),
+    movedUrls: new Set<MovedUrl>(),
   };
 
   const recordedByReference = new Set(reference.properties);
@@ -154,32 +165,34 @@ export function compareAcrossBuilds(
     return row !== undefined;
   };
   const isMove = (d: Difference) => {
-    const moves: [string, string][] = [];
+    const moves: MovedUrl[] = [];
     const asReference = d.b.replace(URL_IN_VALUE, (whole, url: string) => {
-      const before = movedUrls.get(url);
-      if (before === undefined) return whole;
-      moves.push([url, before]);
-      return `url("${before}")`;
+      const moved = movedFrom.get(url);
+      if (moved === undefined) return whole;
+      moves.push(moved);
+      return `url("${moved.reference}")`;
     });
     if (moves.length === 0 || asReference !== d.a) return false;
-    for (const [from, to] of moves) used.movedUrls.set(from, to);
+    for (const moved of moves) used.movedUrls.add(moved);
     return true;
   };
 
   return {
-    elementsOnlyInA: onlyIn(reference, comparison.elementsOnlyInA),
-    elementsOnlyInB: onlyIn(target, comparison.elementsOnlyInB),
-    propertiesOnlyInA: comparison.propertiesOnlyInA,
-    propertiesOnlyInB: comparison.propertiesOnlyInB,
-    differences: comparison.differences.filter(
-      (d) => !unpaired.keys.has(d.key) && !isRename(d) && !isMove(d),
-    ),
+    comparison: {
+      elementsOnlyInA: onlyIn(reference, comparison.elementsOnlyInA),
+      elementsOnlyInB: onlyIn(target, comparison.elementsOnlyInB),
+      propertiesOnlyInA: comparison.propertiesOnlyInA,
+      propertiesOnlyInB: comparison.propertiesOnlyInB,
+      differences: comparison.differences.filter(
+        (d) => !unpaired.keys.has(d.key) && !isRename(d) && !isMove(d),
+      ),
+    },
     unpaired,
     used: {
       values: [...used.values],
       properties: [...used.properties],
       mayPair: [...used.mayPair],
-      movedUrls: [...used.movedUrls].map(([from, to]) => ({ target: from, reference: to })),
+      movedUrls: [...used.movedUrls],
     },
   };
 }

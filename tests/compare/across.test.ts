@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareAcrossBuilds, type Known } from "../../src/compare/across.ts";
+import { compareAcrossBuilds, type Known, type MovedUrl } from "../../src/compare/across.ts";
 import { makeCapture } from "../helpers/capture.ts";
 
 const WHY = { reason: "test", evidence: "test" };
@@ -11,7 +11,11 @@ const RENAME = {
   ...WHY,
 };
 const NONE: Known = { values: [], properties: [], mayPair: [] };
-const NO_MOVES = new Map<string, string>();
+const NO_MOVES: readonly MovedUrl[] = [];
+const PIP_MOVED: MovedUrl = {
+  target: "chrome://global/skin/pip.svg",
+  reference: "chrome://browser/skin/pip.svg",
+};
 
 const reference = (...args: Parameters<typeof makeCapture>) =>
   makeCapture(args[0], { ...args[1], version: "161.0" });
@@ -32,7 +36,7 @@ describe("compareAcrossBuilds", () => {
       { ...NONE, values: [RENAME] },
       NO_MOVES,
     );
-    expect(across.differences).toEqual([
+    expect(across.comparison.differences).toEqual([
       { key: "#a", name: "white-space", a: "anchors-visible", b: "anchor-visible" },
       { key: "#b", name: "position-visibility", a: "always", b: "anchor-visible" },
     ]);
@@ -47,7 +51,7 @@ describe("compareAcrossBuilds", () => {
       { ...NONE, values: [RENAME] },
       NO_MOVES,
     );
-    expect(across.differences).toHaveLength(1);
+    expect(across.comparison.differences).toHaveLength(1);
     expect(across.used.values).toEqual([]);
   });
 
@@ -63,12 +67,10 @@ describe("compareAcrossBuilds", () => {
         "#other": image("chrome://global/skin/back.svg"),
       }),
       NONE,
-      new Map([["chrome://global/skin/pip.svg", "chrome://browser/skin/pip.svg"]]),
+      [PIP_MOVED],
     );
-    expect(across.differences.map((d) => d.key)).toEqual(["#other"]);
-    expect(across.used.movedUrls).toEqual([
-      { target: "chrome://global/skin/pip.svg", reference: "chrome://browser/skin/pip.svg" },
-    ]);
+    expect(across.comparison.differences.map((d) => d.key)).toEqual(["#other"]);
+    expect(across.used.movedUrls).toEqual([PIP_MOVED]);
   });
 
   it("keeps a value that differs besides a URL that moved", () => {
@@ -77,10 +79,19 @@ describe("compareAcrossBuilds", () => {
       reference({ "#a": image('url("chrome://browser/skin/pip.svg"), none') }),
       target({ "#a": image('url("chrome://global/skin/pip.svg"), url("x")') }),
       NONE,
-      new Map([["chrome://global/skin/pip.svg", "chrome://browser/skin/pip.svg"]]),
+      [PIP_MOVED],
     );
-    expect(across.differences).toHaveLength(1);
+    expect(across.comparison.differences).toHaveLength(1);
     expect(across.used.movedUrls).toEqual([]);
+  });
+
+  it("refuses a target URL given as moved from two places", () => {
+    expect(() =>
+      compareAcrossBuilds(reference({}), target({}), NONE, [
+        PIP_MOVED,
+        { ...PIP_MOVED, reference: "chrome://browser/skin/other.svg" },
+      ]),
+    ).toThrow(PIP_MOVED.target);
   });
 
   it("puts a key that may name different elements in both only-lists, and compares nothing on it", () => {
@@ -101,9 +112,9 @@ describe("compareAcrossBuilds", () => {
       NONE,
       NO_MOVES,
     );
-    expect(across.elementsOnlyInA).toEqual(["#head/link:2", "#only-161"]);
-    expect(across.elementsOnlyInB).toEqual(["#head/link:2", "#head/link:3"]);
-    expect(across.differences).toEqual([]);
+    expect(across.comparison.elementsOnlyInA).toEqual(["#head/link:2", "#only-161"]);
+    expect(across.comparison.elementsOnlyInB).toEqual(["#head/link:2", "#head/link:3"]);
+    expect(across.comparison.differences).toEqual([]);
     expect(across.unpaired.keys).toEqual(new Set(["#head/link:2"]));
   });
 
@@ -122,7 +133,9 @@ describe("compareAcrossBuilds", () => {
       NO_MOVES,
     );
     expect(across.unpaired.keys).toEqual(new Set());
-    expect(across.differences).toEqual([{ key: "#panel/a:1", name: "color", a: "red", b: "blue" }]);
+    expect(across.comparison.differences).toEqual([
+      { key: "#panel/a:1", name: "color", a: "red", b: "blue" },
+    ]);
   });
 
   it("pairs a key whose hints are a known pair, with what is inside it", () => {
@@ -148,12 +161,12 @@ describe("compareAcrossBuilds", () => {
 
     const known = compare(mayPair.target);
     expect(known.unpaired.keys).toEqual(new Set());
-    expect(known.differences.map((d) => d.key)).toEqual([KEY, `${KEY}/span:1`]);
+    expect(known.comparison.differences.map((d) => d.key)).toEqual([KEY, `${KEY}/span:1`]);
     expect(known.used.mayPair).toEqual([mayPair]);
 
     const other = compare("div[data-l10n-id=something-else]");
     expect(other.unpaired.keys).toEqual(new Set([KEY, `${KEY}/span:1`]));
-    expect(other.differences).toEqual([]);
+    expect(other.comparison.differences).toEqual([]);
     expect(other.used.mayPair).toEqual([]);
   });
 
@@ -164,8 +177,8 @@ describe("compareAcrossBuilds", () => {
       NONE,
       NO_MOVES,
     );
-    expect(across.propertiesOnlyInA).toEqual(["old-thing"]);
-    expect(across.propertiesOnlyInB).toEqual(["new-thing"]);
+    expect(across.comparison.propertiesOnlyInA).toEqual(["old-thing"]);
+    expect(across.comparison.propertiesOnlyInB).toEqual(["new-thing"]);
   });
 
   it("compares a property the target names otherwise under the reference build's name", () => {
@@ -176,9 +189,11 @@ describe("compareAcrossBuilds", () => {
       { ...NONE, properties: [change] },
       NO_MOVES,
     );
-    expect(across.propertiesOnlyInA).toEqual([]);
-    expect(across.propertiesOnlyInB).toEqual([]);
-    expect(across.differences).toEqual([{ key: "#a", name: "old-thing", a: "1", b: "2" }]);
+    expect(across.comparison.propertiesOnlyInA).toEqual([]);
+    expect(across.comparison.propertiesOnlyInB).toEqual([]);
+    expect(across.comparison.differences).toEqual([
+      { key: "#a", name: "old-thing", a: "1", b: "2" },
+    ]);
     expect(across.used.properties).toEqual([change]);
   });
 
@@ -191,7 +206,7 @@ describe("compareAcrossBuilds", () => {
       { ...NONE, properties: [change] },
       NO_MOVES,
     );
-    expect(across.differences).toEqual([]);
+    expect(across.comparison.differences).toEqual([]);
     expect(across.used.properties).toEqual([]);
   });
 });

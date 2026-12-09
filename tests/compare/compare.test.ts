@@ -61,6 +61,24 @@ describe("compareCaptures", () => {
     expect(isEmpty(comparison)).toBe(false);
   });
 
+  it("compares a pseudo-element's properties, and no box, since it has none", () => {
+    const comparison = compareCaptures(
+      makeCapture({
+        "#tab": tab,
+        "#tab::before": { parent: "#tab", style: { color: "red", height: "auto" } },
+      }),
+      makeCapture({
+        "#tab": tab,
+        "#tab::before": { parent: "#tab", style: { color: "red", height: "2px" } },
+        "#tab::after": { parent: "#tab", style: tab.style },
+      }),
+    );
+    expect(comparison.differences).toEqual([
+      { key: "#tab::before", name: "height", a: "auto", b: "2px" },
+    ]);
+    expect(comparison.elementsOnlyInB).toEqual(["#tab::after"]);
+  });
+
   it("matches elements by key, whatever their order", () => {
     const comparison = compareCaptures(
       makeCapture({ "#tab": tab, "#bar": { style: { color: "blue", height: "1px" } } }),
@@ -110,6 +128,21 @@ describe("ownDifferences", () => {
     expect(own.map((d) => d.name)).toEqual(["background-color", "color"]);
   });
 
+  it("counts a change that a pseudo-element inherits from its element at the element", () => {
+    const tab = (color: string) =>
+      makeCapture(
+        {
+          "#tab": { style: { color } },
+          "#tab::before": { parent: "#tab", style: { color } },
+        },
+        spec,
+      );
+    const a = tab("black");
+    expect(ownDifferences(compareCaptures(a, tab("purple")), a)).toEqual([
+      { key: "#tab", name: "color", a: "black", b: "purple" },
+    ]);
+  });
+
   it("keeps equal changes in a property that is not inherited", () => {
     const a = tree("black", "black", "8px");
     const own = ownDifferences(compareCaptures(a, tree("black", "black", "24px")), a);
@@ -156,7 +189,7 @@ describe("unpairedAcrossBuilds", () => {
     ]);
   });
 
-  it("unpairs whatever is inside a shifted element, also in its shadow tree", () => {
+  it("unpairs whatever is inside a shifted element, also in its shadow tree and its pseudo-elements", () => {
     const boxes = (...names: string[]) =>
       elements(
         Object.fromEntries(
@@ -167,6 +200,8 @@ describe("unpairedAcrossBuilds", () => {
               [`${key}/label:1`, undefined],
               [`${key}>>/slot:1`, undefined],
               [`${key}>>#inner`, undefined],
+              [`${key}::before`, undefined],
+              [`${key}/label:1::after`, undefined],
             ];
           }),
         ),
@@ -178,6 +213,8 @@ describe("unpairedAcrossBuilds", () => {
         "#box/hbox:2/label:1",
         "#box/hbox:2>>/slot:1",
         "#box/hbox:2>>#inner",
+        "#box/hbox:2::before",
+        "#box/hbox:2/label:1::after",
       ]),
     );
   });

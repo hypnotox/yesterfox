@@ -30,8 +30,9 @@ export async function snapshotWhenStable(
   recordDeclared: boolean,
 ): Promise<Capture> {
   type Snapshot = Omit<Capture, "settled" | "declared">;
-  // The elements of the latest snapshot, in the order of its `elements`.
-  let nodes: Element[] = [];
+  // What the entries of the latest snapshot's `elements` are, in their order:
+  // an element, or for a pseudo-element the index of its element's entry.
+  let nodes: (Element | number)[] = [];
   const snapshot = (): Snapshot => {
     const rootStyle = getComputedStyle(document.documentElement);
     const logicalAlias = /(^|-)(block|inline)(-|$)|^border-(start|end)-(start|end)-radius$/;
@@ -98,6 +99,7 @@ export async function snapshotWhenStable(
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
         const marked = inMarked || (mark !== "" && element.matches(mark));
+        const at = nodes.length;
         nodes.push(element);
         elements.push({
           key,
@@ -106,6 +108,23 @@ export async function snapshotWhenStable(
           style: properties.map((name) => intern(style.getPropertyValue(name))),
           marked,
         });
+        // A pseudo-element exists where its `content` is not `none`. An
+        // element without a computed style, as in a closed menu, has none
+        // for its pseudo-elements either: their `content` is empty. Firefox
+        // has no box to read for a pseudo-element.
+        for (const pseudo of ["::before", "::after"]) {
+          const pseudoStyle = getComputedStyle(element, pseudo);
+          const content = pseudoStyle.getPropertyValue("content");
+          if (content === "none" || content === "") continue;
+          nodes.push(at);
+          elements.push({
+            key: `${key}${pseudo}`,
+            hint: intern(pseudo),
+            box: [],
+            style: properties.map((name) => intern(pseudoStyle.getPropertyValue(name))),
+            marked,
+          });
+        }
         const shadow = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
           .openOrClosedShadowRoot;
         if (shadow) walkTree(shadow, `${key}>>`, marked);
@@ -124,7 +143,9 @@ export async function snapshotWhenStable(
     // Styles are inherited along the flattened tree: a slotted element
     // inherits from its slot, and a shadow tree's children from the host.
     const indexOf = new Map(nodes.map((node, index) => [node, index]));
-    const inheritsFrom = (node: Element): number => {
+    const inheritsFrom = (node: Element | number): number => {
+      // A pseudo-element inherits from its element.
+      if (typeof node === "number") return node;
       const flattened = (node as Element & { flattenedTreeParentNode?: Node | null })
         .flattenedTreeParentNode;
       const tree = node.parentNode;
@@ -157,7 +178,7 @@ export async function snapshotWhenStable(
       elements: elements.map((element, index) => ({
         key: element.key,
         hint: element.hint,
-        parent: inheritsFrom(nodes[index] as Element),
+        parent: inheritsFrom(nodes[index] as Element | number),
         box: element.box,
         style: element.style,
         marked: element.marked,
@@ -201,7 +222,9 @@ export async function snapshotWhenStable(
   // What the rules that apply to each element set, by the conditions they
   // stand under: Firefox lists the rules that apply, whose styles list the
   // longhands they set.
-  const declaredOn = (elements: readonly Element[]): NonNullable<Capture["declared"]> => {
+  const declaredOn = (
+    elements: readonly (Element | number)[],
+  ): NonNullable<Capture["declared"]> => {
     const conditions: Condition[][] = [];
     const conditionIndex = new Map<string, number>();
     const names: string[] = [];
@@ -234,6 +257,7 @@ export async function snapshotWhenStable(
     };
     const chains = new Map<CSSRule, number>();
     const byElement = elements.map((element) => {
+      if (typeof element === "number") return [];
       const set = new Map<number, Set<number>>();
       for (const rule of InspectorUtils.getMatchingCSSRules(element)) {
         const style = (rule as CSSRule & { style?: CSSStyleDeclaration }).style;

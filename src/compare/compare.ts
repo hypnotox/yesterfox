@@ -22,7 +22,8 @@ export interface Comparison {
 
 /**
  * Lists how two captures differ. Elements are matched by key, and properties
- * by name; what only one capture has is listed and not compared.
+ * by name; what only one capture has is listed and not compared. A
+ * pseudo-element has no box, so only its properties are compared.
  */
 export function compareCaptures(a: Capture, b: Capture): Comparison {
   const indexInB = new Map(b.properties.map((name, index) => [name, index]));
@@ -136,7 +137,8 @@ export interface Unpaired {
  *   its hint in either capture, since the insertion could otherwise be in front
  *   of it; with hints that are all alike, or only tag names, the whole group
  *   is unpaired;
- * - every key inside an unpaired one, through `/` or `>>`, is unpaired too.
+ * - every key inside an unpaired one, through `/` or `>>`, is unpaired too,
+ *   and so is the key of each of its pseudo-elements, through `::`.
  *
  * A key made from an id is never unpaired by its own hint: Firefox gave both
  * elements that id. Only the keys both captures hold are listed. Compare only
@@ -236,11 +238,11 @@ function firstUnpaired(
   return first;
 }
 
-/** Whether a key is one of `roots` or inside one of them, through `/` or `>>`. */
+/** Whether a key is one of `roots` or inside one of them, through `/`, `>>` or `::`. */
 function isInside(key: string, roots: ReadonlySet<string>): boolean {
   if (roots.has(key)) return true;
   for (let index = 1; index < key.length; index++) {
-    const step = key[index] === "/" || key.startsWith(">>", index);
+    const step = key[index] === "/" || key.startsWith(">>", index) || key.startsWith("::", index);
     if (step && roots.has(key.slice(0, index))) return true;
   }
   return false;

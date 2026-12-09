@@ -139,13 +139,26 @@ export interface Unpaired {
  * - every key inside an unpaired one, through `/` or `>>`, is unpaired too.
  *
  * A key made from an id is never unpaired by its own hint: Firefox gave both
- * elements that id. Only the keys both captures hold are listed. Compare only
- * captures of one design: Nova and Proton may differ in an l10n id within one
- * build.
+ * elements that id. Only the keys both captures hold are listed.
+ *
+ * A build's own version in a hint, as in a link to its support pages, is no
+ * part of it. Where the hints differ otherwise but name the same element, as
+ * when one design labels a header with another l10n id than the other,
+ * `mayPair`, asked with the key and both hints, keeps the key paired.
  */
-export function unpairedAcrossBuilds(a: Capture, b: Capture): Unpaired {
+export function unpairedAcrossBuilds(
+  a: Capture,
+  b: Capture,
+  mayPair: (key: string, hintA: string, hintB: string) => boolean = () => false,
+): Unpaired {
   const hintsA = hintsByKey(a);
   const hintsB = hintsByKey(b);
+  for (const [key, hintB] of hintsB) {
+    const hintA = hintsA.get(key);
+    if (hintA !== undefined && hintA !== hintB && mayPair(key, hintA, hintB)) {
+      hintsB.set(key, hintA);
+    }
+  }
 
   const roots = new Set<string>();
   const retagged: string[] = [];
@@ -179,8 +192,12 @@ export function unpairedAcrossBuilds(a: Capture, b: Capture): Unpaired {
 }
 
 function hintsByKey(capture: Capture): Map<string, string> {
+  const version = capture.firefox.version;
   return new Map(
-    capture.elements.map((element) => [element.key, capture.values[element.hint] as string]),
+    capture.elements.map((element) => [
+      element.key,
+      (capture.values[element.hint] as string).replaceAll(version, "<version>"),
+    ]),
   );
 }
 

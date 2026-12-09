@@ -1,12 +1,16 @@
 // Checks the measuring instrument against the pinned Proton reference build
-// on this machine, in each state, and writes the comparison reports. In the
-// scenes other than the idle window it checks that captures can be repeated.
+// on this machine, in each state: that it measures Proton repeatably, sees
+// the elements and properties recorded, and sees the known differences of
+// the pinned target build against it. It writes the target's differences
+// from Proton as reports. In the scenes other than the idle window it checks
+// that captures can be repeated.
 //
 // It also draws the icons twice and checks that they come out the same.
 //
-// Then it checks the target build, with Nova on, as far as nothing recorded
-// about it is needed: that it is the version pinned, in Proton's window, and
-// that each scene, the idle window too, comes out the same each time.
+// It checks the target build as it runs as far as nothing recorded about it
+// is needed: that it is the version pinned, in Proton's window, and that each
+// scene, the idle window too, comes out the same each time. And it asks one
+// browser of each build what it makes of the known renames.
 //
 // Run with --update-reference to record this system's lists of elements and
 // properties, from the default state, and of SVG files, instead of only
@@ -18,20 +22,25 @@ import { parseArgs } from "node:util";
 import { captureWindow } from "./capture/capture.ts";
 import { captureIcons } from "./capture/icons.ts";
 import type { Capture } from "./capture/model.ts";
+import type { Used } from "./compare/across.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES, type Scene } from "./firefox/scenes.ts";
-import { allEnded, recordBrowsersIn } from "./firefox/session.ts";
+import { allEnded, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
 import { checkIconsRepeatable, listFiles } from "./verify/icons.ts";
 import {
   checkInstrument,
+  checkKnown,
   checkRepeatable,
   checkTargetBuild,
   elementKeys,
+  knownQuestions,
   listProblem,
   type RecordedReference,
+  targetScope,
 } from "./verify/instrument.ts";
+import { type Reading, renameProbe } from "./verify/renames.ts";
 import { STATES } from "./verify/states.ts";
 
 const { values: options } = parseArgs({ options: { "update-reference": { type: "boolean" } } });
@@ -63,12 +72,11 @@ const readRecorded = async (): Promise<RecordedReference | undefined> => {
 
 const problems: string[] = [];
 const summary: Record<string, unknown> = { platform, version: pin.version };
-const protonWindows: Record<string, Capture> = {};
+const protonWindows: Record<string, { proton: Capture; protonAgain: Capture }> = {};
 for (const [name, state] of Object.entries(STATES)) {
   const proton = await captureWindow(binary, platform, { ...state, nova: false });
-  protonWindows[name] = proton;
   const protonAgain = await captureWindow(binary, platform, { ...state, nova: false });
-  const nova = await captureWindow(binary, platform, { ...state, nova: true });
+  protonWindows[name] = { proton, protonAgain };
 
   if (name === "default") {
     await writeFile(join(outDir, "elements.txt"), lines(elementKeys(proton)));
@@ -79,32 +87,6 @@ for (const [name, state] of Object.entries(STATES)) {
       await writeFile(join(recordedDir, "properties.txt"), lines(proton.properties));
     }
   }
-
-  const recorded = await readRecorded();
-  const found = checkInstrument({ version: pin.version, proton, protonAgain, nova, recorded });
-  problems.push(...found.map((problem) => `${name}: ${problem}`));
-
-  const scope = compareCaptures(proton, nova);
-  const own = ownDifferences(scope, proton);
-  summary[name] = {
-    elements: proton.elements.length,
-    // Elements that are not drawn, such as the content of closed menus, have
-    // no computed style. Nothing here says anything about them.
-    elementsWithoutStyle: proton.elements.filter((element) =>
-      element.style.every((value) => proton.values[value] === ""),
-    ).length,
-    properties: proton.properties.length,
-    novaDiffersFromProton: {
-      elements: countElements(scope.differences),
-      elementsNotCountingInherited: countElements(own),
-      differences: scope.differences.length,
-      differencesNotCountingInherited: own.length,
-    },
-  };
-  await writeFile(
-    join(outDir, `scope-${name}.json`),
-    JSON.stringify({ ...scope, differences: own }, null, 1),
-  );
 }
 
 // The recorded lists and the known differences are those of the idle window.
@@ -165,19 +147,32 @@ summary.icons = {
   askForNova: protonIcons.filter((icon) => icon.kind === "file" && icon.asksNova).length,
 };
 
+// What each build makes of the known renames, one browser of each at once.
+const questions = knownQuestions(targetPin.version);
+const readRenames = (build: string, nova: boolean): Promise<Reading[]> =>
+  withBrowser(build, platform, { density: "normal", scheme: "light", nova }, (client) =>
+    client.executeScript(renameProbe, [questions]),
+  );
+const [referenceReadings, targetReadings] = await allEnded([
+  readRenames(binary, false),
+  readRenames(targetBinary, true),
+]);
+
 // The target. It locks Nova on, so it is started with Nova on only, and
-// nothing is recorded about it: no lists, no sentinels. The idle window is
-// captured twice here as well, since no other capture of it is repeated.
+// nothing is recorded about it: no lists. The idle window is captured twice
+// here as well, and the first of each state is what the sentinels are looked
+// for in.
 //
 // A pair that fails, as when a scene does not open in the target, is a
 // problem of its own, and the other pairs and the summary still follow,
 // since another system's failure can only be read from its reports.
 const targetScenes: Record<string, Record<string, { elements: number }>> = {};
 const targetCaptures: { where: string; capture: Capture }[] = [];
+const targetWindows: Record<string, Capture> = {};
 for (const [sceneName, scene] of Object.entries(SCENES)) {
   const elements: Record<string, { elements: number }> = {};
   for (const [stateName, state] of Object.entries(STATES)) {
-    const proton = protonWindows[stateName];
+    const proton = protonWindows[stateName]?.proton;
     if (!proton) throw new Error(`Proton was not captured in the state ${stateName}.`);
     const capture = (open: Scene["open"] | undefined) =>
       captureWindow(targetBinary, platform, {
@@ -211,6 +206,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       );
     }
     targetCaptures.push({ where, capture: target }, { where, capture: targetAgain });
+    if (!scene) targetWindows[stateName] = target;
     elements[stateName] = { elements: target.elements.length };
   }
   targetScenes[sceneName] = elements;
@@ -223,12 +219,79 @@ const slowestTarget = targetCaptures.reduce<(typeof targetCaptures)[number] | un
 summary.target = {
   version: targetPin.version,
   buildId: slowestTarget?.capture.firefox.buildId,
-  recorded: "nothing: only the version, the window size and repeatability are checked",
+  recorded:
+    "nothing: the version, the window size, repeatability, and the sentinels in the idle window are checked",
   scenes: targetScenes,
   slowestToSettle: slowestTarget && {
     where: slowestTarget.where,
     ...slowestTarget.capture.settled,
   },
+};
+
+// The instrument, in the idle window of each state: Proton twice, the lists
+// recorded, and the target's known differences from Proton. The target's
+// differences from Proton, compared across the builds, are the reports.
+const recorded = await readRecorded();
+const used: Used[] = [];
+for (const [name, { proton, protonAgain }] of Object.entries(protonWindows)) {
+  const target = targetWindows[name];
+  const found = checkInstrument({ version: pin.version, proton, protonAgain, target, recorded });
+  problems.push(...found.map((problem) => `${name}: ${problem}`));
+
+  const state: Record<string, unknown> = {
+    elements: proton.elements.length,
+    // Elements that are not drawn, such as the content of closed menus, have
+    // no computed style. Nothing here says anything about them.
+    elementsWithoutStyle: proton.elements.filter((element) =>
+      element.style.every((value) => proton.values[value] === ""),
+    ).length,
+    properties: proton.properties.length,
+  };
+  summary[name] = state;
+  if (!target) continue;
+  const scope = targetScope(proton, target);
+  used.push(scope.used);
+  const own = ownDifferences(scope.comparison, proton);
+  state.targetDiffersFromProton = {
+    unpaired: scope.unpaired.keys.size,
+    elementsOnlyInProton: scope.comparison.elementsOnlyInA.length,
+    elementsOnlyInTarget: scope.comparison.elementsOnlyInB.length,
+    elements: countElements(scope.comparison.differences),
+    elementsNotCountingInherited: countElements(own),
+    differences: scope.comparison.differences.length,
+    differencesNotCountingInherited: own.length,
+  };
+  await writeFile(
+    join(outDir, `scope-${name}.json`),
+    JSON.stringify(
+      {
+        ...scope.comparison,
+        differences: own,
+        unpaired: { keys: [...scope.unpaired.keys], retagged: scope.unpaired.retagged },
+        used: scope.used,
+      },
+      null,
+      1,
+    ),
+  );
+}
+
+// The known renames hold in both builds, and each was needed. Rows are
+// stale only if no state needed them; a state whose target was not captured
+// is a problem already.
+const knownProblems = checkKnown({
+  version: targetPin.version,
+  reference: referenceReadings,
+  target: targetReadings,
+  used,
+});
+problems.push(...knownProblems.map((problem) => `known changes: ${problem}`));
+summary.known = {
+  questions: questions.map((question, index) => ({
+    ...question,
+    reference: referenceReadings[index],
+    target: targetReadings[index],
+  })),
 };
 
 summary.problems = problems;

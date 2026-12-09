@@ -36,7 +36,6 @@ Keep this list true; together with the accepted differences in `src/verify/accep
 - **The inside of some components.** Where Nova styles an element inside a component's own tree with a rule of that component, a user stylesheet cannot undo it for that component alone. This leaves Nova's values on the find bar's fields and buttons, a row of the sidebar's tab preview, and the placing of the icon in a notification bar ([restore generation](restore-generation.md)).
 - **Everything outside the main window's own stylesheets.** The generator reads 33 of the 99 CSS files that mention the Nova pref (reported, 161.0 on Linux). The rest belong to content pages such as the new tab page and settings, the sidebar's own document, the AI window, and similar, and are not restored, apart from icons whose file differs between the designs. Where Nova's CSS names another file there, as on the private browsing page, it stays. Vertical tabs are outside what is read as well.
 - **The faint tint of the tag icon** (`places/tag.svg`) is left out, for lack of elements in Nova's file to draw it on.
-- **Installed themes** lose some of their colours under the restore.
 
 ## Labels on what is known
 

@@ -4,6 +4,9 @@ import { declarationsOf, occurrencesOf } from "../helpers/sheets.ts";
 
 const NOVA = '-moz-pref("browser.nova.enabled")';
 
+/** What a rule on the root element carries so that it gives way to the root's own style. */
+const unlessInline = (token: string) => `:where(:not([style*="${token}:"]))`;
+
 /** Derives from one document sheet. */
 const fromDocument = (css: string) =>
   deriveTokenRestore(occurrencesOf({ document: ["browser.css"], texts: { "browser.css": css } }));
@@ -18,7 +21,7 @@ describe("deriveTokenRestore", () => {
       {
         layer: "yesterfox-cancel",
         media: [],
-        selector: ":root",
+        selector: `:root${unlessInline("--tab-min-height")}`,
         prop: "--tab-min-height",
         value: "inherit",
         important: true,
@@ -26,13 +29,32 @@ describe("deriveTokenRestore", () => {
       {
         layer: "yesterfox-document-unlayered",
         media: [],
-        selector: ":root",
+        selector: `:root${unlessInline("--tab-min-height")}`,
         prop: "--tab-min-height",
         value: "36px",
         important: true,
       },
     ]);
     expect(report).toMatchObject({ restored: 1, novaOnly: [], cancelling: 1, replayed: 1 });
+  });
+
+  it("gives way on the root element to a value in its own style, as Firefox's declarations do", () => {
+    // Themes set their colours in the root element's style attribute. That
+    // beats Firefox's declarations, except those it marks important, and it
+    // cannot be on another element or on a pseudo-element.
+    const { css } = fromDocument(`
+      :root, #bar, :root::before { --gap: 1px; }
+      :root { --fixed: 1px !important; }
+      :root[lwtheme] .tab { --gap: 3px; }
+      @media ${NOVA} { :root { --gap: 2px; --fixed: 2px !important; } }
+    `);
+    expect(declarationsOf(css).map((d) => `${d.layer} | ${d.selector} | ${d.prop}`)).toEqual([
+      `yesterfox-cancel | :root${unlessInline("--gap")} | --gap`,
+      "yesterfox-cancel | :root | --fixed",
+      `yesterfox-document-unlayered | :root${unlessInline("--gap")}, #bar, :root::before | --gap`,
+      "yesterfox-document-unlayered | :root[lwtheme] .tab | --gap",
+      "yesterfox-important-document-unlayered | :root | --fixed",
+    ]);
   });
 
   it("reaches only kinds of element that were there when the sheets were probed", () => {
@@ -80,11 +102,11 @@ describe("deriveTokenRestore", () => {
     );
     const apart = declarationsOf(css).filter((d) => d.layer?.startsWith("yesterfox-apart"));
     expect(apart.map((d) => `${d.layer} | ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([
-      "yesterfox-apart-none | :is(.view) { --gap: initial }",
-      "yesterfox-apart-none | :is(.view) { --old: initial }",
-      "yesterfox-apart-root-unlayered | :root :is(.view) { --gap: 1px }",
-      "yesterfox-apart-root-unlayered | :root :is(.view) { --wide: calc(var(--gap) * 2) }",
-      "yesterfox-apart-root-unlayered | :root[lwtheme] :is(.view) { --gap: 2px }",
+      `yesterfox-apart-none | :root${unlessInline("--gap")} :is(.view) { --gap: initial }`,
+      `yesterfox-apart-none | :root${unlessInline("--old")} :is(.view) { --old: initial }`,
+      `yesterfox-apart-root-unlayered | :root${unlessInline("--gap")} :is(.view) { --gap: 1px }`,
+      `yesterfox-apart-root-unlayered | :root${unlessInline("--wide")} :is(.view) { --wide: calc(var(--gap) * 2) }`,
+      `yesterfox-apart-root-unlayered | :root[lwtheme]${unlessInline("--gap")} :is(.view) { --gap: 2px }`,
       "yesterfox-apart-between-unlayered | #bar :is(.view) { --gap: 3px }",
     ]);
     expect(apart.every((d) => d.important && d.media.length === 0)).toBe(true);
@@ -207,7 +229,7 @@ describe("deriveTokenRestore", () => {
     expect(replayed.map((d) => [d.layer, d.selector, d.prop])).toEqual([
       ["yesterfox-shadow-unlayered", ":is(moz-toggle, moz-button)", "--size"],
       ["yesterfox-shadow-unlayered", ":is(moz-toggle)", "--toggle"],
-      ["yesterfox-document-unlayered", ":root", "--size"],
+      ["yesterfox-document-unlayered", `:root${unlessInline("--size")}`, "--size"],
     ]);
     expect(layers.indexOf("yesterfox-shadow-unlayered")).toBeLessThan(
       layers.indexOf("yesterfox-document-unlayered"),
@@ -287,9 +309,9 @@ describe("deriveTokenRestore", () => {
     `);
     const replayed = declarationsOf(css).filter((d) => d.layer !== "yesterfox-cancel");
     expect(replayed.map((d) => [d.selector, d.value])).toEqual([
-      [":root", "32px"],
-      [":root", "30px"],
-      [':root[uidensity="compact"]', "26px"],
+      [`:root${unlessInline("--urlbar-height")}`, "32px"],
+      [`:root${unlessInline("--urlbar-height")}`, "30px"],
+      [`:root[uidensity="compact"]${unlessInline("--urlbar-height")}`, "26px"],
     ]);
   });
 

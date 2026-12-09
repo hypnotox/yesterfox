@@ -14,6 +14,7 @@ paths:
 ## Cascade
 
 - **`!important` beats everything in Firefox's own sheets,** and also inline styles and animations (tested). An `!important` token on `:root` beats the inline value that theme code sets, and 21 of the 43 variables themes set are Nova tokens (reported).
+- **`[style*="--token:"]` follows what theme code sets.** Firefox writes a theme's tokens into the root element's style attribute through CSSOM, serialised as `--token: value;`, and the selector matches while the token is there and no longer once the theme is switched off (tested).
 - **Layers are not reversed for `!important`.** Among a user stylesheet's important declarations, later layers and unlayered rules win, where the CSS specification says earlier layers should and where author sheets do. This holds on 161.0 and 163.0a1 alike (reported, and tested on 161.0). The restore relies on it, Mozilla may fix it, and the restore's marker is the canary ([restore generation](restore-generation.md)).
 - **`revert !important`** gives the value of Firefox's built-in sheets, past its author sheets, and a later layer overrides it (tested). Nothing gives "what Firefox's other rules say".
 - **Firefox drops a rule it cannot read without a word** (observed), for example one whose selector uses a namespace prefix the sheet does not declare. About 26 rules in the loaded sheets use `html|` or `xul|` prefixes. The restore check reads the loaded stylesheet back for this reason.

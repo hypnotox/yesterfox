@@ -147,6 +147,7 @@ export async function snapshotWhenStable(
         density: document.documentElement.getAttribute("uidensity") ?? "normal",
         darkScheme: matchMedia("(prefers-color-scheme: dark)").matches,
         restoreMarker: rootStyle.getPropertyValue(markerProperty).trim(),
+        theme: document.documentElement.getAttribute("theme-effective-id") ?? "",
         width: innerWidth,
         height: innerHeight,
       },

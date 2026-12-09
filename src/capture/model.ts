@@ -8,6 +8,8 @@ export interface Capture {
     readonly darkScheme: boolean;
     /** The marker of the restore the browser has loaded; empty if it has loaded none. */
     readonly restoreMarker: string;
+    /** The id of the theme the window shows, as Firefox states it on the root element. */
+    readonly theme: string;
     readonly width: number;
     readonly height: number;
   };

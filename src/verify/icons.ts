@@ -1,8 +1,11 @@
 // Judges how icons are drawn: whether that can be relied on, and what the
-// restore does to them on the reference build and in a target.
+// restore does to them on the reference build and in a target, and whether
+// the images it names load there.
 
-import { BLANK, type Icon, PIXELS } from "../capture/icons.ts";
+import postcss from "postcss";
+import { BLANK, type Icon, PIXELS, type SvgFile, type UrlLoad } from "../capture/icons.ts";
 import type { TargetIcons } from "../generate/icons.ts";
+import type { Found } from "./accepted.ts";
 
 /**
  * Files that ask for the Nova pref and may look the same with it on and off:
@@ -129,6 +132,66 @@ export function assessIcons(evidence: IconEvidence): IconAssessment {
   return { scope, remaining, unsteady, problems };
 }
 
+/** The reference build's drawings with Proton showing, without the restore and with it. */
+export interface NoOpEvidence {
+  readonly proton: readonly Icon[];
+  readonly protonRestored: readonly Icon[];
+}
+
+export interface NoOpAssessment {
+  /** Names of what does not look the same each time and is compared with nothing. */
+  readonly unsteady: readonly string[];
+  readonly problems: readonly string[];
+}
+
+/**
+ * The No-op on the icons: the restore installed in the reference build with
+ * Proton showing must draw everything as without it. What asks for the Nova
+ * pref is drawn anew by the restore, so it may be off by the tolerance; no
+ * Nova drawing is measured here to halve it by, and the target judges that
+ * bound (`checkTargetIcons`). Everything else must be drawn identically.
+ */
+export function assessIconNoOp(evidence: NoOpEvidence): NoOpAssessment {
+  const { proton, protonRestored } = evidence;
+  const unsteady = namesOf(proton, (icon) => icon.unsteady);
+  const problems = problemsOfLists(evidence);
+  if (problems.length > 0) return { unsteady, problems };
+
+  for (const [browser, icons] of Object.entries(evidence) as [string, readonly Icon[]][]) {
+    object(
+      problems,
+      `Icons that could not be drawn (${browser})`,
+      namesOf(icons, (icon) => icon.drawing === ""),
+    );
+    // That these stay as they are says nothing if they cannot be seen.
+    object(
+      problems,
+      `Things of a site's own that do not show (${browser})`,
+      namesOf(icons, (icon) => icon.kind === "site" && icon.drawing === BLANK),
+    );
+  }
+  if (!proton.some((icon) => icon.kind === "file" && icon.asksNova)) {
+    problems.push("No SVG file of the build asks for the Nova pref.");
+  }
+  object(
+    problems,
+    "Icons that ask for the Nova pref and do not look the same each time, so that nothing can tell what the restore does to them",
+    namesOf(proton, (icon) => icon.asksNova && icon.unsteady),
+  );
+  const restored = new Map(protonRestored.map((icon) => [icon.name, icon.drawing]));
+  object(
+    problems,
+    "The restore changes icons on Proton",
+    namesOf(proton, (icon) => {
+      if (icon.unsteady) return false;
+      const drawing = restored.get(icon.name) ?? "";
+      if (!icon.asksNova) return difference(icon.drawing, drawing).most > 0;
+      return isOffBy(icon.name, icon.drawing, drawing, TOLERANCE);
+    }),
+  );
+  return { unsteady, problems };
+}
+
 function namesOf(icons: readonly Icon[], which: (icon: Icon) => boolean): string[] {
   return icons.filter(which).map((icon) => icon.name);
 }
@@ -173,9 +236,13 @@ function differing(icons: readonly Icon[], other: readonly Icon[]): string[] {
 
 /** Whether a drawing of an icon is not Proton's, given by how much Nova changes it. */
 export function isOff(name: string, proton: string, nova: string, drawing: string): boolean {
+  return isOffBy(name, proton, drawing, Math.min(TOLERANCE, difference(proton, nova).most / 2));
+}
+
+/** Whether a drawing of an icon is not Proton's, given how far its pixels may be off. */
+function isOffBy(name: string, proton: string, drawing: string, bound: number): boolean {
   const { most, area } = difference(proton, drawing);
-  if (most > Math.min(TOLERANCE, difference(proton, nova).most / 2)) return true;
-  return area > (LACK_SOMETHING_FAINT[name] ?? AREA);
+  return most > bound || area > (LACK_SOMETHING_FAINT[name] ?? AREA);
 }
 
 /** Names of what a browser with the restore does not draw as Proton does. */
@@ -191,30 +258,31 @@ function offFromProton(evidence: IconEvidence, restored: readonly Icon[]): strin
   );
 }
 
-/** How far everything drawn is from Proton, for a report. */
-export function describeIcons(evidence: IconEvidence): object[] {
-  const { proton, ...others } = evidence;
-  const from = Object.entries(others).map(
-    ([browser, icons]) =>
-      [browser, new Map(icons.map((icon) => [icon.name, icon.drawing]))] as const,
-  );
-  return proton.map(({ name, kind, asksNova, unsteady, drawing }) => ({
+/** How far the restore moves everything drawn on Proton in the reference build, for a report. */
+export function describeIcons(evidence: NoOpEvidence): object[] {
+  const restored = new Map(evidence.protonRestored.map((icon) => [icon.name, icon.drawing]));
+  return evidence.proton.map(({ name, kind, asksNova, unsteady, drawing }) => ({
     name,
     kind,
     asksNova,
     unsteady,
-    ...Object.fromEntries(
-      from.map(([browser, drawings]) => [browser, difference(drawing, drawings.get(name) ?? "")]),
-    ),
+    protonRestored: difference(drawing, restored.get(name) ?? ""),
   }));
 }
 
+/**
+ * Drawings of the reference build's icons, by `names`, all made by one
+ * browser with Nova showing: the target, which shows nothing else.
+ */
 export interface StrippedEvidence {
   readonly names: readonly string[];
-  /** The files as Proton draws them in the build, and as Nova does. */
+  /**
+   * Proton's drawing, which in the target is the stand-in (`protonOnly`), and
+   * Nova's, the target's own file at the first URL it has for the icon.
+   */
   readonly proton: readonly string[];
   readonly nova: readonly string[];
-  /** The files without Proton's drawing, with Nova and with Nova and the restore. */
+  /** The files without Proton's drawing (`withoutProton`), without and with the rules derived for them. */
   readonly stripped: readonly string[];
   readonly restored: readonly string[];
 }
@@ -372,6 +440,169 @@ export function checkTargetIcons(evidence: TargetIconEvidence): {
     })),
   };
   return { problems, report };
+}
+
+/** What an accepted difference on an icon file names: the file's URL in the target as its key, with this. */
+export const DRAWING = "drawing";
+
+/** A file of the target at the place of one of the reference build's that does not ask for the Nova pref, with other bytes. */
+export interface DriftedFile {
+  /** The target's URL of the file, which an accepted difference names. */
+  readonly url: string;
+  /** The reference build's URL of the file, and where it is in that build's archives. */
+  readonly reference: string;
+  readonly archive: string;
+  readonly path: string;
+  /** Whether either build's file need not be drawn alike each time. */
+  readonly unsteady: boolean;
+}
+
+/**
+ * The files whose drawing may have drifted without asking for the Nova pref:
+ * each of the reference build's files that does not ask for it and that the
+ * target has at the same place in the same archive with other bytes. The
+ * restore leaves such a file alone, so the target shows its own drawing
+ * where Proton showed the reference build's.
+ */
+export function plainDrift(
+  reference: readonly SvgFile[],
+  target: readonly SvgFile[],
+): DriftedFile[] {
+  const placeOf = (file: SvgFile) => file.archive + file.path;
+  const atPlace = new Map(target.map((file) => [placeOf(file), file]));
+  return reference.flatMap((file) => {
+    const there = atPlace.get(placeOf(file));
+    if (file.asksNova || !there || there.sha256 === file.sha256) return [];
+    const { archive, path } = file;
+    const unsteady = file.unsteady || there.unsteady;
+    return [{ url: there.url, reference: file.url, archive, path, unsteady }];
+  });
+}
+
+/** Drawings of the drifted files, all made by the target, by the target's URL of each. */
+export interface PlainDriftEvidence {
+  readonly version: string;
+  readonly drifted: readonly DriftedFile[];
+  /** The reference build's file, which is what Proton showed. */
+  readonly proton: ReadonlyMap<string, string>;
+  /** The target's file, with the restore. */
+  readonly restored: ReadonlyMap<string, string>;
+}
+
+/**
+ * Rule (vi): a file that drifted without asking for the Nova pref must be
+ * drawn by the target with the restore as the target draws the reference
+ * build's file, exactly, unless an accepted difference names its URL and
+ * `DRAWING`. `accept` says which entry takes what is found, as `accepting`
+ * of `accepted.ts` does for `notRestored`. Returns what is wrong, the entries
+ * used, and a report of every drifted file.
+ */
+export function checkPlainDrift(
+  evidence: PlainDriftEvidence,
+  accept: (found: Found) => string | undefined,
+): { problems: string[]; used: string[]; report: object[] } {
+  const { version, drifted, proton, restored } = evidence;
+  const used: string[] = [];
+  const notDrawn: string[] = [];
+  const off: string[] = [];
+  const report = drifted.map(({ url, reference, unsteady }) => {
+    const [before, after] = [proton.get(url) ?? "", restored.get(url) ?? ""];
+    const differs = difference(before, after);
+    const entry: Record<string, unknown> = { name: url, reference, unsteady, restored: differs };
+    if (unsteady) return entry;
+    if (before === "" || after === "") {
+      notDrawn.push(url);
+      return entry;
+    }
+    if (differs.most === 0) return entry;
+    const taken = accept({ key: url, name: DRAWING });
+    if (taken === undefined) off.push(url);
+    else used.push(taken);
+    return { ...entry, accepted: taken !== undefined };
+  });
+  const problems: string[] = [];
+  object(
+    problems,
+    `Files that Firefox ${version} has with other bytes than the reference build and that could not be drawn`,
+    notDrawn,
+  );
+  object(
+    problems,
+    `Files that do not ask for the Nova pref, have other bytes in Firefox ${version}, and that it draws with the restore otherwise than the reference build's (vi)`,
+    off,
+  );
+  return { problems, used, report };
+}
+
+/**
+ * The image URLs that a stylesheet states: those in `url()` in declarations,
+ * apart from references within a document (`#…`) and fonts, and the strings
+ * of `image-set()`. Each is read against `base`, the stylesheet's own URL,
+ * as Firefox reads it.
+ */
+export function imageUrlsIn(css: string, base: string): string[] {
+  const urls = new Set<string>();
+  const add = (url: string) => {
+    if (url === "" || url.startsWith("#")) return;
+    urls.add(URL.parse(url, base)?.href ?? url);
+  };
+  postcss.parse(css).walkDecls((declaration) => {
+    const parent = declaration.parent;
+    if (parent?.type === "atrule" && "name" in parent && parent.name === "font-face") return;
+    const { value } = declaration;
+    for (const match of value.matchAll(URL_IN_CSS)) add(match[1] ?? match[2] ?? match[3] ?? "");
+    for (const [, inside = ""] of value.matchAll(IMAGE_SET)) {
+      // The rest of its strings are URLs; `type()` names a format.
+      const strings = inside.replace(URL_IN_CSS, "").replace(/type\([^)]*\)/g, "");
+      for (const match of strings.matchAll(/"([^"]*)"|'([^']*)'/g)) add(match[1] ?? match[2] ?? "");
+    }
+  });
+  return [...urls].sort();
+}
+
+const URL_IN_CSS = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']*))\s*\)/g;
+const IMAGE_SET = /image-set\(((?:[^()]|\([^()]*\))*)\)/g;
+
+/** Whether an image URL loaded and drew something either way it was drawn. */
+export function isDrawn(load: UrlLoad): boolean {
+  return load.loads && (load.painted > 0 || load.opaque > 0);
+}
+
+/**
+ * Judges the image URLs that the restore states, loaded in the target with
+ * the restore: each must load and draw something. One that fails in the
+ * reference build too, on the same system, is reported and not judged, such
+ * as a file of another system or a stock icon that a browser without a
+ * display does not have. Returns what is wrong and a report of every URL.
+ */
+export function checkUrlsLoad(
+  version: string,
+  target: readonly UrlLoad[],
+  reference: readonly UrlLoad[],
+): { problems: string[]; report: object } {
+  const inReference = new Map(reference.map((load) => [load.url, load]));
+  const failing = target.filter((load) => !isDrawn(load));
+  const failsInBoth = (load: UrlLoad) => {
+    const there = inReference.get(load.url);
+    return there !== undefined && !isDrawn(there);
+  };
+  const judged = failing.filter((load) => !failsInBoth(load)).map((load) => load.url);
+  const problems: string[] = [];
+  object(
+    problems,
+    `Image URLs that the restore states and that do not load or draw nothing in Firefox ${version}`,
+    judged,
+  );
+  return {
+    problems,
+    report: {
+      version,
+      urls: target.length,
+      fail: judged,
+      failInTheReferenceBuildToo: failing.filter(failsInBoth).map((load) => load.url),
+      loads: target.map((load) => ({ ...load, reference: inReference.get(load.url) ?? null })),
+    },
+  };
 }
 
 /** The URLs that a `userContent.css` names, as `url-prefix()`. */

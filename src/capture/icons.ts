@@ -203,8 +203,11 @@ export async function captureIcons(
 
 const FOLDER = "yesterfox-icons";
 
-/** The URL that a file in the folder given to `captureFiles` is drawn by. */
-export const urlInFolder = (name: string) => `resource://${FOLDER}/${name}`;
+/**
+ * The URL that a file in a folder of this machine is drawn by, served as
+ * `resource://<host>/`: by default the host of `captureFiles`.
+ */
+export const urlInFolder = (name: string, host: string = FOLDER) => `resource://${host}/${name}`;
 
 /**
  * Starts Firefox in the given state and draws the files of a folder, by the
@@ -222,7 +225,7 @@ export async function captureFiles(
     return draw(
       client,
       config,
-      names.map(urlInFolder),
+      names.map((name) => urlInFolder(name)),
       names.map(() => true),
     );
   });
@@ -247,6 +250,87 @@ export async function captureUrls(
       urls.map(() => true),
     ),
   );
+}
+
+/** Files of a folder of this machine, served in the browser as `resource://<host>/`. */
+export interface Folder {
+  readonly dir: string;
+  readonly names: readonly string[];
+  /** The default is the host of `captureFiles`, whose URLs `urlInFolder` gives. */
+  readonly host?: string;
+}
+
+/** What one browser is asked about icons and image URLs; everything is optional. */
+export interface IconQuestions {
+  /** URLs to draw, with pixels of each. */
+  readonly urls?: readonly string[];
+  /** Folders whose files are drawn by name, with pixels of each. Each needs a host of its own. */
+  readonly folders?: readonly Folder[];
+  /** URLs to load as images, to tell whether each loads and draws something (`loadImages`). */
+  readonly loading?: readonly string[];
+  /** Whether to read the text of every SVG file in the build's archives. */
+  readonly texts?: boolean;
+  /** URLs to follow to where they lead in the build's archives (`placesOf`). */
+  readonly places?: readonly string[];
+}
+
+/** The answers, in the order asked; empty where nothing was asked. */
+export interface IconAnswers {
+  readonly urls: readonly string[];
+  /** One list of drawings for each folder, by its names. */
+  readonly folders: readonly (readonly string[])[];
+  readonly loading: readonly UrlLoad[];
+  readonly archives: readonly SvgArchive[];
+  readonly places: readonly (string | null)[];
+}
+
+/**
+ * Starts Firefox in the given state and answers what is asked about icons in
+ * that one browser, so that a build is asked several things without a
+ * browser for each: drawings as `captureUrls` and `captureFiles` make them,
+ * whether image URLs load, the text of its SVG files, and where URLs lead.
+ * Fails if the browser is not in the state asked for, or if two folders are
+ * given one host.
+ */
+export async function askAboutIcons(
+  binary: string,
+  platform: Platform,
+  config: BrowserConfig,
+  asked: IconQuestions,
+): Promise<IconAnswers> {
+  const folders = asked.folders ?? [];
+  const hosts = folders.map((folder) => folder.host ?? FOLDER);
+  const twice = hosts.find((host, index) => hosts.indexOf(host) !== index);
+  if (twice) throw new Error(`Two folders are given the host ${twice}.`);
+  return withBrowser(binary, platform, config, async (client) => {
+    for (const [index, folder] of folders.entries()) {
+      await client.executeScript(serveFolder, [hosts[index] ?? FOLDER, folder.dir]);
+    }
+    const urls = asked.urls ?? [];
+    const inFolders = folders.map((folder, index) =>
+      folder.names.map((name) => urlInFolder(name, hosts[index])),
+    );
+    // Always drawn, even if nothing is: that is what checks the browser's state.
+    const all = [...urls, ...inFolders.flat()];
+    const drawn = await draw(
+      client,
+      config,
+      all,
+      all.map(() => true),
+    );
+    const rest = drawn.slice(urls.length);
+    const folderDrawings = inFolders.map((each) => rest.splice(0, each.length));
+    const loading = asked.loading ?? [];
+    const places = asked.places ?? [];
+    return {
+      urls: drawn.slice(0, urls.length),
+      folders: folderDrawings,
+      loading:
+        loading.length > 0 ? await client.executeScript(loadImages, [[...loading], ICON_SIZE]) : [],
+      archives: asked.texts ? await client.executeScript(readSvgTexts, []) : [],
+      places: places.length > 0 ? await client.executeScript(placesOf, [[...places]]) : [],
+    };
+  });
 }
 
 /** Draws the given URLs in a browser, which must be in the state asked for. */
@@ -577,6 +661,128 @@ export function findUrls(archiveUrls: string[]): string[][] {
     if (place) urlsAt.set(place, [...(urlsAt.get(place) ?? []), url]);
   }
   return archiveUrls.map((url) => (urlsAt.get(placeOf(url) ?? "") ?? []).sort());
+}
+
+/**
+ * Where each URL leads in the build's archives, following chrome manifests
+ * and `resource://` hosts step by step, as `findUrls` does; null where it
+ * leads nowhere. Two URLs that lead to the same place give the same file.
+ * Runs inside Firefox: only its source is sent, so it must not use anything
+ * else from this module.
+ */
+export function placesOf(urls: string[]): (string | null)[] {
+  const registry = Cc["@mozilla.org/chrome/chrome-registry;1"]?.getService(
+    Ci.nsIChromeRegistry,
+  ) as { convertChromeURL(url: unknown): { spec: string } };
+  const resources = Services.io
+    .getProtocolHandler("resource")
+    .QueryInterface(Ci.nsIResProtocolHandler);
+  return urls.map((url) => {
+    let at = url;
+    for (let steps = 0; steps < 5; steps++) {
+      try {
+        const uri = Services.io.newURI(at);
+        if (at.startsWith("chrome:")) at = registry.convertChromeURL(uri).spec;
+        else if (at.startsWith("resource:")) at = resources.resolveURI(uri);
+        else return at;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  });
+}
+
+/** How an image URL fared when loaded in the browser window. */
+export interface UrlLoad {
+  readonly url: string;
+  /** Whether it decoded as an image, of a size above nothing. */
+  readonly loads: boolean;
+  /** Pixels that are not white where it is drawn on white in the window. */
+  readonly painted: number;
+  /** Pixels that are not transparent where it is drawn alone on a transparent canvas. */
+  readonly opaque: number;
+}
+
+/**
+ * Loads each URL as an image in the browser window, `size` pixels square, and
+ * tells whether it loads and how much of it is drawn. Both ways of drawing
+ * are needed: an image that failed shows a broken-image sign in the window,
+ * which only `loads` tells from a drawing, white on white shows only on the
+ * transparent canvas, and some animated files only in the window. Runs inside
+ * Firefox: only its source is sent, so it must not use anything else from
+ * this module.
+ */
+export async function loadImages(urls: string[], size: number): Promise<UrlLoad[]> {
+  const html = "http://www.w3.org/1999/xhtml";
+  const columns = Math.floor(window.innerWidth / size);
+  const rows = Math.floor(window.innerHeight / size);
+  const board = document.createElementNS(html, "div") as HTMLElement;
+  board.style.cssText =
+    "position: fixed; inset: 0; z-index: 2147483647; background: white;" +
+    "fill: rgb(200, 40, 0); stroke: rgb(0, 40, 200); fill-opacity: 0.8; stroke-opacity: 0.6";
+  document.documentElement.append(board);
+  const newCanvas = (width: number, height: number) => {
+    const canvas = document.createElementNS(html, "canvas") as HTMLCanvasElement;
+    canvas.width = width;
+    canvas.height = height;
+    return canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D & {
+      drawWindow(
+        window: Window,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+        background: string,
+      ): void;
+    };
+  };
+  const windowContext = newCanvas(columns * size, rows * size);
+  const alone = newCanvas(size, size);
+
+  const loads: UrlLoad[] = [];
+  while (loads.length < urls.length) {
+    const page = urls.slice(loads.length, loads.length + columns * rows);
+    board.replaceChildren();
+    const placed = page.map((url, index) => {
+      const image = document.createElementNS(html, "img") as HTMLImageElement;
+      const [x, y] = [(index % columns) * size, Math.floor(index / columns) * size];
+      image.style.cssText =
+        `position: absolute; left: ${x}px; top: ${y}px; width: ${size}px; height: ${size}px;` +
+        "-moz-context-properties: fill, fill-opacity, stroke, stroke-opacity";
+      image.src = url;
+      board.append(image);
+      return { url, image, x, y };
+    });
+    const decoded = await Promise.all(
+      placed.map(({ image }) =>
+        image.decode().then(
+          () => true,
+          () => false,
+        ),
+      ),
+    );
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    windowContext.drawWindow(window, 0, 0, columns * size, rows * size, "white");
+    for (const [index, { url, image, x, y }] of placed.entries()) {
+      const { data } = windowContext.getImageData(x, y, size, size);
+      let painted = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] !== 255 || data[i + 1] !== 255 || data[i + 2] !== 255) painted += 1;
+      }
+      const ok = decoded[index] === true && image.naturalWidth > 0 && image.naturalHeight > 0;
+      let opaque = 0;
+      if (ok) {
+        alone.clearRect(0, 0, size, size);
+        alone.drawImage(image, 0, 0, size, size);
+        const own = alone.getImageData(0, 0, size, size).data;
+        for (let i = 3; i < own.length; i += 4) if ((own[i] ?? 0) > 0) opaque += 1;
+      }
+      loads.push({ url, loads: ok, painted, opaque });
+    }
+  }
+  board.remove();
+  return loads;
 }
 
 /**

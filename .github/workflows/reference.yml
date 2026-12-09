@@ -1,12 +1,18 @@
 name: Reference
 
-# On each supported system, with the pinned Firefox reference build:
+# On each supported system, with the pinned Firefox reference build (161.0)
+# and the pinned target build (162.0):
 #
 # - Checks the measuring instrument: repeat captures must agree, Nova must
 #   differ from Proton in known places, and Proton's elements and properties
-#   must be exactly the recorded ones.
-# - Generates the restore from that build's own stylesheets and checks what
-#   it does to that build.
+#   must be exactly the recorded ones. Of the target it checks the version,
+#   the window size, and that every scene comes out the same each time.
+# - Generates the restore from the reference build's own stylesheets and
+#   checks what it does to that build.
+#
+# Each build is cached on its own, keyed on its version and hash, and saved
+# only once it is completely installed, so that a cancelled or failed job
+# cannot store half a build.
 
 on:
   push:
@@ -32,7 +38,7 @@ jobs:
           - { system: windows, os: windows-2025 }
           - { system: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,11 +49,22 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Restore the pinned Firefox build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Name the cache of each pinned build
+        id: pins
+        shell: bash
+        run: node src/ci-pins.ts >> "$GITHUB_OUTPUT"
+      - name: Restore the reference build
+        id: cache-reference
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache
-          key: firefox-${{ runner.os }}-${{ hashFiles('src/firefox/pins.ts') }}
+          path: ${{ steps.pins.outputs.reference_dir }}
+          key: ${{ steps.pins.outputs.reference_key }}
+      - name: Restore the target build
+        id: cache-target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.target_dir }}
+          key: ${{ steps.pins.outputs.target_key }}
       - name: Verify the reference build
         id: instrument
         run: npm run verify:reference
@@ -56,6 +73,19 @@ jobs:
         # say what this system's restore looks like. The job fails regardless.
         if: ${{ !cancelled() && steps.instrument.outcome != 'skipped' }}
         run: npm run verify:restore
+      # installBuild writes installed.sha256 only once a build is unpacked.
+      - name: Save the reference build
+        if: ${{ always() && steps.cache-reference.outputs.cache-hit != 'true' && hashFiles(format('{0}/installed.sha256', steps.pins.outputs.reference_dir)) != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.reference_dir }}
+          key: ${{ steps.pins.outputs.reference_key }}
+      - name: Save the target build
+        if: ${{ always() && steps.cache-target.outputs.cache-hit != 'true' && hashFiles(format('{0}/installed.sha256', steps.pins.outputs.target_dir)) != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.target_dir }}
+          key: ${{ steps.pins.outputs.target_key }}
       - name: Upload the reports and the restore
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

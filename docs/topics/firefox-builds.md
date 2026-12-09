@@ -14,7 +14,12 @@ Every measurement is taken from a hash-pinned Firefox, never a system Firefox, a
 
 ## Pins and installation
 
-`src/firefox/pins.ts` pins Firefox 161.0 for Linux, Windows, and macOS by URL and SHA-256, from `https://archive.mozilla.org/pub/firefox/releases/161.0/`. `src/firefox/install.ts` downloads the build for the system it runs on into `.cache/`, verifies the hash, and unpacks it: `tar` on Linux, `7z` for the Windows installer, and `hdiutil` for the macOS `.dmg`.
+`src/firefox/pins.ts` pins two builds for Linux, Windows, and macOS by URL and SHA-256, from `https://archive.mozilla.org/pub/firefox/releases/`:
+
+- `REFERENCE_BUILD`, Firefox 161.0, the last release that honours `browser.nova.enabled`. The restore is generated from it alone.
+- `TARGET_BUILD`, Firefox 162.0, the first target ([later targets](../decisions/later-targets.md)). It locks `browser.nova.enabled` on: started with the pref set to false, it still reports it true (tested on Linux, 2026-12-09). So it is only ever started with Nova on, and the generator's probes refuse any browser that is not the reference build with Proton showing ([restore generation](restore-generation.md)).
+
+The hashes are from each release's `SHA256SUMS` and were confirmed against the downloads of all three systems. `src/firefox/install.ts` downloads the build for the system it runs on into its own folder under `.cache/`, `firefox-<version>-<system>`, verifies the hash, and unpacks it: `tar` on Linux, `7z` for the Windows installer, and `hdiutil` for the macOS `.dmg`. It writes `installed.sha256` into the folder only once the build is unpacked, and takes a folder with that marker as it is. The 162.0 downloads hold the binary where the install looks for it, as 161.0's do (Linux unpacked and run; the Windows installer and the `.dmg` listed with `7z`).
 
 All three downloads also unpack on Linux, the Windows installer and the `.dmg` with `7z`, with their `omni.ja` archives at `firefox/`, `core/`, and `Firefox.app/Contents/Resources/`. So the files of every system's build can be read on one Linux machine, although only its own build can be run there.
 

@@ -57,6 +57,8 @@ In the idle window, `npm run verify:reference` captures Proton twice and Nova on
 
 In every other scene it captures Proton twice in each state, with both browsers running at once, and requires the two captures to be identical (`checkRepeatable`). The second capture enters the scene by its other way where it has one (`openOtherwise`), so that whatever depends on how the scene came about differs every time, and not only when two browsers happen to differ. When they differ, `out/reference/noise-<scene>-<state>.json` holds every element and property only one capture has and every differing value. The sentinels and the recorded lists are those of the idle window only: their keys name where elements are in that window. That a scene really shows what it claims is the scene's own duty when it opens.
 
+Of the target build, 162.0 ([Firefox builds](firefox-builds.md)), it asks only what needs nothing recorded about it: nothing is recorded for 162, no lists and no sentinels. In the idle window and every scene, in each state, it captures the target twice with Nova on, both browsers at once and the second by the scene's other way, and requires the two to be identical (`checkRepeatable`), both to be of the pinned version, and their window to be the size of Proton's in 161 (`checkTargetBuild`). When the two differ, `out/reference/noise-target-<scene>-<state>.json` holds what differs. `summary.json` holds the target's version, its build ID, its element counts per scene and state, and the slowest of its captures to settle.
+
 The lists recorded with that command are the elements, the properties, and the SVG files. Refresh them with `npm run verify:reference -- --update-reference` only for a deliberate change to what is captured, never to make a failing check pass. That command records this system's lists; the Windows and macOS lists can only come from the Reference workflow's report artifacts.
 
 A rule of this check is proven as one of the restore check is ([restore check](restore-check.md)).
@@ -76,7 +78,7 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
   | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
 
 - Nova changes inherited colours on Windows and macOS but not on Linux: there the accent colour and the text colour differ on the root, which every element below inherits. Work checked on Linux alone will not surface the colour restore.
-- A Reference job, with both checks in four scenes, takes about seven minutes on Linux, ten on macOS, and eleven on Windows, against a limit of twenty in the workflow. Each further scene adds one to two minutes.
+- A Reference job, with both checks in four scenes and before the target was checked, took about seven minutes on Linux, ten on macOS, and eleven on Windows. The limit in the workflow is 45 minutes. Each further scene adds one to two minutes. The target's two captures per scene and state took 60 of the instrument check's 148 seconds on a Linux desktop, where its windows settled within 2.4 seconds (2026-12-09); on hosted runners this is not yet measured.
 
 ## Limits
 

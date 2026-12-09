@@ -40,6 +40,11 @@ const UNPACK: Readonly<Record<Platform, (archive: string, dir: string) => Promis
   },
 };
 
+/** The folder under the cache directory that a pinned build is unpacked into. */
+export function buildFolder(pin: BuildPin, platform: Platform): string {
+  return `firefox-${pin.version}-${platform}`;
+}
+
 /**
  * Downloads and unpacks a pinned build unless `cacheDir` already holds it,
  * and returns the path of its Firefox binary. A download whose SHA-256 does
@@ -50,7 +55,7 @@ export async function installBuild(
   platform: Platform,
   cacheDir: string,
 ): Promise<string> {
-  const dir = join(cacheDir, `firefox-${pin.version}-${platform}`);
+  const dir = join(cacheDir, buildFolder(pin, platform));
   const binary = join(dir, ...LAYOUT[platform].binary);
   const marker = join(dir, "installed.sha256");
   if ((await readText(marker)) === pin.sha256) return binary;

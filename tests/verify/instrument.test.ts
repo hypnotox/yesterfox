@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Capture } from "../../src/capture/model.ts";
+import { REFERENCE_BUILD, TARGET_BUILD } from "../../src/firefox/pins.ts";
 import {
   checkInstrument,
   checkRepeatable,
+  checkTargetBuild,
   elementKeys,
   type InstrumentEvidence,
   SENTINELS,
@@ -92,6 +94,16 @@ describe("checkInstrument", () => {
     ]);
   });
 
+  it("names the design whose two captures differ", () => {
+    const again = window("nova", (elements) => {
+      const root = elements["#main-window"];
+      if (root) root.style["min-height"] = "1px";
+    });
+    expect(checkRepeatable(window("nova"), again, "Nova in 162.0").join()).toMatch(
+      /^Two captures of Nova in 162\.0 differ: .*#main-window min-height/,
+    );
+  });
+
   it("rejects a Nova capture that looks like Proton", () => {
     expect(checkInstrument(evidence({ nova: window("proton") }))).toHaveLength(SENTINELS.length);
   });
@@ -142,5 +154,28 @@ describe("checkInstrument", () => {
     const wide = makeCapture({}, { width: 1920 });
     const nova = { ...window("nova"), state: wide.state };
     expect(checkInstrument(evidence({ nova }))).toHaveLength(1);
+  });
+});
+
+describe("checkTargetBuild", () => {
+  const proton = makeCapture({});
+  const target = makeCapture({}, { version: "162.0" });
+
+  it("accepts a capture of the target build in Proton's window", () => {
+    expect(checkTargetBuild(target, TARGET_BUILD.linux, proton)).toEqual([]);
+  });
+
+  it("rejects a capture of another version", () => {
+    expect(checkTargetBuild(proton, TARGET_BUILD.linux, proton)).toEqual([
+      "Expected Firefox 162.0 as the target; the capture is of 161.0.",
+    ]);
+    expect(checkTargetBuild(target, REFERENCE_BUILD.linux, proton)).toHaveLength(1);
+  });
+
+  it("rejects a window of another size than Proton's", () => {
+    const wide = makeCapture({}, { version: "162.0", width: 1920 });
+    expect(checkTargetBuild(wide, TARGET_BUILD.linux, proton)).toEqual([
+      "The window of the target is 1920 by 800; Proton's is 1280 by 800.",
+    ]);
   });
 });

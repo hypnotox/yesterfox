@@ -7,9 +7,10 @@
 // is in it.
 
 import { findUrls, type IconNode, readArchives, urlsOf } from "../capture/icons.ts";
-import type { Platform } from "../firefox/pins.ts";
+import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { withBrowser } from "../firefox/session.ts";
 import type { RestorePart } from "../restore/restore.ts";
+import { expectBuild } from "./sheets.ts";
 
 /** An SVG file of the reference build that asks for the Nova pref. */
 export interface IconSource {
@@ -312,10 +313,16 @@ function startAbsolute(data: string): string {
 /**
  * Reads the files that ask for the Nova pref out of the given build's
  * archives, with every URL that the files of the build name them by.
+ * Throws if the browser is not the pinned version with Proton showing.
  */
-export async function probeIcons(binary: string, platform: Platform): Promise<IconSource[]> {
+export async function probeIcons(
+  binary: string,
+  platform: Platform,
+  pin: BuildPin,
+): Promise<IconSource[]> {
   const state = { nova: false, density: "normal", scheme: "light" } as const;
   return withBrowser(binary, platform, state, async (client) => {
+    await expectBuild(client, pin, state.nova);
     const archives = await client.executeScript(readArchives, []);
     const files = archives.flatMap((archive) => {
       const urlOf = urlsOf(archive);

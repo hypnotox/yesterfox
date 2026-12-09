@@ -5,6 +5,7 @@
 
 import type { Capture } from "../capture/model.ts";
 import { type Comparison, compareCaptures, isEmpty } from "../compare/compare.ts";
+import type { BuildPin } from "../firefox/pins.ts";
 
 /** A difference that Nova is known to make against Proton, in every state and on every system. */
 export interface Sentinel {
@@ -116,10 +117,35 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
   return problems;
 }
 
-/** Returns what differs between two captures of Proton in the same state and scene; nothing if they agree. */
-export function checkRepeatable(proton: Capture, protonAgain: Capture): string[] {
-  const noise = compareCaptures(proton, protonAgain);
-  return isEmpty(noise) ? [] : [`Two captures of Proton differ: ${describe(noise)}`];
+/**
+ * Returns what differs between two captures of one design in the same state
+ * and scene; nothing if they agree. `design` names it in the message.
+ */
+export function checkRepeatable(first: Capture, second: Capture, design = "Proton"): string[] {
+  const noise = compareCaptures(first, second);
+  return isEmpty(noise) ? [] : [`Two captures of ${design} differ: ${describe(noise)}`];
+}
+
+/**
+ * Returns what shows that a capture is not of the target build pinned, in a
+ * window of the size Proton's capture of the reference build has; nothing if
+ * it is. No lists are recorded for a target, so this and repeatability are
+ * all that is asked of its captures here.
+ */
+export function checkTargetBuild(capture: Capture, pin: BuildPin, proton: Capture): string[] {
+  const problems: string[] = [];
+  if (capture.firefox.version !== pin.version) {
+    problems.push(
+      `Expected Firefox ${pin.version} as the target; the capture is of ${capture.firefox.version}.`,
+    );
+  }
+  const { width, height } = capture.state;
+  if (width !== proton.state.width || height !== proton.state.height) {
+    problems.push(
+      `The window of the target is ${width} by ${height}; Proton's is ${proton.state.width} by ${proton.state.height}.`,
+    );
+  }
+  return problems;
 }
 
 /** Returns in what a list is not the recorded one; nothing if it is. */

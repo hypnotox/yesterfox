@@ -2,9 +2,16 @@
 // browser: what applies where, in which order, and its source as written.
 
 import postcss, { type Root } from "postcss";
-import type { Platform } from "../firefox/pins.ts";
+import type { BuildPin, Platform } from "../firefox/pins.ts";
 import type { Scene } from "../firefox/scenes.ts";
 import { withBrowser } from "../firefox/session.ts";
+import type { MarionetteClient } from "../marionette/client.ts";
+
+// Provided by Firefox to scripts that run in the browser UI.
+declare const Services: {
+  prefs: { getBoolPref(name: string): boolean };
+  appinfo: { version: string };
+};
 
 /**
  * What the browser reports about its stylesheets, in one scene or in several
@@ -289,34 +296,66 @@ export function mergeLoadedSheets(probes: readonly LoadedSheets[]): LoadedSheets
 }
 
 /**
- * Asks the given build, with Proton showing, which stylesheets its main
- * window loads in each of the scenes, and puts the answers together.
+ * Asks the given build, with the design asked for showing (Proton unless
+ * `nova`), which stylesheets its main window loads in each of the scenes,
+ * and puts the answers together. Throws if a browser is not the pinned
+ * version or does not show that design.
  */
 export async function probeSheets(
   binary: string,
   platform: Platform,
+  pin: BuildPin,
   scenes: readonly (Scene | undefined)[] = [undefined],
+  nova = false,
 ): Promise<SheetProbe> {
+  const state = { nova, density: "normal", scheme: "light" } as const;
   const probes: LoadedSheets[] = [];
   for (const scene of scenes) {
     probes.push(
       await withBrowser(
         binary,
         platform,
-        { nova: false, density: "normal", scheme: "light", ...(scene ? { scene } : {}) },
-        (client) => client.executeScript(collectSheets, []),
+        { ...state, ...(scene ? { scene } : {}) },
+        async (client) => {
+          await expectBuild(client, pin, nova);
+          return client.executeScript(collectSheets, []);
+        },
       ),
     );
   }
   const sheets = mergeLoadedSheets(probes);
   // The engine is the same whatever the window shows, so any browser can be asked.
-  const facts = await withBrowser(
-    binary,
-    platform,
-    { nova: false, density: "normal", scheme: "light" },
-    (client) => client.executeScript(collectEngineFacts, [wordsInValues(sheets.texts)]),
-  );
+  const facts = await withBrowser(binary, platform, state, async (client) => {
+    await expectBuild(client, pin, nova);
+    return client.executeScript(collectEngineFacts, [wordsInValues(sheets.texts)]);
+  });
   return { ...sheets, ...facts };
+}
+
+/**
+ * Throws unless the browser is the pinned version and shows the design asked
+ * for. A build that locks the Nova pref, as 162.0 does, ignores what it is
+ * started with, and a generator fed by it would read the wrong design.
+ */
+export async function expectBuild(
+  client: MarionetteClient,
+  pin: BuildPin,
+  nova: boolean,
+): Promise<void> {
+  const reported = await client.executeScript(reportBuild, []);
+  if (reported.version !== pin.version || reported.nova !== nova) {
+    throw new Error(
+      `Expected Firefox ${pin.version} with Nova ${nova ? "on" : "off"}; the browser reports ${reported.version} with Nova ${reported.nova ? "on" : "off"}.`,
+    );
+  }
+}
+
+/** The version of the browser and whether Nova is on. Runs inside Firefox. */
+function reportBuild(): { version: string; nova: boolean } {
+  return {
+    version: Services.appinfo.version,
+    nova: Services.prefs.getBoolPref("browser.nova.enabled"),
+  };
 }
 
 /**

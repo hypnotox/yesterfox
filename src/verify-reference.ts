@@ -4,6 +4,10 @@
 //
 // It also draws the icons twice and checks that they come out the same.
 //
+// Then it checks the target build, with Nova on, as far as nothing recorded
+// about it is needed: that it is the version pinned, in Proton's window, and
+// that each scene, the idle window too, comes out the same each time.
+//
 // Run with --update-reference to record this system's lists of elements and
 // properties, from the default state, and of SVG files, instead of only
 // checking them.
@@ -13,15 +17,17 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { captureWindow } from "./capture/capture.ts";
 import { captureIcons } from "./capture/icons.ts";
+import type { Capture } from "./capture/model.ts";
 import { compareCaptures, countElements, ownDifferences } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
-import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES, type Scene } from "./firefox/scenes.ts";
 import { allEnded, recordBrowsersIn } from "./firefox/session.ts";
 import { checkIconsRepeatable, listFiles } from "./verify/icons.ts";
 import {
   checkInstrument,
   checkRepeatable,
+  checkTargetBuild,
   elementKeys,
   listProblem,
   type RecordedReference,
@@ -35,7 +41,9 @@ const platform = currentPlatform();
 const pin = REFERENCE_BUILD[platform];
 const recordedDir = join(root, "reference", pin.version, platform);
 const outDir = join(root, "out", "reference");
+const targetPin = TARGET_BUILD[platform];
 const binary = await installBuild(pin, platform, join(root, ".cache"));
+const targetBinary = await installBuild(targetPin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 recordBrowsersIn(join(outDir, "browsers.json"));
@@ -55,8 +63,10 @@ const readRecorded = async (): Promise<RecordedReference | undefined> => {
 
 const problems: string[] = [];
 const summary: Record<string, unknown> = { platform, version: pin.version };
+const protonWindows: Record<string, Capture> = {};
 for (const [name, state] of Object.entries(STATES)) {
   const proton = await captureWindow(binary, platform, { ...state, nova: false });
+  protonWindows[name] = proton;
   const protonAgain = await captureWindow(binary, platform, { ...state, nova: false });
   const nova = await captureWindow(binary, platform, { ...state, nova: true });
 
@@ -153,6 +163,56 @@ if (iconProblems.length > 0) {
 summary.icons = {
   files: files.length,
   askForNova: protonIcons.filter((icon) => icon.kind === "file" && icon.asksNova).length,
+};
+
+// The target. It locks Nova on, so it is started with Nova on only, and
+// nothing is recorded about it: no lists, no sentinels. The idle window is
+// captured twice here as well, since no other capture of it is repeated.
+const targetScenes: Record<string, Record<string, { elements: number }>> = {};
+const targetCaptures: { where: string; capture: Capture }[] = [];
+for (const [sceneName, scene] of Object.entries(SCENES)) {
+  const elements: Record<string, { elements: number }> = {};
+  for (const [stateName, state] of Object.entries(STATES)) {
+    const proton = protonWindows[stateName];
+    if (!proton) throw new Error(`Proton was not captured in the state ${stateName}.`);
+    const capture = (open: Scene["open"] | undefined) =>
+      captureWindow(targetBinary, platform, {
+        ...state,
+        nova: true,
+        ...(scene && open ? { scene: { ...scene, open } } : {}),
+      });
+    const [target, targetAgain] = await allEnded([
+      capture(scene?.open),
+      capture(scene?.openOtherwise ?? scene?.open),
+    ]);
+    const where = `target ${targetPin.version}, ${sceneName}, ${stateName}`;
+    const noise = checkRepeatable(target, targetAgain, `Nova in ${targetPin.version}`);
+    const found = new Set([
+      ...checkTargetBuild(target, targetPin, proton),
+      ...checkTargetBuild(targetAgain, targetPin, proton),
+      ...noise,
+    ]);
+    problems.push(...[...found].map((problem) => `${where}: ${problem}`));
+    if (noise.length > 0) {
+      await writeFile(
+        join(outDir, `noise-target-${sceneName}-${stateName}.json`),
+        JSON.stringify(compareCaptures(target, targetAgain), null, 1),
+      );
+    }
+    targetCaptures.push({ where, capture: target }, { where, capture: targetAgain });
+    elements[stateName] = { elements: target.elements.length };
+  }
+  targetScenes[sceneName] = elements;
+}
+const slowestTarget = targetCaptures.reduce((slowest, each) =>
+  each.capture.settled.afterMs > slowest.capture.settled.afterMs ? each : slowest,
+);
+summary.target = {
+  version: targetPin.version,
+  buildId: slowestTarget.capture.firefox.buildId,
+  recorded: "nothing: only the version, the window size and repeatability are checked",
+  scenes: targetScenes,
+  slowestToSettle: { where: slowestTarget.where, ...slowestTarget.capture.settled },
 };
 
 summary.problems = problems;

@@ -34,7 +34,7 @@ await mkdir(outDir, { recursive: true });
 recordBrowsersIn(join(outDir, "browsers.json"));
 
 // The probe is written first: it is what reproduces a generator that refuses.
-const probe = await probeBuild(binary, platform);
+const probe = await probeBuild(binary, platform, pin);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
 const derived = deriveRestore(probe);
 const restore = await writeRestore(join(outDir, "chrome"), derived.sheets);

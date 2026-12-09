@@ -1,7 +1,7 @@
 // What the restore consists of: its parts, in the order of their priority,
 // derived from one probe of the reference build.
 
-import type { Platform } from "../firefox/pins.ts";
+import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
 import type { RestoreSheets } from "../restore/restore.ts";
 import { deriveIconRestore, type IconRestore, type IconSource, probeIcons } from "./icons.ts";
@@ -45,11 +45,17 @@ export function deriveRestore(probe: BuildProbe): DerivedRestore {
 
 /**
  * Asks the given build which stylesheets its window loads, in every scene,
- * and which of its SVG files differ between the designs.
+ * and which of its SVG files differ between the designs. Every browser asked
+ * must be `pin`'s version and show Proton, or this throws: the restore is
+ * derived from the reference build only.
  * Kept apart from deriving so that a caller can keep what was probed before
  * the generator gets to refuse it.
  */
-export async function probeBuild(binary: string, platform: Platform): Promise<BuildProbe> {
-  const sheets = await probeSheets(binary, platform, Object.values(SCENES));
-  return { ...sheets, icons: await probeIcons(binary, platform) };
+export async function probeBuild(
+  binary: string,
+  platform: Platform,
+  pin: BuildPin,
+): Promise<BuildProbe> {
+  const sheets = await probeSheets(binary, platform, pin, Object.values(SCENES));
+  return { ...sheets, icons: await probeIcons(binary, platform, pin) };
 }

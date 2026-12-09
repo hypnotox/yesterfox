@@ -47,7 +47,7 @@ describe("alignBuilds", () => {
     expect(base).toEqual([]);
   });
 
-  it("tells a declaration Nova moved out of its block, or changed beside it, from the target's own", () => {
+  it("tells a declaration Nova moved out of its block from the target's own", () => {
     const reference = build({
       "a.css": `.a { color: blue; }
         @media ${NOVA} { .a { margin: 1px; } }
@@ -59,17 +59,45 @@ describe("alignBuilds", () => {
       "b.css": ".b { color: olive; }",
     });
     const { standing, undo, base } = alignBuilds(reference, target, new Map());
+    // A value changed beside Nova's block is the target's own: Proton's
+    // declaration there has no twin, so it is stated again over it.
     expect(byStanding(standing)).toEqual({
       kept: [".a color: blue"],
       movedOut: [".a margin: 1px"],
-      changedBeside: [".a padding: 5px"],
-      base: [".a width: 3px", ".b color: olive"],
+      base: [".a padding: 5px", ".a width: 3px", ".b color: olive"],
       protonKept: [".a color: blue"],
       protonOnly161: [".a padding: 2px"],
       baseDrift: [".b color: green"],
     });
-    expect(undo.map((each) => each.prop)).toEqual(["margin", "padding"]);
-    expect(base.map((each) => each.prop)).toEqual(["width", "color"]);
+    expect(undo.map((each) => each.prop)).toEqual(["margin"]);
+    expect(base.map((each) => each.prop)).toEqual(["padding", "width", "color"]);
+  });
+
+  it("undoes a pseudo-element's own declarations where Nova's for it are undone", () => {
+    const panel = ".panel.selected::after";
+    const reference = build({ "a.css": `${panel} { color: red; }` });
+    const target = build({
+      "a.css": `${panel} { content: ""; position: absolute; color: red; }
+        .panel::before { content: ""; }
+        .panel { outline: none; }
+        @media ${NOVA} { ${panel} { outline-offset: -1px; } .panel { outline-color: red; } }
+        @media (prefers-contrast) { ${panel} { inset: 0; } }`,
+    });
+    const { standing, undo } = alignBuilds(reference, target, new Map());
+    expect(byStanding(standing)).toEqual({
+      kept: [`${panel} color: red`],
+      pseudoBeside: [`${panel} content: ""`, `${panel} position: absolute`],
+      // Another pseudo-element, an element, and other conditions stand elsewhere.
+      base: ['.panel::before content: ""', ".panel outline: none", `${panel} inset: 0`],
+      novaBlock: [`${panel} outline-offset: -1px`, ".panel outline-color: red"],
+      protonKept: [`${panel} color: red`],
+    });
+    expect(undo.map((each) => each.prop)).toEqual([
+      "content",
+      "position",
+      "outline-offset",
+      "outline-color",
+    ]);
   });
 
   it("pairs a declaration that moved to another sheet, and one sheet's pair imported by the pref", () => {

@@ -1,10 +1,17 @@
 // What the restore consists of: its parts, in the order of their priority,
 // derived from one probe of the reference build.
 
+import type { SvgFile } from "../capture/icons.ts";
 import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
 import type { RestoreSheets } from "../restore/restore.ts";
-import { deriveIconRestore, type IconRestore, type IconSource, probeIcons } from "./icons.ts";
+import {
+  deriveIconRestore,
+  type IconRestore,
+  type IconSource,
+  type ProbedIcon,
+  probeIcons,
+} from "./icons.ts";
 import { derivePropertyRestore, type PropertyRestore } from "./properties.ts";
 import { probeSheets, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 import { BUILT_DIFFERENTLY } from "./structure.ts";
@@ -13,7 +20,9 @@ import { deriveTokenRestore, type TokenRestore } from "./tokens.ts";
 /** What the restore is derived from: what the reference build was asked. */
 export interface BuildProbe extends SheetProbe {
   /** The SVG files that differ between the designs. */
-  readonly icons: readonly IconSource[];
+  readonly icons: readonly ProbedIcon[];
+  /** Every SVG file of the build, to tell a later build's files by. */
+  readonly iconFiles: readonly SvgFile[];
 }
 
 export interface DerivedRestore {
@@ -29,23 +38,30 @@ export interface DerivedRestore {
   };
 }
 
-/** Derives every part of the restore from what was probed. */
-export function deriveRestore(probe: BuildProbe): DerivedRestore {
+/**
+ * Derives every part of the restore from what was probed; the icons from the
+ * given sources, which may name the URLs of a later build as well.
+ */
+export function deriveRestore(
+  probe: BuildProbe,
+  icons: readonly IconSource[] = probe.icons,
+): DerivedRestore {
   const occurrences = sheetOccurrences(probe);
   const reach = { ...probe, builtDifferently: BUILT_DIFFERENTLY };
   const tokens = deriveTokenRestore(occurrences, reach);
   const properties = derivePropertyRestore(occurrences, reach);
-  const icons = deriveIconRestore(probe.icons);
+  const redrawn = deriveIconRestore(icons);
   return {
-    sheets: { chrome: [tokens, properties], content: [icons.part] },
+    sheets: { chrome: [tokens, properties], content: [redrawn.part] },
     tokens: tokens.tokens,
-    report: { tokens: tokens.report, properties: properties.report, icons: icons.report },
+    report: { tokens: tokens.report, properties: properties.report, icons: redrawn.report },
   };
 }
 
 /**
  * Asks the given build which stylesheets its window loads, in every scene,
- * and which of its SVG files differ between the designs. Every browser asked
+ * which of its SVG files differ between the designs, and where every SVG file
+ * is, to find them in a later build. Every browser asked
  * must be `pin`'s version and show Proton, or this throws: the restore is
  * derived from the reference build only.
  * Kept apart from deriving so that a caller can keep what was probed before
@@ -57,5 +73,6 @@ export async function probeBuild(
   pin: BuildPin,
 ): Promise<BuildProbe> {
   const sheets = await probeSheets(binary, platform, pin, Object.values(SCENES));
-  return { ...sheets, icons: await probeIcons(binary, platform, pin) };
+  const icons = await probeIcons(binary, platform, pin);
+  return { ...sheets, icons: icons.sources, iconFiles: icons.files };
 }

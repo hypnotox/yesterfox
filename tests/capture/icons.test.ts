@@ -1,5 +1,12 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { type IconNode, urlsOf, withoutProton } from "../../src/capture/icons.ts";
+import {
+  type IconNode,
+  protonOnly,
+  svgFilesOf,
+  urlsOf,
+  withoutProton,
+} from "../../src/capture/icons.ts";
 
 const manifest = `content global toolkit/content/global/ contentaccessible=yes
 skin global classic/1.0 toolkit/skin/classic/global/
@@ -31,13 +38,13 @@ describe("urlsOf", () => {
   });
 });
 
-describe("withoutProton", () => {
-  const node = (
-    tag: string,
-    attributes: Record<string, string>,
-    ...children: IconNode[]
-  ): IconNode => ({ tag, attributes, children });
+const node = (
+  tag: string,
+  attributes: Record<string, string>,
+  ...children: IconNode[]
+): IconNode => ({ tag, attributes, children });
 
+describe("withoutProton", () => {
   it("leaves Nova's drawing alone in the file, with nothing of the switch", () => {
     const root = node(
       "svg",
@@ -49,5 +56,46 @@ describe("withoutProton", () => {
     expect(withoutProton(root)).toBe(
       '<svg viewBox="0 0 16 16" fill="a&quot;&lt;&amp;"><path d="M1 1h2z"></path><path d="M3 3h2z"></path></svg>',
     );
+  });
+});
+
+describe("protonOnly", () => {
+  it("leaves Proton's drawing alone in the file, with what its group states", () => {
+    const root = node(
+      "svg",
+      { viewBox: "0 0 16 16", fill: "context-fill" },
+      node("style", {}),
+      node("g", { class: "proton", stroke: "context-stroke" }, node("path", { d: "M0 0z" })),
+      node("g", { class: "nova" }, node("path", { d: "M1 1h2z" })),
+      node("defs", {}, node("clipPath", { id: "a" })),
+    );
+    expect(protonOnly(root)).toBe(
+      '<svg viewBox="0 0 16 16" fill="context-fill"><g stroke="context-stroke"><path d="M0 0z"></path></g><defs><clipPath id="a"></clipPath></defs></svg>',
+    );
+  });
+});
+
+describe("svgFilesOf", () => {
+  it("tells each file by its place, its URL, and a hash of its bytes", () => {
+    const text = '<svg><style>@media (-moz-pref("browser.nova.enabled")) {}</style>\u00e9</svg>';
+    const [file, moving] = svgFilesOf([
+      {
+        root: "resource://gre/",
+        manifest,
+        files: [
+          { path: "chrome/toolkit/skin/classic/global/icons/a.svg", text },
+          { path: "chrome/toolkit/res/b.svg", text: "<svg><animate/></svg>" },
+        ],
+      },
+    ]);
+    expect(file).toEqual({
+      archive: "resource://gre/",
+      path: "chrome/toolkit/skin/classic/global/icons/a.svg",
+      url: "chrome://global/skin/icons/a.svg",
+      sha256: createHash("sha256").update(Buffer.from(text, "latin1")).digest("hex"),
+      asksNova: true,
+      unsteady: false,
+    });
+    expect(moving).toMatchObject({ asksNova: false, unsteady: true });
   });
 });

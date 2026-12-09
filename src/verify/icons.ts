@@ -1,7 +1,8 @@
 // Judges how icons are drawn: whether that can be relied on, and what the
-// restore does to them on the reference build.
+// restore does to them on the reference build and in a target.
 
 import { BLANK, type Icon, PIXELS } from "../capture/icons.ts";
+import type { TargetIcons } from "../generate/icons.ts";
 
 /**
  * Files that ask for the Nova pref and may look the same with it on and off:
@@ -171,7 +172,7 @@ function differing(icons: readonly Icon[], other: readonly Icon[]): string[] {
 }
 
 /** Whether a drawing of an icon is not Proton's, given by how much Nova changes it. */
-function isOff(name: string, proton: string, nova: string, drawing: string): boolean {
+export function isOff(name: string, proton: string, nova: string, drawing: string): boolean {
   const { most, area } = difference(proton, drawing);
   if (most > Math.min(TOLERANCE, difference(proton, nova).most / 2)) return true;
   return area > (LACK_SOMETHING_FAINT[name] ?? AREA);
@@ -237,6 +238,145 @@ export function checkStripped(evidence: StrippedEvidence): string[] {
     names.filter((name, i) => isOff(name, proton[i] ?? "", nova[i] ?? "", restored[i] ?? "")),
   );
   return problems;
+}
+
+/**
+ * What is drawn to judge the restore's icons in a target build, every drawing
+ * with Nova on. Proton's drawing is the reference build's file with Proton's
+ * drawing alone in it, drawn by the target, so that the two builds' drawings of
+ * one file are compared as one browser draws them.
+ */
+export interface TargetIconEvidence {
+  /** Where the target has the reference build's icons, and what it has besides. */
+  readonly located: TargetIcons;
+  /** The URLs that the restore's `userContent.css` names; it reaches every URL that begins with one. */
+  readonly restoreUrls: readonly string[];
+  /** By the reference build's URL: Proton's drawing alone in its file, as the target draws it. */
+  readonly baseline: ReadonlyMap<string, string>;
+  /** By URL: what the target draws without the restore, and with it. */
+  readonly target: ReadonlyMap<string, string>;
+  readonly restored: ReadonlyMap<string, string>;
+  /**
+   * By the reference build's URL, as the reference build draws them: the file
+   * with Proton showing, and Proton's drawing alone in its file. That the two
+   * agree is what lets the latter stand in for Proton in the target.
+   */
+  readonly proton: ReadonlyMap<string, string>;
+  readonly standIn: ReadonlyMap<string, string>;
+}
+
+/**
+ * Judges the icons in a target build, pairing the target's URLs with the
+ * reference build's files through where they were found, since a file may
+ * have moved. Returns what is wrong, nothing if all is well, and a report of
+ * everything drawn.
+ */
+export function checkTargetIcons(evidence: TargetIconEvidence): {
+  problems: string[];
+  report: object;
+} {
+  const { located, restoreUrls, baseline, target, restored, proton, standIn } = evidence;
+  const build = `Firefox ${located.version}`;
+  const drawing = (drawings: ReadonlyMap<string, string>, name: string) => drawings.get(name) ?? "";
+  const pairs = located.located.flatMap((icon) =>
+    icon.urls.map((url) => ({ icon: icon.url, url, by: icon.by })),
+  );
+  const steadyAdded = located.added.filter((file) => !file.unsteady).map((file) => file.url);
+  const own = new Set(located.located.map((icon) => icon.urls[0]));
+
+  const notNamed = pairs
+    .filter(({ url }) => !restoreUrls.some((prefix) => url.startsWith(prefix)))
+    .map(({ url }) => url);
+  const notLoaded = [
+    ...pairs.map(({ url }) => url),
+    ...located.added.map((file) => file.url),
+  ].filter((url) => drawing(target, url) === "");
+  const noBaseline = located.located
+    .map((icon) => icon.url)
+    .filter((url) => [BLANK, ""].includes(drawing(baseline, url)));
+  const off = pairs.filter(({ icon, url }) =>
+    isOff(icon, drawing(baseline, icon), drawing(target, url), drawing(restored, url)),
+  );
+  const unmeasured = pairs.filter(
+    ({ icon, url }) =>
+      !MAY_LOOK_ALIKE.includes(icon) &&
+      difference(drawing(baseline, icon), drawing(target, url)).most === 0,
+  );
+  const notLocated = located.asksNova.filter((url) => !own.has(url));
+  const changedAdded = steadyAdded.filter(
+    (url) => difference(drawing(target, url), drawing(restored, url)).most > 0,
+  );
+  const standInDiffers = located.located
+    .map((icon) => icon.url)
+    .filter((url) => difference(drawing(proton, url), drawing(standIn, url)).most > 0);
+
+  const problems: string[] = [];
+  object(
+    problems,
+    `URLs by which ${build} asks for an icon and that the restore does not name`,
+    notNamed,
+  );
+  object(problems, `Icons that do not load in ${build}`, notLoaded);
+  object(problems, `Icons of which ${build} draws nothing of Proton's drawing alone`, noBaseline);
+  object(
+    problems,
+    `Icons that the restore does not draw as Proton does in ${build}`,
+    off.map(({ url }) => url),
+  );
+  object(
+    problems,
+    `Icons that look like Proton's in ${build} without the restore, so their drawing may not be measured`,
+    unmeasured.map(({ url }) => url),
+  );
+  object(
+    problems,
+    `Files of ${build} that ask for the Nova pref and are none of the reference build's icons`,
+    notLocated,
+  );
+  object(problems, `Files new in ${build} that the restore changes`, changedAdded);
+  object(
+    problems,
+    "Icons whose Proton drawing alone in the file is not drawn as the file with Proton showing, in the reference build",
+    standInDiffers,
+  );
+
+  const report = {
+    version: located.version,
+    located: located.located.length,
+    byPath: located.located.filter((icon) => icon.by === "path").length,
+    byText: located.located
+      .filter((icon) => icon.by === "text")
+      .map((icon) => ({ url: icon.url, in: icon.urls[0] })),
+    notLocated: located.notLocated,
+    asksNova: located.asksNova.length,
+    asksNovaNotLocated: notLocated,
+    off: off.map(({ url }) => url),
+    standInDiffers,
+    // How far each drawing is from Proton's, as for the reference build's icons.
+    icons: pairs.map(({ icon, url, by }) => ({
+      name: url,
+      reference: icon,
+      by,
+      target: difference(drawing(baseline, icon), drawing(target, url)),
+      restored: difference(drawing(baseline, icon), drawing(restored, url)),
+    })),
+    standIn: located.located.map(({ url }) => ({
+      name: url,
+      standIn: difference(drawing(proton, url), drawing(standIn, url)),
+    })),
+    // How far the restore moves each file that the reference build does not have.
+    added: located.added.map(({ url, unsteady }) => ({
+      name: url,
+      unsteady,
+      restored: difference(drawing(target, url), drawing(restored, url)),
+    })),
+  };
+  return { problems, report };
+}
+
+/** The URLs that a `userContent.css` names, as `url-prefix()`. */
+export function urlsNamedIn(css: string): string[] {
+  return [...css.matchAll(/url-prefix\("([^"]*)"\)/g)].map((match) => match[1] ?? "");
 }
 
 /** The first three names of a problem; a report of everything drawn holds them all. */

@@ -1,10 +1,18 @@
 // Generates the restore from the pinned reference build on this machine and
-// checks, in each scene and state, what it does to that build.
+// checks, in each scene and state, what it does to that build, and what it
+// does to the icons of the target build.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { captureWindow } from "./capture/capture.ts";
-import { captureFiles, captureIcons, urlInFolder, withoutProton } from "./capture/icons.ts";
+import {
+  captureFiles,
+  captureIcons,
+  captureUrls,
+  protonOnly,
+  urlInFolder,
+  withoutProton,
+} from "./capture/icons.ts";
 import {
   type Comparison,
   countElements,
@@ -12,15 +20,21 @@ import {
   ownDifferences,
 } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
-import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
+import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
-import { deriveIconRestore, nameOf } from "./generate/icons.ts";
+import { deriveIconRestore, locateIcons, nameOf, withTargetUrls } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { ACCEPTED, type AcceptedKind, accepting, staleEntries, usage } from "./verify/accepted.ts";
-import { assessIcons, checkStripped, describeIcons } from "./verify/icons.ts";
+import {
+  assessIcons,
+  checkStripped,
+  checkTargetIcons,
+  describeIcons,
+  urlsNamedIn,
+} from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
 import { STATES } from "./verify/states.ts";
@@ -30,14 +44,29 @@ const platform = currentPlatform();
 const pin = REFERENCE_BUILD[platform];
 const outDir = join(root, "out", "restore");
 const binary = await installBuild(pin, platform, join(root, ".cache"));
+const targetPin = TARGET_BUILD[platform];
+const targetBinary = await installBuild(targetPin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 recordBrowsersIn(join(outDir, "browsers.json"));
 
 // The probe is written first: it is what reproduces a generator that refuses.
+// With where the target has the icons, it reproduces the restore:
+// deriveRestore(probe, withTargetUrls(probe.icons, probe.target)).
 const probe = await probeBuild(binary, platform, pin);
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
-const derived = deriveRestore(probe);
+const targetIcons = await locateIcons(targetBinary, platform, targetPin, {
+  sources: probe.icons,
+  files: probe.iconFiles,
+});
+await writeFile(join(outDir, "probe.json"), JSON.stringify({ ...probe, target: targetIcons }));
+// One restore serves the reference build and the target: its icon rules name
+// both builds' URLs, and nothing else depends on the target.
+const iconSources = withTargetUrls(probe.icons, targetIcons);
+const derived = deriveRestore(probe, iconSources);
+if (JSON.stringify(derived.sheets.chrome) !== JSON.stringify(deriveRestore(probe).sheets.chrome)) {
+  throw new Error("The target's icon URLs changed what userChrome.css holds.");
+}
 const restore = await writeRestore(join(outDir, "chrome"), derived.sheets);
 await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties, icons: redraws } = derived.report;
@@ -237,6 +266,64 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   }
   summary[sceneName] = counts;
 }
+
+// The icons in the target, last, away from the scenes, where browsers once
+// stopped answering on Windows. Every browser has Nova on, which the target
+// cannot turn off: Proton's drawing is the reference build's file with that
+// drawing alone, drawn by the target, and the reference build draws it too, to
+// show that it stands in for the file with Proton showing.
+const standInDir = join(outDir, "proton-only");
+const standInNames = probe.icons.map(({ url }, index) => `${index}/${nameOf(url)}`);
+for (const [index, source] of probe.icons.entries()) {
+  await mkdir(join(standInDir, String(index)), { recursive: true });
+  await writeFile(join(standInDir, standInNames[index] ?? ""), protonOnly(source.root));
+}
+const targetUrls = [
+  ...new Set([
+    ...targetIcons.located.flatMap((icon) => icon.urls),
+    ...targetIcons.added.map((file) => file.url),
+  ]),
+];
+const novaOn = { density: "normal", scheme: "light", nova: true } as const;
+const [baseline, standIn, targetDrawn, targetRestored] = await allEnded([
+  captureFiles(targetBinary, platform, novaOn, standInDir, standInNames),
+  captureFiles(binary, platform, novaOn, standInDir, standInNames),
+  captureUrls(targetBinary, platform, novaOn, targetUrls),
+  captureUrls(targetBinary, platform, { ...novaOn, restore }, targetUrls),
+]);
+const bySource = (drawings: readonly string[]) =>
+  new Map(probe.icons.map(({ url }, index) => [url, drawings[index] ?? ""]));
+const byUrl = (drawings: readonly string[]) =>
+  new Map(targetUrls.map((url, index) => [url, drawings[index] ?? ""]));
+const targetCheck = checkTargetIcons({
+  located: targetIcons,
+  restoreUrls: urlsNamedIn(await readFile(join(restore.dir, "userContent.css"), "utf8")),
+  baseline: bySource(baseline),
+  target: byUrl(targetDrawn),
+  restored: byUrl(targetRestored),
+  proton: new Map(protonIcons.map((icon) => [icon.name, icon.drawing])),
+  standIn: bySource(standIn),
+});
+problems.push(
+  ...targetCheck.problems.map((problem) => `icons in ${targetPin.version}: ${problem}`),
+);
+const namedBefore = new Map(probe.icons.map((source) => [source.url, source]));
+const urlsAdded = iconSources.flatMap((source) => {
+  const before = namedBefore.get(source.url)?.otherUrls ?? [];
+  return source.otherUrls.filter((url) => !before.includes(url));
+});
+summary.iconsInTarget = {
+  version: targetPin.version,
+  located: targetIcons.located.length,
+  byText: targetIcons.located.filter((icon) => icon.by === "text").length,
+  filesAskingForNova: targetIcons.asksNova.length,
+  filesAdded: targetIcons.added.length,
+  urlsAdded: urlsAdded.length,
+};
+await writeFile(
+  join(outDir, "icons-target.json"),
+  JSON.stringify({ urlsAdded, ...targetCheck.report }, null, 1),
+);
 
 const ran = {
   platform,

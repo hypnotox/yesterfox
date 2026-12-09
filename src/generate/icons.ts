@@ -6,7 +6,15 @@
 // reference build, and draws each on the file that the browser has, whatever
 // is in it.
 
-import { findUrls, type IconNode, readArchives, urlsOf } from "../capture/icons.ts";
+import {
+  findUrls,
+  type IconNode,
+  readArchives,
+  readSvgTexts,
+  type SvgFile,
+  svgFilesOf,
+  urlsOf,
+} from "../capture/icons.ts";
 import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { withBrowser } from "../firefox/session.ts";
 import type { RestorePart } from "../restore/restore.ts";
@@ -310,31 +318,174 @@ function startAbsolute(data: string): string {
   return `M${match[1]} ${match[2]}${line ? `l${line}` : rest}`;
 }
 
+/** An icon source as the reference build has it: where it is, and a hash of its bytes. */
+export interface ProbedIcon extends IconSource {
+  /** The URL that its archive's root has. */
+  readonly archive: string;
+  /** Its path in the archive. */
+  readonly path: string;
+  /** The SHA-256 of its bytes, in hex. */
+  readonly sha256: string;
+}
+
+/** What the reference build was asked about its icons. */
+export interface IconProbe {
+  /** The files that ask for the Nova pref. */
+  readonly sources: readonly ProbedIcon[];
+  /** Every SVG file of the build. */
+  readonly files: readonly SvgFile[];
+}
+
 /**
  * Reads the files that ask for the Nova pref out of the given build's
- * archives, with every URL that the files of the build name them by.
- * Throws if the browser is not the pinned version with Proton showing.
+ * archives, with every URL that the files of the build name them by, and
+ * where every SVG file of the build is. Throws if the browser is not the
+ * pinned version with Proton showing.
  */
 export async function probeIcons(
   binary: string,
   platform: Platform,
   pin: BuildPin,
-): Promise<IconSource[]> {
+): Promise<IconProbe> {
   const state = { nova: false, density: "normal", scheme: "light" } as const;
   return withBrowser(binary, platform, state, async (client) => {
     await expectBuild(client, pin, state.nova);
     const archives = await client.executeScript(readArchives, []);
-    const files = archives.flatMap((archive) => {
+    const files = svgFilesOf(await client.executeScript(readSvgTexts, []));
+    const byPlace = new Map(files.map((file) => [file.archive + file.path, file]));
+    const asksNova = archives.flatMap((archive) => {
       const urlOf = urlsOf(archive);
-      return archive.files.flatMap(({ path, root }) =>
-        root ? [{ url: urlOf(path), archiveUrl: archive.root + path, root }] : [],
-      );
+      return archive.files.flatMap(({ path, root }) => {
+        const file = byPlace.get(archive.root + path);
+        if (!root) return [];
+        if (!file) throw new Error(`No text was read of ${archive.root}${path}.`);
+        return [{ url: urlOf(path), archive: archive.root, path, sha256: file.sha256, root }];
+      });
     });
-    const named = await client.executeScript(findUrls, [files.map((file) => file.archiveUrl)]);
-    return files.map(({ url, root }, index) => ({
-      url,
-      otherUrls: (named[index] ?? []).filter((other) => other !== url),
-      root,
+    const named = await client.executeScript(findUrls, [
+      asksNova.map((icon) => icon.archive + icon.path),
+    ]);
+    const sources = asksNova.map((icon, index) => ({
+      ...icon,
+      otherUrls: (named[index] ?? []).filter((other) => other !== icon.url),
     }));
+    return { sources, files };
+  });
+}
+
+/** Where the target has a file of the reference build that asks for the Nova pref. */
+export interface LocatedIcon {
+  /** The file's URL in the reference build. */
+  readonly url: string;
+  /** Found at the same place in the same archive, or elsewhere with the same bytes. */
+  readonly by: "path" | "text";
+  /** The URLs by which the target asks for it, the one its archive gives it first. */
+  readonly urls: readonly string[];
+}
+
+/** What a target build has of the reference build's icons, and what it has besides. */
+export interface TargetIcons {
+  readonly version: string;
+  /** The icon sources found in the target, in their order. */
+  readonly located: readonly LocatedIcon[];
+  /** The icon sources not found, with why. */
+  readonly notLocated: readonly { readonly url: string; readonly why: string }[];
+  /** URLs of the target's files that ask for the Nova pref. */
+  readonly asksNova: readonly string[];
+  /** The target's files that the reference build has neither at their place nor with their bytes. */
+  readonly added: readonly { readonly url: string; readonly unsteady: boolean }[];
+}
+
+/** Where the target's files are that the reference build's icons are, before asking for their URLs. */
+export function locate(
+  sources: readonly ProbedIcon[],
+  reference: readonly SvgFile[],
+  target: readonly SvgFile[],
+): {
+  located: { url: string; by: LocatedIcon["by"]; file: SvgFile }[];
+  notLocated: TargetIcons["notLocated"];
+  asksNova: string[];
+  added: TargetIcons["added"];
+} {
+  const placeOf = (file: { archive: string; path: string }) => file.archive + file.path;
+  const atPlace = new Map(target.map((file) => [placeOf(file), file]));
+  const withBytes = Map.groupBy(target, (file) => file.sha256);
+  const located: { url: string; by: LocatedIcon["by"]; file: SvgFile }[] = [];
+  const notLocated: { url: string; why: string }[] = [];
+  for (const source of sources) {
+    const there = atPlace.get(placeOf(source));
+    if (there) {
+      located.push({ url: source.url, by: "path", file: there });
+      continue;
+    }
+    const alike = withBytes.get(source.sha256) ?? [];
+    const [only] = alike;
+    if (only && alike.length === 1) {
+      located.push({ url: source.url, by: "text", file: only });
+      continue;
+    }
+    const why =
+      alike.length === 0
+        ? `no file at ${placeOf(source)} and none with its bytes`
+        : `no file at ${placeOf(source)}, and ${alike.length} with its bytes: ${alike.map((file) => file.url).join(", ")}`;
+    notLocated.push({ url: source.url, why });
+  }
+  const places = new Set(reference.map(placeOf));
+  const hashes = new Set(reference.map((file) => file.sha256));
+  return {
+    located,
+    notLocated,
+    asksNova: target.filter((file) => file.asksNova).map((file) => file.url),
+    added: target
+      .filter((file) => !places.has(placeOf(file)) && !hashes.has(file.sha256))
+      .map(({ url, unsteady }) => ({ url, unsteady })),
+  };
+}
+
+/**
+ * Finds the reference build's icons in a target build: each at the same place
+ * in the same archive, or else the one file with the same bytes, with every
+ * URL by which the target's files name it. Throws if the browser is not the
+ * pinned target with Nova on.
+ */
+export async function locateIcons(
+  binary: string,
+  platform: Platform,
+  pin: BuildPin,
+  reference: IconProbe,
+): Promise<TargetIcons> {
+  const state = { nova: true, density: "normal", scheme: "light" } as const;
+  return withBrowser(binary, platform, state, async (client) => {
+    await expectBuild(client, pin, state.nova);
+    const target = svgFilesOf(await client.executeScript(readSvgTexts, []));
+    const found = locate(reference.sources, reference.files, target);
+    const named = await client.executeScript(findUrls, [
+      found.located.map(({ file }) => file.archive + file.path),
+    ]);
+    const located = found.located.map(({ url, by, file }, index) => ({
+      url,
+      by,
+      urls: [file.url, ...(named[index] ?? []).filter((other) => other !== file.url)],
+    }));
+    return { version: pin.version, ...found, located };
+  });
+}
+
+/**
+ * The icon sources with the URLs of the target added to those of the reference
+ * build, so that one restore serves both. Refuses an icon that the target was
+ * not found to have, since the restore would leave it Nova's there.
+ */
+export function withTargetUrls(sources: readonly IconSource[], target: TargetIcons): IconSource[] {
+  if (target.notLocated.length > 0) {
+    const which = target.notLocated.map(({ url, why }) => `${url} (${why})`).join("; ");
+    throw new Error(`Icons that Firefox ${target.version} was not found to have: ${which}.`);
+  }
+  const targetUrls = new Map(target.located.map((icon) => [icon.url, icon.urls]));
+  return sources.map((source) => {
+    const theirs = targetUrls.get(source.url);
+    if (!theirs) throw new Error(`${source.url} was not looked for in Firefox ${target.version}.`);
+    const otherUrls = [...new Set([...source.otherUrls, ...theirs])];
+    return { ...source, otherUrls: otherUrls.filter((url) => url !== source.url) };
   });
 }

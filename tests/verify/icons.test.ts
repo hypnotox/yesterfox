@@ -5,11 +5,14 @@ import {
   assessIcons,
   checkIconsRepeatable,
   checkStripped,
+  checkTargetIcons,
   difference,
   LACK_SOMETHING_FAINT,
   listFiles,
   MAY_LOOK_ALIKE,
+  type TargetIconEvidence,
   TOLERANCE,
+  urlsNamedIn,
 } from "../../src/verify/icons.ts";
 
 const icon = (name: string, drawing: string, more: Partial<Icon> = {}): Icon => ({
@@ -318,5 +321,93 @@ describe("checkStripped", () => {
       /prove nothing: a\.svg/,
     );
     expect(checkStripped({ ...good, stripped: [""] }).join()).toMatch(/prove nothing: a\.svg/);
+  });
+});
+
+describe("checkTargetIcons", () => {
+  // In the reference build `stays` and `moves`; the target has `moves` elsewhere,
+  // asks for it by two URLs there, and has a file of its own, `added`.
+  const stays = "chrome://x/stays.svg";
+  const moves = "chrome://x/media/moves.svg";
+  const moved = "resource://gre/contentaccessible/media/moves.svg";
+  const movedToo = "resource://content-accessible/media/moves.svg";
+  const added = "chrome://x/added.svg";
+  const [PROTON, NOVA] = [shade(0), shade(200)];
+  const drawings = (entries: Record<string, string>) => new Map(Object.entries(entries));
+  const evidence = (): TargetIconEvidence => ({
+    located: {
+      version: "162.0",
+      located: [
+        { url: stays, by: "path", urls: [stays] },
+        { url: moves, by: "text", urls: [moved, movedToo] },
+      ],
+      notLocated: [],
+      asksNova: [stays, moved],
+      added: [{ url: added, unsteady: false }],
+    },
+    restoreUrls: [stays, moves, moved, movedToo],
+    baseline: drawings({ [stays]: PROTON, [moves]: PROTON }),
+    target: drawings({ [stays]: NOVA, [moved]: NOVA, [movedToo]: NOVA, [added]: "own" }),
+    restored: drawings({ [stays]: PROTON, [moved]: PROTON, [movedToo]: PROTON, [added]: "own" }),
+    proton: drawings({ [stays]: PROTON, [moves]: PROTON }),
+    standIn: drawings({ [stays]: PROTON, [moves]: PROTON }),
+  });
+  const problemsWith = (changed: Partial<TargetIconEvidence>) =>
+    checkTargetIcons({ ...evidence(), ...changed }).problems.join(" ");
+
+  it("passes when the restore draws Proton's icons at the target's URLs and nothing else", () => {
+    const { problems, report } = checkTargetIcons(evidence());
+    expect(problems).toEqual([]);
+    expect(report).toMatchObject({ located: 2, byPath: 1, byText: [{ url: moves, in: moved }] });
+  });
+
+  it("finds a URL of the target that the restore does not name, or that does not load", () => {
+    expect(problemsWith({ restoreUrls: [stays, moves] })).toMatch(
+      /does not name: .*contentaccessible\/media\/moves\.svg, .*content-accessible/,
+    );
+    const target = drawings({ ...Object.fromEntries(evidence().target), [movedToo]: "" });
+    expect(problemsWith({ target })).toMatch(
+      /do not load in Firefox 162\.0: [^.]*content-accessible/,
+    );
+  });
+
+  it("finds an icon that the restore does not draw as Proton does at a URL of the target", () => {
+    const restored = drawings({ ...Object.fromEntries(evidence().restored), [moved]: NOVA });
+    expect(problemsWith({ restored })).toMatch(
+      /does not draw as Proton does in Firefox 162\.0: [^ ]*contentaccessible\/media\/moves\.svg\./,
+    );
+  });
+
+  it("finds an icon that the target draws as Proton without the restore", () => {
+    const target = drawings({ ...Object.fromEntries(evidence().target), [stays]: PROTON });
+    expect(problemsWith({ target })).toMatch(/may not be measured: chrome:\/\/x\/stays\.svg\./);
+  });
+
+  it("finds a file of the target that asks for the pref and was not located", () => {
+    const located = { ...evidence().located, asksNova: [stays, moved, added] };
+    expect(problemsWith({ located })).toMatch(/none of the reference build's icons: .*added\.svg/);
+  });
+
+  it("finds a new file of the target that the restore changes, unless it is unsteady", () => {
+    const restored = drawings({ ...Object.fromEntries(evidence().restored), [added]: "other" });
+    expect(problemsWith({ restored })).toMatch(
+      /new in Firefox 162\.0 that the restore changes: .*added/,
+    );
+    const located = { ...evidence().located, added: [{ url: added, unsteady: true }] };
+    expect(problemsWith({ restored, located })).toBe("");
+  });
+
+  it("finds a stand-in for Proton's drawing that the reference build draws otherwise", () => {
+    const standIn = drawings({ [stays]: PROTON, [moves]: NOVA });
+    expect(problemsWith({ standIn })).toMatch(
+      /with Proton showing, in the reference build: .*moves/,
+    );
+  });
+});
+
+describe("urlsNamedIn", () => {
+  it("lists every URL a stylesheet names by its prefix", () => {
+    const css = '@-moz-document url-prefix("chrome://a/b.svg"), url-prefix("page-icon:") {}';
+    expect(urlsNamedIn(css)).toEqual(["chrome://a/b.svg", "page-icon:"]);
   });
 });

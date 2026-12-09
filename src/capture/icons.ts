@@ -2,10 +2,12 @@
 // them: icons that come from elsewhere or are shown elsewhere, and a web page's
 // own content. Computed style cannot tell which drawing an icon shows, or
 // whether it shows any, so this is the one thing that is measured in pixels,
-// and only within one build.
+// and drawings are compared only as one browser draws them.
 
+import { createHash } from "node:crypto";
 import type { Platform } from "../firefox/pins.ts";
 import { type BrowserConfig, withBrowser } from "../firefox/session.ts";
+import type { MarionetteClient } from "../marionette/client.ts";
 import { MARKER_PROPERTY } from "../restore/restore.ts";
 
 /** Something that a browser in one state has drawn, in most cases an SVG file of the build. */
@@ -173,20 +175,12 @@ export async function captureIcons(
     const urls = icons.map((icon) => icon.name);
     const twice = urls.find((url, index) => urls.indexOf(url) !== index);
     if (twice) throw new Error(`Two SVG files of the build have the URL ${twice}.`);
-    const drawn = await client.executeScript(drawIcons, [
+    const drawn = await draw(
+      client,
+      config,
       urls,
       icons.map((icon) => icon.asksNova),
-      ICON_SIZE,
-      MARKER_PROPERTY,
-      BLANK,
-      PIXELS,
-    ]);
-    const marker = config.restore?.marker ?? "";
-    if (drawn.novaEnabled !== config.nova || drawn.restoreMarker !== marker) {
-      throw new Error(
-        `Asked for nova ${config.nova}, restore "${marker}"; the browser reports nova ${drawn.novaEnabled}, restore "${drawn.restoreMarker}".`,
-      );
-    }
+    );
     const inPage = await client.executeScript(drawInPage, [
       shown.map((each) => each.html),
       shown.map((each) => each.kind === "icon"),
@@ -195,7 +189,7 @@ export async function captureIcons(
       PIXELS,
     ]);
     return [
-      ...icons.map((icon, index) => ({ ...icon, drawing: drawn.drawings[index] ?? "" })),
+      ...icons.map((icon, index) => ({ ...icon, drawing: drawn[index] ?? "" })),
       ...shown.map(({ name, kind }, index) => ({
         name,
         kind,
@@ -225,19 +219,58 @@ export async function captureFiles(
 ): Promise<readonly string[]> {
   return withBrowser(binary, platform, config, async (client) => {
     await client.executeScript(serveFolder, [FOLDER, folder]);
-    const drawn = await client.executeScript(drawIcons, [
+    return draw(
+      client,
+      config,
       names.map(urlInFolder),
       names.map(() => true),
-      ICON_SIZE,
-      MARKER_PROPERTY,
-      BLANK,
-      PIXELS,
-    ]);
-    if (drawn.restoreMarker !== (config.restore?.marker ?? "")) {
-      throw new Error(`The browser reports the restore "${drawn.restoreMarker}".`);
-    }
-    return drawn.drawings;
+    );
   });
+}
+
+/**
+ * Starts Firefox in the given state and draws what the given URLs give, as
+ * `captureIcons` does; pixels of each. Fails if the browser is not in the
+ * state asked for.
+ */
+export async function captureUrls(
+  binary: string,
+  platform: Platform,
+  config: BrowserConfig,
+  urls: readonly string[],
+): Promise<readonly string[]> {
+  return withBrowser(binary, platform, config, (client) =>
+    draw(
+      client,
+      config,
+      urls,
+      urls.map(() => true),
+    ),
+  );
+}
+
+/** Draws the given URLs in a browser, which must be in the state asked for. */
+async function draw(
+  client: MarionetteClient,
+  config: BrowserConfig,
+  urls: readonly string[],
+  wantPixels: readonly boolean[],
+): Promise<string[]> {
+  const drawn = await client.executeScript(drawIcons, [
+    [...urls],
+    [...wantPixels],
+    ICON_SIZE,
+    MARKER_PROPERTY,
+    BLANK,
+    PIXELS,
+  ]);
+  const marker = config.restore?.marker ?? "";
+  if (drawn.novaEnabled !== config.nova || drawn.restoreMarker !== marker) {
+    throw new Error(
+      `Asked for nova ${config.nova}, restore "${marker}"; the browser reports nova ${drawn.novaEnabled}, restore "${drawn.restoreMarker}".`,
+    );
+  }
+  return drawn.drawings;
 }
 
 /**
@@ -261,20 +294,35 @@ export function serveFolder(name: string, folder: string): void {
  * nothing of the switch between the designs, as it has done with some.
  */
 export function withoutProton(root: IconNode): string {
-  const write = (node: IconNode): string => {
-    const attributes = Object.entries(node.attributes)
-      .filter(([name]) => name !== "class")
-      .map(
-        ([name, value]) =>
-          ` ${name}="${value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`,
-      );
-    return `<${node.tag}${attributes.join("")}>${node.children.map(write).join("")}</${node.tag}>`;
-  };
   const children = root.children.flatMap((child) => {
     if (child.tag === "style" || child.attributes.class === "proton") return [];
     return child.attributes.class === "nova" && child.tag === "g" ? child.children : [child];
   });
-  return write({ ...root, children });
+  return writeSvg({ ...root, children });
+}
+
+/**
+ * The file with the given root holding Proton's drawing alone, with nothing of
+ * the switch between the designs: what stands in for Proton's drawing in a
+ * build that no longer shows it. The group of Proton's drawing is kept, since
+ * what it states is part of the drawing.
+ */
+export function protonOnly(root: IconNode): string {
+  const children = root.children.filter(
+    (child) => child.tag !== "style" && child.attributes.class !== "nova",
+  );
+  return writeSvg({ ...root, children });
+}
+
+/** The text of an SVG file, without the classes that tell the designs apart. */
+function writeSvg(node: IconNode): string {
+  const attributes = Object.entries(node.attributes)
+    .filter(([name]) => name !== "class")
+    .map(
+      ([name, value]) =>
+        ` ${name}="${value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}"`,
+    );
+  return `<${node.tag}${attributes.join("")}>${node.children.map(writeSvg).join("")}</${node.tag}>`;
 }
 
 /**
@@ -360,6 +408,98 @@ export function readArchives(): IconArchive[] {
           unsteady: /<animate|<set\b|@keyframes|\banimation\b|<image\b/.test(text),
         };
       }),
+    };
+    zip.close();
+    return archive;
+  });
+}
+
+/** One of a build's two archives, with the text of every SVG file in it. */
+export interface SvgArchive {
+  /** The URL that the archive's root has. */
+  readonly root: string;
+  /** The text of its chrome manifest, which says what URLs its folders have. */
+  readonly manifest: string;
+  /** Each file's path in the archive and its bytes, one character each. */
+  readonly files: readonly { readonly path: string; readonly text: string }[];
+}
+
+/** An SVG file of a build, as far as telling it again in another build is concerned. */
+export interface SvgFile {
+  /** The URL that its archive's root has. */
+  readonly archive: string;
+  /** Its path in the archive. */
+  readonly path: string;
+  /** The URL that the archive's manifest gives it. */
+  readonly url: string;
+  /** The SHA-256 of its bytes, in hex. */
+  readonly sha256: string;
+  readonly asksNova: boolean;
+  /** Whether two drawings of it need not be alike, as for `Icon`. */
+  readonly unsteady: boolean;
+}
+
+// The same tests as `readArchives` makes in the browser.
+const ASKS_NOVA = "browser.nova.enabled";
+const UNSTEADY = /<animate|<set\b|@keyframes|\banimation\b|<image\b/;
+
+/** What the SVG files of the given archives are. */
+export function svgFilesOf(archives: readonly SvgArchive[]): SvgFile[] {
+  return archives.flatMap((archive) => {
+    const urlOf = urlsOf(archive);
+    return archive.files.map(({ path, text }) => ({
+      archive: archive.root,
+      path,
+      url: urlOf(path),
+      sha256: createHash("sha256").update(text, "latin1").digest("hex"),
+      asksNova: text.includes(ASKS_NOVA),
+      unsteady: UNSTEADY.test(text),
+    }));
+  });
+}
+
+/**
+ * Reads the text of every SVG file in the two archives that Firefox's files
+ * come in. Runs inside Firefox: only its source is sent, so it must not use
+ * anything else from this module.
+ */
+export function readSvgTexts(): SvgArchive[] {
+  interface Zip {
+    open(file: unknown): void;
+    close(): void;
+    findEntries(pattern: string): Iterable<string>;
+    getInputStream(path: string): unknown;
+  }
+  interface Stream {
+    init(stream: unknown): void;
+    available(): number;
+    read(count: number): string;
+    close(): void;
+  }
+  return [
+    { folder: "GreD", root: "resource://gre/" },
+    { folder: "XCurProcD", root: "resource:///" },
+  ].map(({ folder, root }) => {
+    const file = Services.dirsvc.get(folder, Ci.nsIFile).clone();
+    file.append("omni.ja");
+    const zip = Cc["@mozilla.org/libjar/zip-reader;1"]?.createInstance(Ci.nsIZipReader) as Zip;
+    zip.open(file);
+    const textOf = (path: string) => {
+      const stream = Cc["@mozilla.org/scriptableinputstream;1"]?.createInstance(
+        Ci.nsIScriptableInputStream,
+      ) as Stream;
+      stream.init(zip.getInputStream(path));
+      let text = "";
+      for (let count = stream.available(); count > 0; count = stream.available()) {
+        text += stream.read(count);
+      }
+      stream.close();
+      return text;
+    };
+    const archive = {
+      root,
+      manifest: textOf("chrome/chrome.manifest"),
+      files: [...zip.findEntries("*.svg")].map((path) => ({ path, text: textOf(path) })),
     };
     zip.close();
     return archive;

@@ -79,8 +79,10 @@ export function isEmpty(comparison: Comparison): boolean {
  * - those whose two values are the same as the element's own `color`
  *   difference, as border and outline colours are unless something sets them.
  *
- * This is for counting and reading; a gate compares every difference. `a` is
- * the first capture of the comparison.
+ * The restore check judges these: what follows from a difference stands or
+ * falls with it, so an accepted difference also takes the copies it passes
+ * on, and only those with the same two values (`assessTarget`). `a` is the
+ * first capture of the comparison.
  */
 export function ownDifferences(comparison: Comparison, a: Capture): Difference[] {
   const inherited = new Set(a.properties.filter((_, index) => a.inherited[index]));

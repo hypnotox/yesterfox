@@ -65,7 +65,7 @@ Between 161 with Nova off and 162.0, in every state on Linux, it unpairs 10 keys
 
 Two buttons of the downloads panel, keyed by their ids, were retagged from `button` to `moz-button`. The nine swatch labels of the tab-group editor and the group that holds them, ten keys where Nova differs from Proton in 161, are not in 162 under their keys at all.
 
-Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. The checks compare every difference, except that the restore check asks only for an element's own differences when it decides whether something Nova changed was left unrestored.
+Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. The checks compare every difference, except that the restore check asks only for an element's own differences when it decides whether something Nova changed was left unrestored, and its [direct check](restore-check.md#the-direct-check) judges only own differences, so that an accepted difference also takes what follows from it.
 
 ### Across builds
 
@@ -77,7 +77,7 @@ Reports count an element's own differences (`ownDifferences`): those it does not
 
 It also lists the keys that `unpairedAcrossBuilds` unpairs as only in each capture, and compares nothing on them. And it leaves out a difference that goes away once each URL of the target in the moved-URL pairs it is given, each a target URL with the 161 URL it stands for, is read as 161's. A target URL given twice is refused. In 162.0 `#picture-in-picture-button-icon` draws `picture-in-picture-open.svg` from `resource://content-accessible/media/` instead of `chrome://global/skin/media/` (Linux, tested 2026-12-09). It returns the comparison, with the properties only one build records, apart from the unpaired keys and the rows and moved URLs it used.
 
-Each rename is checked against the builds: `renameProbe` declares both spellings in a running browser and reads what it makes of them, and `checkRenames` requires that 161 computes the old spelling as declared and that the target reads the old spelling as the new one and computes it. Reading the declaration tells a rename from a keyword the target dropped, whose declaration would leave the initial value. `staleRenames` names every row for the run's version that no comparison of the run used. No check calls these or `compareAcrossBuilds` yet.
+Each rename is checked against the builds: `renameProbe` declares both spellings in a running browser and reads what it makes of them, and `checkRenames` requires that 161 computes the old spelling as declared and that the target reads the old spelling as the new one and computes it. Reading the declaration tells a rename from a keyword the target dropped, whose declaration would leave the initial value. `staleRenames` names every row for the run's version that no comparison of the run used. No check calls these yet. The restore check's [direct check](restore-check.md#the-direct-check) calls `compareAcrossBuilds`, but `npm run verify:restore` does not run it yet.
 
 ## The instrument check
 

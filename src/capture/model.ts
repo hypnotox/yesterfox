@@ -48,7 +48,7 @@ export interface CapturedElement {
    * Index in `values` of what tells this element apart from others in its
    * place, for pairing elements of two builds: its tag name, then the first
    * of `href`, `src`, `data-l10n-id`, `anonid`, `part` and `name` that it has
-   * with a value, as in `link[href=chrome://browser/skin/browser.css]`. Only
+   * with a value, as in `link[href=chrome://global/skin/global.css]`. Only
    * the tag name if it has none of them; never a class or a state attribute.
    */
   readonly hint: number;

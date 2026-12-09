@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Accepted, AcceptedKind, Where } from "../../src/verify/accepted.ts";
+import type { Accepted, Where } from "../../src/verify/accepted.ts";
 import type { Sentinel } from "../../src/verify/instrument.ts";
 import { assessTarget, type TargetEvidence, type TargetOptions } from "../../src/verify/target.ts";
 import { type CaptureSpec, type ElementSpec, makeCapture } from "../helpers/capture.ts";
@@ -108,18 +108,20 @@ function evidenceOf(scene: Scene = {}): TargetEvidence {
   };
 }
 
-const entry = (kind: AcceptedKind, key: string, names: string[], more: Partial<Accepted> = {}) =>
-  ({
-    kind,
-    key,
-    names,
-    systems: ["linux"],
-    versions: ["162.0"],
-    what: "Something users see.",
-    reason: "A reason.",
-    evidence: "a test",
-    ...more,
-  }) satisfies Accepted;
+const claim = {
+  systems: ["linux"],
+  versions: ["162.0"],
+  what: "Something users see.",
+  reason: "A reason.",
+  evidence: "a test",
+} as const;
+const entry = (
+  kind: "notRestored" | "novaNew",
+  key: string,
+  names: string[],
+  more: Partial<Pick<Accepted, "systems" | "versions">> = {},
+): Accepted => ({ ...claim, kind, key, names, ...more });
+const gone = (key: string): Accepted => ({ ...claim, kind: "gone", keys: [key] });
 
 const assess = (
   scene: Scene = {},
@@ -216,7 +218,7 @@ describe("assessTarget", () => {
       entry("notRestored", TAB, ["column-gap"], { systems: ["win32"] }),
       entry("notRestored", TAB, ["column-gap"], { versions: ["161.0"] }),
       entry("notRestored", TAB, ["row-gap"]),
-      entry("gone", TAB, []),
+      gone(TAB),
     ]) {
       expect(assess(left, [other]).problems).toHaveLength(1);
     }
@@ -328,9 +330,9 @@ describe("assessTarget", () => {
     ]);
     expect(unjudged.unjudged.map((d) => d.key)).toEqual([BUTTON]);
 
-    const gone = assess(missing, [entry("gone", BUTTON, [])]);
-    expect(gone.problems).toEqual([]);
-    expect(gone.usedAccepted).toEqual(["0:"]);
+    const taken = assess(missing, [gone(BUTTON)]);
+    expect(taken.problems).toEqual([]);
+    expect(taken.usedAccepted).toEqual([`0:${BUTTON}`]);
   });
 
   it("(f) rejects what Nova changes on a key that names another element in the target, unless a gone entry names it", () => {
@@ -348,7 +350,7 @@ describe("assessTarget", () => {
     ]);
     expect(unpaired.remaining).toEqual([]);
     expect(unpaired.drift.unpaired).toEqual([BUTTON]);
-    expect(assess(shifted, [entry("gone", BUTTON, [])]).problems).toEqual([]);
+    expect(assess(shifted, [gone(BUTTON)]).problems).toEqual([]);
   });
 
   it("(f) rejects what Nova changes on an element that only the target leaves to Nova", () => {

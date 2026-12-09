@@ -3,7 +3,7 @@
 // project topic that holds what no check measures, and the differences that
 // the checks accept on a Firefox version.
 
-import type { Accepted } from "../verify/accepted.ts";
+import type { Accepted, AcceptedKind } from "../verify/accepted.ts";
 import { type Inline, type Item, type Limitation, PLATFORMS } from "./model.ts";
 
 /** The heading, in `docs/topics/project.md`, of the section whose items are published as written. */
@@ -53,13 +53,24 @@ function inline(markdown: string): Item {
   return runs;
 }
 
+// What the restore leaves on elements both have, then what the target lacks,
+// then what it adds, so that a reader finds each kind together.
+const KIND_RANK: Readonly<Record<AcceptedKind, number>> = {
+  notRestored: 0,
+  novaNew: 1,
+  gone: 2,
+  added: 3,
+};
+
 /**
- * What the accepted entries say about `version`: each sentence once, with
- * every system an entry of it names.
+ * What the accepted entries say about `version`, by kind: each sentence once,
+ * with every system an entry of it names. An entry is one claim however many
+ * elements it names.
  */
 export function acceptedOn(entries: readonly Accepted[], version: string): readonly Limitation[] {
   const systems = new Map<string, Set<string>>();
-  for (const { what, versions, systems: on } of entries) {
+  const ordered = entries.toSorted((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind]);
+  for (const { what, versions, systems: on } of ordered) {
     if (!versions.includes(version)) continue;
     const seen = systems.get(what) ?? new Set();
     for (const platform of on) seen.add(platform);

@@ -1,12 +1,18 @@
 // What the site is built from: each system's report artifact of one run of
 // the Reference workflow, as `gh run download` and `actions/download-artifact`
 // write them, one folder per artifact holding `reference/` and `restore/`.
+//
+// A Firefox version is offered only where the restore check judged the
+// restore on it: `restore/target-<version>/summary.json`, with its `version`,
+// `buildId`, and `problems`, and no problems.
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Platform } from "../firefox/pins.ts";
 import { HEADER, MARKER_PROPERTY } from "../restore/restore.ts";
 import { PLATFORMS } from "./model.ts";
+
+const TARGET_FOLDER = "target-";
 
 /** One artifact as found on disk, unchecked. */
 export interface FoundRun {
@@ -18,6 +24,13 @@ export interface FoundRun {
   readonly restore?: unknown;
   readonly userChrome?: Buffer;
   readonly userContent?: Buffer;
+  /** Every `restore/target-*` folder, with its `summary.json` parsed if it has one. */
+  readonly targets: readonly FoundTarget[];
+}
+
+export interface FoundTarget {
+  readonly folder: string;
+  readonly summary?: unknown;
 }
 
 /** One system's checked restore. */
@@ -27,33 +40,45 @@ export interface SystemRestore {
   readonly userContent: Buffer;
 }
 
-/** The target build that every system's run measured, with each system's restore. */
-export interface Target {
+/** A Firefox build that the restore check judged the restore on and passed. */
+export interface JudgedTarget {
   readonly version: string;
   readonly buildId: string;
+}
+
+/** What one passing run offers: its restores, for every target it judged. */
+export interface Release {
+  /** Ordered by version. */
+  readonly targets: readonly JudgedTarget[];
   /** In the order of `PLATFORMS`. */
   readonly restores: readonly SystemRestore[];
 }
 
 /** Reads every folder in `from` as an artifact. */
 export async function readRuns(from: string): Promise<readonly FoundRun[]> {
-  const folders = (await readdir(from, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort();
   return Promise.all(
-    folders.map(async (name) => {
+    (await folders(from)).map(async (name) => {
       const dir = join(from, name);
       const reference = await readOptional(join(dir, "reference", "summary.json"));
       const restore = await readOptional(join(dir, "restore", "summary.json"));
       const userChrome = await readOptional(join(dir, "restore", "chrome", "userChrome.css"));
       const userContent = await readOptional(join(dir, "restore", "chrome", "userContent.css"));
+      const targetFolders = (await folders(join(dir, "restore"))).filter((folder) =>
+        folder.startsWith(TARGET_FOLDER),
+      );
+      const targets = await Promise.all(
+        targetFolders.map(async (folder) => {
+          const summary = await readOptional(join(dir, "restore", folder, "summary.json"));
+          return { folder, ...(summary ? { summary: parse(summary) } : {}) };
+        }),
+      );
       return {
         name,
-        ...(reference ? { reference: JSON.parse(reference.toString("utf8")) } : {}),
-        ...(restore ? { restore: JSON.parse(restore.toString("utf8")) } : {}),
+        ...(reference ? { reference: parse(reference) } : {}),
+        ...(restore ? { restore: parse(restore) } : {}),
         ...(userChrome ? { userChrome } : {}),
         ...(userContent ? { userContent } : {}),
+        targets,
       };
     }),
   );
@@ -61,18 +86,23 @@ export async function readRuns(from: string): Promise<readonly FoundRun[]> {
 
 /**
  * Checks that the runs are one passing run of the Reference workflow, with
- * every system once, all on the same target build, and each with the
- * stylesheets its check judged; throws naming what is wrong otherwise.
+ * every system once, all judging the restore on the same target builds with
+ * the same reference build, and each with the stylesheets its check judged;
+ * throws naming what is wrong otherwise.
  */
-export function checkRuns(runs: readonly FoundRun[]): Target {
+export function checkRuns(runs: readonly FoundRun[]): Release {
   const checked = runs.map(checkRun);
   for (const platform of PLATFORMS) {
     const count = checked.filter((run) => run.platform === platform).length;
     if (count !== 1) throw new Error(`Expected one run on ${platform}, found ${count}.`);
   }
-  const targets = new Set(checked.map(({ version, buildId }) => `${version} (${buildId})`));
-  if (targets.size !== 1) {
-    throw new Error(`The runs measured different target builds: ${[...targets].join(", ")}.`);
+  const judged = new Set(
+    checked.map(({ targets }) =>
+      targets.map(({ version, buildId }) => `${version} (${buildId})`).join(", "),
+    ),
+  );
+  if (judged.size !== 1) {
+    throw new Error(`The runs judged different targets: ${[...judged].join("; ")}.`);
   }
   const references = new Set(checked.map(({ reference }) => reference));
   if (references.size !== 1) {
@@ -81,8 +111,7 @@ export function checkRuns(runs: readonly FoundRun[]): Target {
   const [first] = checked;
   if (!first) throw new Error("No runs found.");
   return {
-    version: first.version,
-    buildId: first.buildId,
+    targets: first.targets,
     restores: PLATFORMS.map((platform) => {
       const { userChrome, userContent } = checked.find((run) => run.platform === platform) ?? first;
       return { platform, userChrome, userContent };
@@ -92,23 +121,19 @@ export function checkRuns(runs: readonly FoundRun[]): Target {
 
 interface CheckedRun extends SystemRestore {
   readonly reference: string;
-  readonly version: string;
-  readonly buildId: string;
+  readonly targets: readonly JudgedTarget[];
 }
 
 function checkRun(run: FoundRun): CheckedRun {
   const fail = (what: string) => new Error(`${run.name}: ${what}`);
   const reference = record(run.reference);
-  const target = record(reference?.target);
   const restore = record(run.restore);
   const platform = restore?.platform;
   if (
     !reference ||
-    !target ||
     !restore ||
-    typeof target.version !== "string" ||
-    typeof target.buildId !== "string" ||
     typeof reference.version !== "string" ||
+    !Array.isArray(reference.problems) ||
     typeof restore.restore !== "string" ||
     !Array.isArray(restore.problems) ||
     !PLATFORMS.some((known) => known === platform)
@@ -118,8 +143,15 @@ function checkRun(run: FoundRun): CheckedRun {
   if (reference.platform !== platform || restore.version !== reference.version) {
     throw fail("the instrument check and the restore check ran on different builds.");
   }
+  if (reference.problems.length > 0) {
+    throw fail(`the instrument check found ${reference.problems.length} problems.`);
+  }
   if (restore.problems.length > 0) {
     throw fail(`the restore check found ${restore.problems.length} problems.`);
+  }
+  const targets = run.targets.map((target) => checkTarget(target, fail));
+  if (targets.length === 0) {
+    throw fail("the restore check judged the restore on no target, so it offers no version.");
   }
   const userChrome = checkSheet(run.userChrome, "userChrome.css", fail);
   const userContent = checkSheet(run.userContent, "userContent.css", fail);
@@ -130,11 +162,32 @@ function checkRun(run: FoundRun): CheckedRun {
   return {
     platform: platform as Platform,
     reference: reference.version,
-    version: target.version,
-    buildId: target.buildId,
+    targets: targets.sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true })),
     userChrome,
     userContent,
   };
+}
+
+function checkTarget(
+  { folder, summary }: FoundTarget,
+  fail: (what: string) => Error,
+): JudgedTarget {
+  const judged = record(summary);
+  if (
+    !judged ||
+    typeof judged.version !== "string" ||
+    typeof judged.buildId !== "string" ||
+    !Array.isArray(judged.problems)
+  ) {
+    throw fail(`restore/${folder}/summary.json is missing or not the restore check's judgement.`);
+  }
+  if (folder !== `${TARGET_FOLDER}${judged.version}`) {
+    throw fail(`restore/${folder}/summary.json judges version ${judged.version}.`);
+  }
+  if (judged.problems.length > 0) {
+    throw fail(`on ${judged.version}, the restore check found ${judged.problems.length} problems.`);
+  }
+  return { version: judged.version, buildId: judged.buildId };
 }
 
 function checkSheet(sheet: Buffer | undefined, name: string, fail: (what: string) => Error) {
@@ -150,6 +203,21 @@ function record(value: unknown): Readonly<Record<string, unknown>> | undefined {
     ? (value as Record<string, unknown>)
     : undefined;
 }
+
+/** The names of the folders in `dir`, sorted; none if `dir` does not exist. */
+async function folders(dir: string): Promise<readonly string[]> {
+  try {
+    return (await readdir(dir, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+const parse = (text: Buffer): unknown => JSON.parse(text.toString("utf8"));
 
 async function readOptional(file: string): Promise<Buffer | undefined> {
   try {

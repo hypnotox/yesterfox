@@ -3,10 +3,12 @@
 //
 //   npm run site -- --from <folder> [--tag <tag>] [--commit <sha>]
 //
-// `gh run download <run id> -D <folder>` writes such a folder.
+// `gh run download <run id> -D <folder>` writes such a folder. The site offers
+// each Firefox version that the run's restore check judged the restore on.
+// `--out` is deleted and rebuilt, so it must be a folder inside out/.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pack } from "./site/downloads.ts";
 import { checkRuns, readRuns } from "./site/inputs.ts";
@@ -27,32 +29,40 @@ if (!values.from) throw new Error("Give the folder of the run's artifacts with -
 if (values.commit !== undefined && !/^[0-9a-f]{40}$/.test(values.commit)) {
   throw new Error(`Not a full commit hash: ${values.commit}`);
 }
+const out = resolve(values.out);
+const inOut = relative(join(root, "out"), out);
+if (inOut === "" || inOut.startsWith("..") || isAbsolute(inOut)) {
+  throw new Error(`--out must be a folder inside out/, not ${out}.`);
+}
 
-const target = checkRuns(await readRuns(resolve(values.from)));
+const release = checkRuns(await readRuns(resolve(values.from)));
 const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
-const packed = pack(target, licence, values.tag);
+const versions = release.targets.map(({ version, buildId }) => ({
+  version,
+  buildId,
+  packed: pack(version, release.restores, licence, values.tag),
+}));
 const files = renderSite({
   tag: values.tag,
   ...(values.commit ? { commit: values.commit } : {}),
-  versions: [
-    {
-      version: target.version,
-      buildId: target.buildId,
-      downloads: packed.map(({ download }) => download),
-      limitations: acceptedOn(ACCEPTED, target.version),
-    },
-  ],
+  versions: versions.map(({ version, buildId, packed }) => ({
+    version,
+    buildId,
+    downloads: packed.map(({ download }) => download),
+    limitations: acceptedOn(ACCEPTED, version),
+  })),
   cannotBringBack: cannotBringBack(
     await readFile(join(root, "docs", "topics", "project.md"), "utf8"),
   ),
 });
 
-const out = resolve(values.out);
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, "downloads"), { recursive: true });
 for (const [name, text] of Object.entries(files)) await writeFile(join(out, name), text);
+const packed = versions.flatMap((version) => version.packed);
 for (const { download, archive } of packed) {
   await writeFile(join(out, "downloads", download.file), archive);
 }
-console.log(`Built the site for Firefox ${target.version} into ${out}:`);
+const offered = release.targets.map(({ version }) => `Firefox ${version}`).join(", ");
+console.log(`Built the site for ${offered} into ${out}:`);
 for (const { download } of packed) console.log(`  ${download.file}  ${download.sha256}`);

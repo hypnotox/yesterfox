@@ -23,6 +23,9 @@ concurrency:
 jobs:
   guard:
     # A release is of what main holds, never of a branch that was not merged.
+    # This guards against mistakes, not against someone who may push tags: a
+    # tag runs the workflow as its own commit has it, so only the repository's
+    # tag ruleset limits who can publish (docs/topics/publication.md).
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -46,6 +49,10 @@ jobs:
     permissions:
       pages: write
       id-token: write
+    # One deployment at a time across all tags, never cancelled half-way.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -1,24 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { HEADER } from "../../src/restore/restore.ts";
 import { LICENCE_FILE, pack } from "../../src/site/downloads.ts";
-import type { Target } from "../../src/site/inputs.ts";
+import type { SystemRestore } from "../../src/site/inputs.ts";
 import type { FirefoxVersion, Site } from "../../src/site/model.ts";
 import { renderSite } from "../../src/site/site.ts";
 
-const target: Target = {
-  version: "162.0",
-  buildId: "20261202184225",
-  restores: (["linux", "win32", "darwin"] as const).map((platform) => ({
+const restores: readonly SystemRestore[] = (["linux", "win32", "darwin"] as const).map(
+  (platform) => ({
     platform,
     userChrome: Buffer.from(`${HEADER}/* chrome ${platform} */`),
     userContent: Buffer.from(`${HEADER}/* content ${platform} */`),
-  })),
-};
+  }),
+);
 
 const version = (overrides: Partial<FirefoxVersion> = {}): FirefoxVersion => ({
   version: "162.0",
   buildId: "20261202184225",
-  downloads: pack(target, Buffer.from("MPL"), "v0.1.0").map(({ download }) => download),
+  downloads: pack("162.0", restores, Buffer.from("MPL"), "v0.1.0").map(({ download }) => download),
   limitations: [],
   ...overrides,
 });
@@ -40,7 +38,9 @@ const index = (value: Site) => renderSite(value)["index.html"] ?? "";
 
 describe("pack", () => {
   it("names each system's zip after the tag, version, and system", () => {
-    const files = pack(target, Buffer.from("MPL"), "v0.1.0").map(({ download }) => download.file);
+    const files = pack("162.0", restores, Buffer.from("MPL"), "v0.1.0").map(
+      ({ download }) => download.file,
+    );
     expect(files).toEqual([
       "yesterfox-v0.1.0-firefox-162.0-linux.zip",
       "yesterfox-v0.1.0-firefox-162.0-windows.zip",
@@ -49,7 +49,7 @@ describe("pack", () => {
   });
 
   it("puts both stylesheets and the licence in the chrome folder", () => {
-    const [linux] = pack(target, Buffer.from("MPL"), "v0.1.0");
+    const [linux] = pack("162.0", restores, Buffer.from("MPL"), "v0.1.0");
     const names = linux?.archive.toString("latin1") ?? "";
     for (const name of [
       "chrome/userChrome.css",
@@ -61,7 +61,7 @@ describe("pack", () => {
   });
 
   it("refuses a tag that is no file name", () => {
-    expect(() => pack(target, Buffer.from("MPL"), "feature/x")).toThrow(/tag/);
+    expect(() => pack("162.0", restores, Buffer.from("MPL"), "feature/x")).toThrow(/tag/);
   });
 });
 
@@ -111,6 +111,16 @@ describe("renderSite", () => {
     expect(page).toContain("Also on Firefox 162.0:");
     expect(page).toContain('Higher icon. <span class="systems">(Windows and macOS)</span>');
     expect(page).toContain("<li>Everywhere.</li>");
+  });
+
+  it("never has a chrome folder copied over one the profile already has", () => {
+    // Finder's default for copying a folder over another of its name replaces
+    // the whole folder, with whatever else a user keeps in it.
+    const page = index(site());
+    expect(page).not.toMatch(/copy the <code>chrome<\/code> folder/);
+    expect(page).toContain(
+      "create a folder <code>chrome</code> in the profile folder if it has none",
+    );
   });
 
   it("says it is independent of Mozilla and names the commit", () => {

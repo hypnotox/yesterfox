@@ -93,7 +93,7 @@ function install(site: Site): string {
 <li><p><strong>Quit Firefox completely,</strong> on macOS with Firefox &rarr; Quit Firefox.</p></li>
 <li><p><strong>Put the files in.</strong> Unpack the zip. It holds a folder <code>chrome</code> with the two stylesheets and their licence, <code>${LICENCE_FILE}</code>.</p>
 <ul>
-<li>If your profile folder has no <code>userChrome.css</code> or <code>userContent.css</code> of your own in a folder <code>chrome</code>, copy the <code>chrome</code> folder into the profile folder, so that the stylesheets end up as <code>chrome/userChrome.css</code> and <code>chrome/userContent.css</code> there.</li>
+<li>If your profile folder has no <code>userChrome.css</code> or <code>userContent.css</code> of your own in a folder <code>chrome</code>, create a folder <code>chrome</code> in the profile folder if it has none, and put the three files from the zip's <code>chrome</code> folder in it, so that the stylesheets end up as <code>chrome/userChrome.css</code> and <code>chrome/userContent.css</code> there. Do not copy the zip's folder over one that is already there: on macOS that replaces the whole folder, with anything else you keep in it.</li>
 <li>If you have stylesheets of your own there, keep them: put Yesterfox's two stylesheets in a new folder <code>chrome/yesterfox</code> instead. Then make this the first line of your <code>chrome/userChrome.css</code>, before any <code>@namespace</code> line:
 <pre><code>@import url("yesterfox/userChrome.css");</code></pre>
 and this the first line of your <code>chrome/userContent.css</code>, creating the file if you have none:

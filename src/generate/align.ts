@@ -6,7 +6,7 @@
 // Proton is the reference build's declarations that hold with the Nova pref
 // off. What the target applies is its declarations that hold with the pref
 // on, since a target locks Nova on. Two declarations are twins if they stand
-// in the same kind of tree and layer, under the same selector and the same
+// in the same tree and layer, under the same selector and the same
 // further conditions, each reduced for its own design, with the same
 // property, importance and value. The sheet's URL is left out, so that a
 // declaration that moved to another sheet is still the same, and a URL in a
@@ -151,12 +151,18 @@ function pairTwins(proton: readonly Declared[], applied: readonly Declared[]) {
   return twinOf;
 }
 
-const kindOf = (each: Declared) => (each.occurrence.tree === "document" ? "document" : "shadow");
+/**
+ * The tree a declaration stands in: the document, or the shadow trees of the
+ * kinds of element that load its sheet, in any order, since each build lists
+ * them as it met them.
+ */
+const treeOf = ({ occurrence: { tree } }: Declared) =>
+  tree === "document" ? tree : [...tree.hosts].sort();
 
 /** What makes two declarations the same, the sheet they are in left out. */
 function identityOf(each: Declared, novaEnabled: boolean): string {
   return JSON.stringify([
-    kindOf(each),
+    treeOf(each),
     each.layer ?? null,
     each.selector,
     each.prop,
@@ -171,7 +177,7 @@ function identityOf(each: Declared, novaEnabled: boolean): string {
 function placeOf(each: Declared, novaEnabled: boolean, value: string): string {
   return JSON.stringify([
     each.occurrence.url,
-    kindOf(each),
+    treeOf(each),
     each.layer ?? null,
     each.selector,
     each.prop,

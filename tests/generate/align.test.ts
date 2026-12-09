@@ -115,6 +115,29 @@ describe("alignBuilds", () => {
     expect([...standing.values()]).toEqual(["base", "baseDrift"]);
   });
 
+  it("pairs a declaration of a shadow tree only with one in the shadow trees of the same kinds of element", () => {
+    const label = ".label { color: red; }";
+    const texts = { "a.css": label, "c.css": label, "s.css": ".s { color: red; }" };
+    const reference = readDeclarations(
+      occurrencesOf({ texts, shadow: { "moz-a": ["a.css", "s.css"], "moz-b": ["s.css"] } }),
+      () => true,
+    ).declared;
+    const target = readDeclarations(
+      occurrencesOf({
+        texts,
+        shadow: { "moz-b": ["s.css"], "moz-a": ["s.css"], "moz-c": ["c.css"] },
+      }),
+      () => true,
+    ).declared;
+    const { standing } = alignBuilds(reference, target, new Map());
+    expect(byStanding(standing)).toEqual({
+      kept: [".s color: red"],
+      base: [".label color: red"],
+      protonKept: [".s color: red"],
+      baseDrift: [".label color: red"],
+    });
+  });
+
   it("reads an icon the target moved as the target's, and states Proton's with the target's URL", () => {
     const reference = build({
       "a.css": `.mute { list-style-image: url("${MOVED}"); }
@@ -133,6 +156,20 @@ describe("alignBuilds", () => {
       base: [`.mute list-style-image: url("${MOVED_TO}")`],
       baseDrift: [`.mute list-style-image: url("${MOVED}")`],
     });
+  });
+
+  it("reads an icon the target moved as the target's in what the reference build has only with Nova", () => {
+    const reference = build({
+      "a.css": `.a { color: red; }
+        @media ${NOVA} { .a { list-style-image: url(${MOVED}); } }`,
+    });
+    const target = build({ "a.css": `.a { color: red; list-style-image: url(${MOVED_TO}); }` });
+    const moved = (aliases: ReadonlyMap<string, string>) =>
+      byStanding(alignBuilds(reference, target, aliases).standing);
+    expect(moved(new Map([[MOVED, MOVED_TO]]))).toMatchObject({
+      movedOut: [`.a list-style-image: url(${MOVED_TO})`],
+    });
+    expect(moved(new Map())).toMatchObject({ base: [`.a list-style-image: url(${MOVED_TO})`] });
   });
 
   it("finds nothing of the target's own and nothing lost but Proton's own when a build is aligned with itself", () => {

@@ -14,8 +14,10 @@ name: Reference
 # only once it is completely installed, so that a cancelled or failed job
 # cannot store half a build.
 #
-# Once every system has passed, builds the site from their restores. The
-# Release workflow calls this workflow for a tag and publishes that site.
+# For a tag, once every system has passed, builds the site from their
+# restores; the Release workflow calls this workflow for a tag and publishes
+# that site. A branch does not build it: the site refuses every run whose
+# restore check found problems, which a branch may still have.
 
 on:
   push:
@@ -102,6 +104,8 @@ jobs:
 
   site:
     needs: reference
+    # Under Release's workflow_call the context is that of Release's tag push.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -122,8 +126,7 @@ jobs:
       - name: Build the site
         shell: bash
         env:
-          # A branch is built as a preview; only a tag names a release.
-          TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'preview' }}
+          TAG: ${{ github.ref_name }}
         run: npm run site -- --from artifacts --tag "$TAG" --commit "$GITHUB_SHA"
       - name: Upload the site
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

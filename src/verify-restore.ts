@@ -26,9 +26,8 @@ import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
-import { deriveRestore, probeBuild } from "./generate/derive.ts";
-import { deriveIconRestore, locateIcons, nameOf, withTargetUrls } from "./generate/icons.ts";
-import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
+import { deriveRestore, probeBuild, probeTarget } from "./generate/derive.ts";
+import { deriveIconRestore, nameOf, withTargetUrls } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
 import {
@@ -39,7 +38,6 @@ import {
   staleEntries,
   usage,
 } from "./verify/accepted.ts";
-import { discover } from "./verify/discovery.ts";
 import {
   assessIcons,
   checkStripped,
@@ -63,25 +61,18 @@ await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 recordBrowsersIn(join(outDir, "browsers.json"));
 
-// The probe is written first: it is what reproduces a generator that refuses.
-// With where the target has the icons, it reproduces the restore:
-// deriveRestore(probe, withTargetUrls(probe.icons, probe.target)).
-const probe = await probeBuild(binary, platform, pin);
+// The probes are written first: they are what reproduces a generator that
+// refuses, as deriveRestore(probe).
+const reference = await probeBuild(binary, platform, pin);
+await writeFile(join(outDir, "probe.json"), JSON.stringify(reference));
+const probe = {
+  ...reference,
+  target: await probeTarget(targetBinary, platform, targetPin, reference),
+};
 await writeFile(join(outDir, "probe.json"), JSON.stringify(probe));
-const targetIcons = await locateIcons(targetBinary, platform, targetPin, {
-  sources: probe.icons,
-  files: probe.iconFiles,
-});
-await writeFile(join(outDir, "probe.json"), JSON.stringify({ ...probe, target: targetIcons }));
-// One restore serves the reference build and the target: its icon rules name
-// both builds' URLs, and nothing else depends on the target.
+const targetIcons = probe.target.icons;
 const iconSources = withTargetUrls(probe.icons, targetIcons);
-const derived = deriveRestore(probe, iconSources);
-// userChrome.css is derived without the icons, so this cannot fail as the
-// generator is built; it guards against a change that would let the target in.
-if (JSON.stringify(derived.sheets.chrome) !== JSON.stringify(deriveRestore(probe).sheets.chrome)) {
-  throw new Error("The target's icon URLs changed what userChrome.css holds.");
-}
+const derived = deriveRestore(probe);
 const restore = await writeRestore(join(outDir, "chrome"), derived.sheets);
 await writeFile(join(outDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties, icons: redraws } = derived.report;
@@ -130,35 +121,8 @@ targetProblems.push(
   ),
 );
 
-// What the target's own stylesheets hold that the restore was not made for,
-// read with Nova on, which the target cannot turn off. A report that never
-// fails, and never what the restore is derived from.
 const targetDir = join(outDir, `target-${targetPin.version}`);
 await mkdir(targetDir, { recursive: true });
-const targetSheets = await probeSheets(
-  targetBinary,
-  platform,
-  targetPin,
-  Object.values(SCENES),
-  true,
-);
-const discovery = discover(
-  { ...probe, occurrences: sheetOccurrences(probe) },
-  { ...targetSheets, occurrences: sheetOccurrences(targetSheets) },
-);
-await writeFile(
-  join(targetDir, "discovery.json"),
-  JSON.stringify({ reference: pin.version, target: targetPin.version, ...discovery }, null, 1),
-);
-summary.discoveryInTarget = {
-  version: targetPin.version,
-  novaRules: discovery.novaRules.length,
-  novaRulesTheRestoreReaches: discovery.novaRules.filter((each) => each.restoreReaches).length,
-  outOfPrefBlock: discovery.outOfPrefBlock.length,
-  outOfPrefBlockTheRestoreReaches: discovery.outOfPrefBlock.filter((each) => each.restoreReaches)
-    .length,
-  kindsGone: discovery.kindsGone.map((each) => each.kind),
-};
 
 // The icons, in one state: the document that an icon is knows nothing of the
 // window's density, and asks for the colour scheme only for what is not drawn.

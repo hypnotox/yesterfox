@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). Not yet in effect: the generator still derives the restore from 161 alone, and the restore check still judges 162.0 from four captures that include 161 with Nova. Both are being rebuilt for 162.0, the first target ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
+Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). Partly in effect: the generator derives the restore from 162.0's own stylesheets with 161's Proton stated over them, but the restore check still judges 162.0 from four captures that include 161 with Nova. Both are being rebuilt for 162.0, the first target ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
 
 ## Context
 

@@ -64,6 +64,19 @@ export interface Declared {
   readonly unmodelled: string | undefined;
 }
 
+/** A declaration of Firefox's, as a report names it. */
+export interface Described {
+  readonly url: string;
+  readonly selector: string;
+  readonly declaration: string;
+}
+
+export const describe = (each: Declared): Described => ({
+  url: each.occurrence.url,
+  selector: each.selector,
+  declaration: `${each.prop}: ${each.value}`,
+});
+
 /**
  * Whether something under these conditions holds with Nova, holds with
  * Proton, and whether the pref makes any difference to when it holds.

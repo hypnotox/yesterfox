@@ -12,7 +12,8 @@
 // declaration that moved to another sheet is still the same, and a URL in a
 // value that the target has under another name is read as the target's.
 
-import { type Declared, reduceWrappers } from "./declarations.ts";
+import { type Declared, readDeclarations, reduceWrappers } from "./declarations.ts";
+import { type SheetOccurrence, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 
 /** What a declaration that the target applies is to the restore. */
 export type TargetStanding =
@@ -26,11 +27,12 @@ export type TargetStanding =
    */
   | "movedOut"
   /**
-   * It holds either way, beside a declaration that holds only with Nova in
-   * the reference build, and Proton has the same property there with other
-   * values only: undone.
+   * It holds either way, on a `::before` or `::after`, where a declaration
+   * of the target's that is undone stands too: same sheet, layer, selector,
+   * and conditions as they read with Nova. Nova's pseudo-element and Nova's
+   * rule for it are one thing; undone, so that what Nova draws with it goes.
    */
-  | "changedBeside"
+  | "pseudoBeside"
   /** Anything else of the target's own: left be, and stated again where undoing knocks it out. */
   | "base";
 
@@ -53,7 +55,7 @@ export function isProtonLost(standing: Standing): boolean {
 export interface Alignment {
   /** Every declaration of Proton's, in the reference build's order, with its URLs as the target names them. */
   readonly proton: readonly Declared[];
-  /** The target's declarations to undo: those standing as novaBlock, movedOut, or changedBeside. */
+  /** The target's declarations to undo: those standing as novaBlock, movedOut, or pseudoBeside. */
   readonly undo: readonly Declared[];
   /** The target's declarations standing as base. */
   readonly base: readonly Declared[];
@@ -61,6 +63,49 @@ export interface Alignment {
   readonly applied: readonly Declared[];
   /** The standing of every declaration in `proton` and `applied`. */
   readonly standing: ReadonlyMap<Declared, Standing>;
+}
+
+/** One build's stylesheets as the restore reads them. */
+export interface BuildReading {
+  readonly occurrences: readonly SheetOccurrence[];
+  /** Every declaration of a token or of a property the build knows, in the order the sheets apply. */
+  readonly declared: readonly Declared[];
+}
+
+/** Both builds as read, and lined up. */
+export interface Builds {
+  readonly reference: BuildReading;
+  readonly target: BuildReading;
+  readonly alignment: Alignment;
+  /**
+   * Firefox's cascade layers, in the target's order, then any that only the
+   * reference build names.
+   */
+  readonly layers: readonly string[];
+}
+
+/**
+ * Reads the stylesheets of both builds, each with its own properties, and
+ * lines them up. `urlAliases` as for `alignBuilds`.
+ */
+export function readBuilds(
+  reference: SheetProbe,
+  target: SheetProbe,
+  urlAliases: ReadonlyMap<string, string>,
+): Builds {
+  const read = (probe: SheetProbe) => {
+    const occurrences = sheetOccurrences(probe);
+    const known = (prop: string) => prop.startsWith("--") || prop in probe.longhands;
+    return { occurrences, ...readDeclarations(occurrences, known) };
+  };
+  const ofReference = read(reference);
+  const ofTarget = read(target);
+  return {
+    reference: ofReference,
+    target: ofTarget,
+    alignment: alignBuilds(ofReference.declared, ofTarget.declared, urlAliases),
+    layers: [...new Set([...ofTarget.layers, ...ofReference.layers])],
+  };
 }
 
 /**
@@ -81,25 +126,26 @@ export function alignBuilds(
   const twinOf = pairTwins(proton, applied);
 
   // The reference build's Nova side tells a declaration that Nova moved out
-  // of its blocks, or changed beside them, from one the target simply has.
-  const nova = reference
-    .filter((each) => each.sides.depends && each.sides.nova)
-    .map((each) => ({ ...each, value: aliasUrls(each.value, urlAliases) }));
+  // of its blocks from one the target simply has.
   const novaOnlyAt = new Set(
-    nova.filter((each) => !each.sides.proton).map((each) => placeOf(each, true, each.value)),
+    reference
+      .filter((each) => each.sides.depends && each.sides.nova && !each.sides.proton)
+      .map((each) => placeOf(each, true, aliasUrls(each.value, urlAliases))),
   );
-  const splitRules = new Set(nova.map(ruleOf));
-  const protonValuesAt = Map.groupBy(proton, propertyOf);
 
   const standing = new Map<Declared, Standing>();
-  const undo: Declared[] = [];
-  const base: Declared[] = [];
+  for (const each of applied) standing.set(each, standingOf(each));
+  // A pseudo-element's own declarations stand beside what Nova does with it.
+  const undoneAt = new Set(
+    applied.filter((each) => isUndone(standing.get(each))).map((each) => ruleOf(each)),
+  );
   for (const each of applied) {
-    const found = standingOf(each);
-    standing.set(each, found);
-    if (found === "base") base.push(each);
-    else if (found !== "kept") undo.push(each);
+    if (standing.get(each) === "base" && onPseudoElement(each) && undoneAt.has(ruleOf(each))) {
+      standing.set(each, "pseudoBeside");
+    }
   }
+  const undo = applied.filter((each) => isUndone(standing.get(each)));
+  const base = applied.filter((each) => standing.get(each) === "base");
   for (const each of proton) {
     const lost = each.sides.depends ? "protonOnly161" : "baseDrift";
     standing.set(each, twinOf.has(each) ? "protonKept" : lost);
@@ -110,11 +156,6 @@ export function alignBuilds(
     if (twinOf.has(each)) return "kept";
     if (each.sides.depends) return "novaBlock";
     if (novaOnlyAt.has(placeOf(each, true, each.value))) return "movedOut";
-    const protonValues = protonValuesAt.get(propertyOf(each)) ?? [];
-    const otherValuesOnly =
-      protonValues.length > 0 &&
-      protonValues.every((twin) => twin.value.trim() !== each.value.trim());
-    if (splitRules.has(ruleOf(each)) && otherValuesOnly) return "changedBeside";
     return "base";
   }
 }
@@ -187,12 +228,24 @@ function placeOf(each: Declared, novaEnabled: boolean, value: string): string {
   ]);
 }
 
-/** The rule a declaration stands in, by its sheet and selector. */
-const ruleOf = (each: Declared) => JSON.stringify([each.occurrence.url, each.selector]);
+/** The rule a declaration of the target stands in, with its conditions as they read with Nova. */
+function ruleOf(each: Declared): string {
+  return JSON.stringify([
+    each.occurrence.url,
+    treeOf(each),
+    each.layer ?? null,
+    each.selector,
+    reduceWrappers(each.wrappers, true) ?? null,
+  ]);
+}
 
-/** The property a declaration sets in its rule, whatever the conditions. */
-const propertyOf = (each: Declared) =>
-  JSON.stringify([each.occurrence.url, each.selector, each.prop]);
+const isUndone = (standing: Standing | undefined) =>
+  standing === "novaBlock" || standing === "movedOut" || standing === "pseudoBeside";
+
+/** Whether every element the declaration is about is a `::before` or an `::after`. */
+const onPseudoElement = ({ subjects }: Declared) =>
+  subjects.length > 0 &&
+  subjects.every(({ pseudo }) => pseudo === "::before" || pseudo === "::after");
 
 /** A `url()` in CSS, with its quote and the URL as written. */
 export const URL_IN_VALUE = /url\(\s*(["']?)([^"')\s]+)\1\s*\)/g;

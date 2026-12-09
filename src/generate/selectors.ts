@@ -193,6 +193,17 @@ export function restrictToReachable(selector: string, reach: Reach, ofKnownKind 
     .join(", ");
 }
 
+/**
+ * Whether the selector names a kind of element, by tag name, that was not
+ * there when the sheets were probed, so that a rule for it is out of reach.
+ * Nothing is if no kinds were recorded.
+ */
+export function isOutOfReach(subject: Subject, reach: Pick<Reach, "elementKinds">): boolean {
+  const { elementKinds } = reach;
+  if (elementKinds.length === 0 || subject.root || subject.type === undefined) return false;
+  return !elementKinds.includes(subject.type);
+}
+
 /** The element a selector is about, as far as it can be read off the selector. */
 export interface Subject {
   /** The selector up to its pseudo-element. */

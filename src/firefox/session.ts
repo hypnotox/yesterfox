@@ -2,7 +2,12 @@ import { writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { MarionetteClient } from "../marionette/client.ts";
 import type { Restore } from "../restore/restore.ts";
-import { type LeftoverProcess, launchFirefox, type RunningFirefox } from "./launch.ts";
+import {
+  launchFirefox,
+  leftoverProcesses,
+  type ProcessEntry,
+  type RunningFirefox,
+} from "./launch.ts";
 import type { Platform } from "./pins.ts";
 import type { Scene } from "./scenes.ts";
 
@@ -21,8 +26,8 @@ export interface BrowserConfig {
 export const SCRIPT_TIMEOUT_MS = 120_000;
 
 const EXIT_GRACE_MS = 15_000;
-// A process that ends this soon after its browser was found to be still
-// running was ending, not left over.
+// A process that ends this soon after it was found to be still running was
+// ending, not left over.
 const LEFTOVER_GRACE_MS = 5_000;
 const LEFTOVER_POLL_MS = 500;
 
@@ -34,6 +39,7 @@ export interface BrowserRecord {
   /** The state asked for, as in the message of a browser that failed. */
   readonly as: Readonly<Record<string, unknown>>;
   readonly startedAt: string;
+  /** The process started: on Windows the launcher, whose child is the browser. */
   pid?: number | undefined;
   /** When Marionette was listening. */
   launchedMs?: number;
@@ -49,11 +55,12 @@ export interface BrowserRecord {
   quitByItself?: boolean;
   failure?: string;
   /**
-   * Its processes that were still running once it had ended, checked when
-   * `allEnded` next ends: that of its own batch, or the next one for a
+   * The processes of its build still running once it and the other browsers
+   * checked with it had ended, whichever browser they were left by. Checked
+   * when `allEnded` next ends: that of its own batch, or the next one for a
    * browser started alone. Absent if not checked.
    */
-  leftovers?: readonly LeftoverProcess[];
+  leftovers?: readonly ProcessEntry[];
   /** Why its processes could not be checked. */
   leftoverCheckFailed?: string;
   /** The most recent output of the browser. */
@@ -63,15 +70,18 @@ export interface BrowserRecord {
 // Every browser started by this process, in order. withBrowser is the one
 // way a browser is started, so it is the one place that can see them all.
 const records: BrowserRecord[] = [];
-// Browsers that have ended and whose processes have not been checked yet.
-let unchecked: { record: BrowserRecord; firefox: RunningFirefox }[] = [];
+// Browsers whose processes have not been checked yet.
+let unchecked: { record: BrowserRecord; binary: string; platform: Platform }[] = [];
 
 /** What became of every browser started so far, in the order they were started. */
 export function browsersStarted(): readonly Readonly<BrowserRecord>[] {
   return records;
 }
 
-/** Writes what became of every browser started to `file` when the process exits, however it does. */
+/**
+ * Writes what became of every browser started to `file` when the process
+ * exits, also on a failure or an interrupt.
+ */
 export function recordBrowsersIn(file: string): void {
   process.once("exit", () => {
     writeFileSync(file, JSON.stringify(records, null, 1));
@@ -79,38 +89,35 @@ export function recordBrowsersIn(file: string): void {
 }
 
 /**
- * Checks that every browser that has ended since the last check left no
- * process running, and records what it finds. Returns a problem for each
- * process left over, and for each browser that could not be checked.
+ * Checks that no process of the builds of the browsers started since the last
+ * check is still running, now that all of them have ended, and records what
+ * it finds. Returns a problem for each process left over, or why the
+ * processes could not be checked.
  */
 async function checkEndedBrowsers(): Promise<string[]> {
   const ended = unchecked;
   unchecked = [];
-  const problems: string[] = [];
-  await Promise.all(
-    ended.map(async ({ record, firefox }) => {
-      try {
-        const deadline = Date.now() + LEFTOVER_GRACE_MS;
-        let remaining = await firefox.remaining();
-        while (remaining.length > 0 && Date.now() < deadline) {
-          await delay(LEFTOVER_POLL_MS);
-          remaining = await firefox.remaining();
-        }
-        record.leftovers = remaining;
-        for (const { pid, commandLine } of remaining) {
-          problems.push(
-            `A browser started as ${JSON.stringify(record.as)} left process ${pid} running: ${commandLine}`,
-          );
-        }
-      } catch (error) {
-        record.leftoverCheckFailed = error instanceof Error ? error.message : String(error);
-        problems.push(
-          `Could not check the processes of the browser ${record.pid}: ${record.leftoverCheckFailed}`,
-        );
-      }
-    }),
-  );
-  return problems;
+  const [first] = ended;
+  if (!first) return [];
+  const binaries = [...new Set(ended.map(({ binary }) => binary))];
+  const browsers = ended.map(({ record }) => record.pid).join(", ");
+  try {
+    const deadline = Date.now() + LEFTOVER_GRACE_MS;
+    let left = await leftoverProcesses(binaries, first.platform);
+    while (left.length > 0 && Date.now() < deadline) {
+      await delay(LEFTOVER_POLL_MS);
+      left = await leftoverProcesses(binaries, first.platform);
+    }
+    for (const { record } of ended) record.leftovers = left;
+    return left.map(
+      ({ pid, parentPid, commandLine }) =>
+        `Process ${pid}, started by ${parentPid}, was still running once the browsers ${browsers} had ended: ${commandLine}`,
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    for (const { record } of ended) record.leftoverCheckFailed = reason;
+    return [`Could not check the processes left by the browsers ${browsers}: ${reason}`];
+  }
 }
 
 // Everything that keeps the UI of a given build fixed, so that whatever
@@ -141,9 +148,9 @@ const FIXED_UI_PREFS = {
 /**
  * Waits for every one of several things done with browsers at once, and
  * fails with the first failure only when all have ended, so that each
- * browser has quit by then. Then checks that no browser that has ended since
- * the last such check left a process running, and fails if one did, unless
- * something failed before.
+ * browser has quit by then. Then checks that no process of the builds of
+ * the browsers started since the last such check is still running, and fails
+ * if one is, unless something failed before.
  */
 export async function allEnded<Results extends readonly unknown[]>(
   started: {
@@ -177,11 +184,15 @@ export async function withBrowser<Result>(
     startedAt: new Date(started).toISOString(),
   };
   records.push(record);
+  unchecked.push({ record, binary, platform });
   let firefox: RunningFirefox;
   try {
     firefox = await launchFirefox({
       binary,
       platform,
+      onStart: (pid) => {
+        record.pid = pid;
+      },
       env: FIXED_UI_ENV,
       ...(config.restore ? { chromeDir: config.restore.dir } : {}),
       prefs: {
@@ -196,7 +207,6 @@ export async function withBrowser<Result>(
     record.failure = error instanceof Error ? error.message : String(error);
     throw error;
   }
-  record.pid = firefox.pid;
   record.launchedMs = since();
   try {
     const client = await MarionetteClient.connect(firefox.marionettePort);
@@ -224,6 +234,5 @@ export async function withBrowser<Result>(
     await firefox.stop();
     record.quitMs ??= since();
     record.output = firefox.output();
-    unchecked.push({ record, firefox });
   }
 }

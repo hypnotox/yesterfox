@@ -1,8 +1,8 @@
 import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Platform } from "./pins.ts";
@@ -18,34 +18,27 @@ export interface LaunchOptions {
   /** A folder to copy into the profile as its `chrome` folder. */
   readonly chromeDir?: string;
   readonly startupTimeoutMs?: number;
+  /** Called with the id of the process started, as soon as it has started. */
+  readonly onStart?: (pid: number | undefined) => void;
 }
 
 export interface RunningFirefox {
   readonly marionettePort: number;
-  /** The process started; on Windows the launcher, whose child is the browser. */
-  readonly pid: number | undefined;
   /** The most recent stdout and stderr of the browser, for diagnostics. */
   output(): string;
   /** Resolves to whether the browser has exited, waiting up to `timeoutMs` for it. */
   exited(timeoutMs: number): Promise<boolean>;
   /** Kills the browser if it is still running and removes its profile. */
   stop(): Promise<void>;
-  /**
-   * The processes of the browser that are still running: the one started,
-   * and on Windows also every process it started and those started by them.
-   */
-  remaining(): Promise<LeftoverProcess[]>;
-}
-
-/** A process of a browser, as the system lists it. */
-export interface LeftoverProcess {
-  readonly pid: number;
-  readonly commandLine: string;
 }
 
 /** One row of the system's list of processes. */
-export interface ProcessEntry extends LeftoverProcess {
+export interface ProcessEntry {
+  readonly pid: number;
   readonly parentPid: number;
+  /** The file the process runs, where the system lists it: on Windows. */
+  readonly executable: string | undefined;
+  readonly commandLine: string;
 }
 
 // What automation itself needs. What keeps the measured UI fixed is the
@@ -146,18 +139,6 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
     running.delete(instance);
     removeProfile(profile);
   };
-  const remaining = async (): Promise<LeftoverProcess[]> => {
-    const found: LeftoverProcess[] = [];
-    if (!hasExited(child) && child.pid !== undefined) {
-      found.push({ pid: child.pid, commandLine: [options.binary, ...args].join(" ") });
-    }
-    // Windows does not hand the processes of one that ended to another, so
-    // they are still found by the id of the launcher after it has ended.
-    if (options.platform === "win32" && child.pid !== undefined) {
-      found.push(...descendantsOf(child.pid, await windowsProcesses()));
-    }
-    return found;
-  };
   const abort = async (reason: string) => {
     await stop();
     return new Error(`${reason}\n--- Firefox output ---\n${output}`);
@@ -173,6 +154,7 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
     removeProfile(profile);
     throw error;
   }
+  options.onStart?.(child.pid);
 
   const timeoutMs = options.startupTimeoutMs ?? 120_000;
   const deadline = Date.now() + timeoutMs;
@@ -182,11 +164,9 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
     if (marionettePort !== undefined) {
       return {
         marionettePort,
-        pid: child.pid,
         output: () => output,
         exited: (ms) => exitedWithin(child, ms),
         stop,
-        remaining,
       };
     }
     if (hasExited(child)) {
@@ -238,41 +218,89 @@ function killNow({ child, platform }: Instance): void {
 }
 
 /**
- * The processes in `table` that `pid` started, and those that they started,
- * in the order of `table`. Finds them also when `pid` itself has ended.
+ * The processes still running a program from the folder of any of
+ * `binaries`, the builds this process started browsers from. Whatever a
+ * browser started runs from its build's folder, whichever of its processes
+ * has ended, so this finds what is left of every browser of these builds.
+ * Fails while a browser started here is still running, as its processes
+ * would be found too; another run using the same build at the same time
+ * would be found as well.
  */
-export function descendantsOf(pid: number, table: readonly ProcessEntry[]): ProcessEntry[] {
-  const found = new Set<number>([pid]);
-  // Each pass adds the children of what was found; a loop of parent ids, as
-  // reused ids could make, adds nothing new and ends it.
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const entry of table) {
-      if (!found.has(entry.pid) && found.has(entry.parentPid)) {
-        found.add(entry.pid);
-        grew = true;
-      }
-    }
+export async function leftoverProcesses(
+  binaries: readonly string[],
+  platform: Platform,
+): Promise<ProcessEntry[]> {
+  if (running.size > 0) {
+    const pids = [...running].map(({ child }) => child.pid);
+    throw new Error(`Browsers started here are still running: ${pids.join(", ")}.`);
   }
-  return table.filter((entry) => entry.pid !== pid && found.has(entry.pid));
+  const folders = binaries.flatMap((binary) => {
+    const folder = dirname(resolve(binary));
+    return [folder, realpathSync(folder)];
+  });
+  return runningFrom(folders, platform, await listProcesses(platform));
+}
+
+/** The processes in `table` whose program lies in one of `folders`, in the order of `table`. */
+export function runningFrom(
+  folders: readonly string[],
+  platform: Platform,
+  table: readonly ProcessEntry[],
+): ProcessEntry[] {
+  const windows = platform === "win32";
+  const separator = windows ? "\\" : "/";
+  const comparable = (path: string) => (windows ? path.toLowerCase() : path);
+  const prefixes = folders.map((folder) =>
+    comparable(folder.endsWith(separator) ? folder : folder + separator),
+  );
+  return table.filter((entry) => {
+    // Where no file is listed, the command line starts with it, quoted on
+    // Windows if it holds a space.
+    const program = comparable(entry.executable ?? entry.commandLine.replace(/^"/, ""));
+    return prefixes.some((prefix) => program.startsWith(prefix));
+  });
+}
+
+/**
+ * Reads the list of processes that `ps -A -ww -o pid=,ppid=,args=` writes:
+ * a process id, a parent id, and a command line on each line.
+ */
+export function parseProcessText(text: string): ProcessEntry[] {
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s?(.*)$/.exec(line);
+      if (!match) throw new Error(`Not a process as ps lists it: ${line}`);
+      return {
+        pid: Number(match[1]),
+        parentPid: Number(match[2]),
+        executable: undefined,
+        commandLine: match[3] ?? "",
+      };
+    });
 }
 
 /**
  * Reads the list of processes that PowerShell's `ConvertTo-Json` writes for
- * `Win32_Process` rows with ProcessId, ParentProcessId, and CommandLine: an
- * object for one row, a list for several.
+ * `Win32_Process` rows with ProcessId, ParentProcessId, ExecutablePath, and
+ * CommandLine: an object for one row, a list for several.
  */
 export function parseProcessTable(json: string): ProcessEntry[] {
   const parsed: unknown = JSON.parse(json);
   const rows: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
   return rows.map((row) => {
-    const { ProcessId, ParentProcessId, CommandLine } = (row ?? {}) as Record<string, unknown>;
+    const { ProcessId, ParentProcessId, ExecutablePath, CommandLine } = (row ?? {}) as Record<
+      string,
+      unknown
+    >;
     if (typeof ProcessId !== "number" || typeof ParentProcessId !== "number") {
       throw new Error(`Not a process as PowerShell lists it: ${JSON.stringify(row)}`);
     }
     return {
       pid: ProcessId,
       parentPid: ParentProcessId,
+      executable: typeof ExecutablePath === "string" ? ExecutablePath : undefined,
       commandLine: typeof CommandLine === "string" ? CommandLine : "",
     };
   });
@@ -280,16 +308,22 @@ export function parseProcessTable(json: string): ProcessEntry[] {
 
 const runFile = promisify(execFile);
 
-async function windowsProcesses(): Promise<ProcessEntry[]> {
+async function listProcesses(platform: Platform): Promise<ProcessEntry[]> {
+  const options = { timeout: 60_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true };
+  if (platform !== "win32") {
+    // -A rather than -e, which is something else on macOS.
+    const { stdout } = await runFile("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], options);
+    return parseProcessText(stdout);
+  }
   const { stdout } = await runFile(
     "powershell",
     [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress",
+      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath,CommandLine | ConvertTo-Json -Compress",
     ],
-    { timeout: 60_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
+    options,
   );
   return parseProcessTable(stdout);
 }

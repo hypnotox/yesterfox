@@ -8,7 +8,7 @@ status: draft
 
 # Decision: output and distribution
 
-Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30). Not yet in effect: the generator writes the folder, but nothing is published and no site exists.
+Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30; the first target on 2026-12-09). Not yet in effect: the generator writes the folder, but nothing is published and no site exists.
 
 ## Decision and rationale
 
@@ -16,7 +16,7 @@ Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 
 - **Installation stays manual.** Users install the folder by hand; there is no extension.
 - **Distribution is a static site on GitHub Pages,** with no backend. It offers the downloads with install instructions per operating system.
 - **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline and not in the user's browser.
-- **Developer Edition and Nightly first.** The owner expects the first users there: from 162 the pref is locked on, so people on those channels already have Nova without a way back, and have complained, while release users still have the pref until 162. So the first downloads are for Developer Edition and Nightly, with the current release following (agent's choice, from that expectation).
+- **The 162.0 release first.** The owner decided on 2026-12-09 that the first download is for the 162.0 release, ahead of Developer Edition and Nightly. The order it replaces, Developer Edition and Nightly first (agent's choice), rested on release users keeping the pref until 162, but 162.0 locks it on as well ([Firefox builds](../topics/firefox-builds.md)).
 - **A release is a tag.** Creating the tag triggers the build of the site, so every download comes from one commit. Creating a tag needs the owner's confirmation ([branches and merging](branching.md)).
 - **Installed themes keep their colours.** The restore must not take away what a theme sets, since many people use one. This is a condition of the first release, not a known limitation to publish.
 - **State what cannot be restored.** Publish a "not restorable" list alongside the download and keep it accurate as the project learns more. It also holds behaviours no check can measure.

@@ -35,7 +35,7 @@ The owner decided three things that day: the trunk with short-lived branches, th
 
 ## Consequences
 
-- Every change waits for the Reference run, about ten minutes, also one that touches only docs.
+- Every change waits for the Reference run, also one that touches only docs. How long it takes is in [measurement](../topics/measurement.md).
 - Two branches open at once cannot both be measured against the same `main`: after the first is merged, the second has to take `main` in and be measured again. There is no merge queue.
 - The Reference workflow runs on pushes to the repository only, so a pull request from a fork gets the gate and cannot be merged as it is. Whether and how outside contributions are taken in is not decided ([roadmap](../roadmap.md)).
 

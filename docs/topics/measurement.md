@@ -78,7 +78,7 @@ On hosted runners with the 161.0 release (observed 2026-11-29):
   | macOS | 2,310 | 378 (1,620) | 384 (1,620) | 370 (1,620) |
 
 - Nova changes inherited colours on Windows and macOS but not on Linux: there the accent colour and the text colour differ on the root, which every element below inherits. Work checked on Linux alone will not surface the colour restore.
-- A Reference job, with both checks in four scenes and before the target was checked, took about seven minutes on Linux, ten on macOS, and eleven on Windows. The limit in the workflow is 45 minutes. Each further scene adds one to two minutes. The target's two captures per scene and state took 60 of the instrument check's 148 seconds on a Linux desktop, where its windows settled within 2.4 seconds (2026-12-09); on hosted runners this is not yet measured.
+- A Reference job, with both checks in four scenes and before the target was checked, took about seven minutes on Linux, ten on macOS, and eleven on Windows. The limit in the workflow is 45 minutes. Each further scene added one to two minutes then, and now also starts six browsers of the target, two in each state. The target's two captures per scene and state took 60 of the instrument check's 148 seconds on a Linux desktop, where its windows settled within 2.4 seconds (2026-12-09); on hosted runners this is not yet measured.
 
 ## Limits
 

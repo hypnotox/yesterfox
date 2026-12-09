@@ -504,8 +504,8 @@ await writeFile(
 // The stale rule per build: an entry is stale only on a build it names.
 const stale = (used: ReadonlySet<string>, ran: Run) =>
   staleEntries(ACCEPTED, used, ran).map(
-    ({ entry, name }) =>
-      `accepted differences: ${entry.key}${name ? ` ${name}` : ""} is accepted on ${platform} ${ran.version} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,
+    ({ label }) =>
+      `accepted differences: ${label} is accepted on ${platform} ${ran.version} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,
   );
 const ran: Run = {
   platform,

@@ -2,18 +2,33 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { acceptedOn, cannotBringBack } from "../../src/site/not-restorable.ts";
-import { ACCEPTED, type Accepted } from "../../src/verify/accepted.ts";
+import { ACCEPTED, type Added, type Gone, type NotRestored } from "../../src/verify/accepted.ts";
 
-const entry = (overrides: Partial<Accepted>): Accepted => ({
-  kind: "notRestored",
-  key: "#bar/div:1",
-  names: ["margin-top"],
+const claim = {
   systems: ["linux"],
   versions: ["162.0"],
   what: "The bar's icon sits higher.",
   reason: "A rule inside the bar's own tree.",
   evidence: "infobar.css:100",
+} as const;
+const entry = (overrides: Partial<NotRestored>): NotRestored => ({
+  ...claim,
+  kind: "notRestored",
+  key: "#bar/div:1",
+  names: ["margin-top"],
   ...overrides,
+});
+const gone = (keys: readonly string[], what: string): Gone => ({
+  ...claim,
+  kind: "gone",
+  keys,
+  what,
+});
+const added = (keys: readonly string[], what: string): Added => ({
+  ...claim,
+  kind: "added",
+  keys,
+  what,
 });
 
 const section = (body: string) =>
@@ -79,9 +94,25 @@ describe("acceptedOn", () => {
     ]);
   });
 
+  it("lists what stays on elements Proton has, then what the target lacks, then what it adds, each entry once however many elements it names", () => {
+    const limitations = acceptedOn(
+      [
+        added(["#a", "#b", "#c"], "New buttons."),
+        gone(["#d", "#e"], "Gone swatches."),
+        entry({ what: "Higher." }),
+      ],
+      "162.0",
+    );
+    expect(limitations.map(({ what }) => what)).toEqual([
+      "Higher.",
+      "Gone swatches.",
+      "New buttons.",
+    ]);
+  });
+
   it("states every accepted entry of the version that the checks accept", () => {
-    const sentences = new Set(acceptedOn(ACCEPTED, "161.0").map(({ what }) => what));
-    for (const accepted of ACCEPTED.filter(({ versions }) => versions.includes("161.0"))) {
+    const sentences = new Set(acceptedOn(ACCEPTED, "162.0").map(({ what }) => what));
+    for (const accepted of ACCEPTED.filter(({ versions }) => versions.includes("162.0"))) {
       expect(sentences).toContain(accepted.what);
     }
   });

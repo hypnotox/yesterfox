@@ -46,6 +46,8 @@ export interface Run {
   readonly platform: Platform;
   readonly version: string;
   readonly scenes: readonly string[];
+  /** The kinds the run asked `accepting` about; an entry of another kind could not have matched. */
+  readonly kinds: readonly AcceptedKind[];
 }
 
 /** How an entry fared in a run. */
@@ -149,6 +151,7 @@ export function usage(
 ): readonly Use[] {
   return entries.map((entry, index) => {
     const inRange =
+      ran.kinds.includes(entry.kind) &&
       entry.systems.includes(ran.platform) &&
       entry.versions.includes(ran.version) &&
       (entry.scenes === undefined || entry.scenes.some((scene) => ran.scenes.includes(scene)));

@@ -19,7 +19,7 @@ import { deriveRestore, probeBuild } from "./generate/derive.ts";
 import { deriveIconRestore, nameOf } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
-import { ACCEPTED, accepting, staleEntries, usage } from "./verify/accepted.ts";
+import { ACCEPTED, type AcceptedKind, accepting, staleEntries, usage } from "./verify/accepted.ts";
 import { assessIcons, checkStripped, describeIcons } from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
@@ -165,8 +165,10 @@ const empty: Comparison = {
 };
 let passingOutputShown = false;
 // Which accepted differences took a difference, over every scene and state:
-// an entry that could have and never did is stale.
+// an entry that could have and never did is stale. On the reference build the
+// check asks only about what is not put back.
 const usedAccepted = new Set<string>();
+const askedKind: AcceptedKind = "notRestored";
 for (const [sceneName, scene] of Object.entries(SCENES)) {
   const known = RESTORED_IN[sceneName];
   if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
@@ -199,7 +201,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
     const assessment = assessRestore(
       { proton, nova, protonRestored, novaRestored },
       known,
-      accepting(ACCEPTED, { platform, version: pin.version, scene: sceneName }, "notRestored"),
+      accepting(ACCEPTED, { platform, version: pin.version, scene: sceneName }, askedKind),
     );
     for (const use of assessment.usedAccepted) usedAccepted.add(use);
     problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
@@ -236,7 +238,12 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   summary[sceneName] = counts;
 }
 
-const ran = { platform, version: pin.version, scenes: Object.keys(SCENES) };
+const ran = {
+  platform,
+  version: pin.version,
+  scenes: Object.keys(SCENES),
+  kinds: [askedKind],
+};
 for (const { entry, name } of staleEntries(ACCEPTED, usedAccepted, ran)) {
   problems.push(
     `accepted differences: ${entry.key}${name ? ` ${name}` : ""} is accepted on ${platform} ${pin.version} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,

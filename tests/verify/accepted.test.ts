@@ -24,7 +24,12 @@ const entry = (overrides: Partial<Accepted> = {}): Accepted => ({
   ...overrides,
 });
 const where = { platform: "win32", version: "161.0", scene: "splitViewNotification" } as const;
-const ran = { platform: "win32", version: "161.0", scenes: Object.keys(SCENES) } as const;
+const ran = {
+  platform: "win32",
+  version: "161.0",
+  scenes: Object.keys(SCENES),
+  kinds: ["notRestored", "gone", "novaNew"],
+} as const;
 const difference = (key: string, name: string) => ({ key, name, a: "0px", b: "5px" });
 
 describe("applies", () => {
@@ -91,6 +96,11 @@ describe("staleEntries", () => {
       entry({ scenes: ["notAScene"] }),
     ];
     expect(staleEntries(entries, new Set(), ran)).toEqual([]);
+  });
+
+  it("leaves alone an entry of a kind the run did not ask about", () => {
+    const entries = [entry({ kind: "gone", names: [] }), entry({ kind: "novaNew" })];
+    expect(staleEntries(entries, new Set(), { ...ran, kinds: ["notRestored"] })).toEqual([]);
   });
 
   it("counts a gone entry as used once any property of its key was taken", () => {

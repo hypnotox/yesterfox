@@ -1,5 +1,6 @@
 import type { Platform } from "../firefox/pins.ts";
 import { type BrowserConfig, SCRIPT_TIMEOUT_MS, withBrowser } from "../firefox/session.ts";
+import { themeIdOf } from "../firefox/themes.ts";
 import { MARKER_PROPERTY } from "../restore/restore.ts";
 import type { Capture } from "./model.ts";
 import { snapshotWhenStable } from "./snapshot.ts";
@@ -13,8 +14,8 @@ const SETTLE_BUDGET_MS = (SCRIPT_TIMEOUT_MS * 3) / 4;
 
 /**
  * Starts Firefox in the given state and captures its main window, in the
- * scene asked for, once the UI has settled. Fails if the browser is not in the state asked for,
- * which includes having loaded the restore asked for and no other, or if two
+ * scene asked for, once the UI has settled. Fails if the browser is not in
+ * the state asked for (`checkState`), or if two
  * elements share a key. `alsoRecord` names custom properties to record along
  * with the standard ones, and `mark` is a selector for elements to mark,
  * with everything inside them.
@@ -37,21 +38,32 @@ export async function captureWindow(
     ]),
   );
 
-  const { state } = capture;
-  if (
-    state.novaEnabled !== config.nova ||
-    state.density !== config.density ||
-    state.darkScheme !== (config.scheme === "dark") ||
-    state.restoreMarker !== (config.restore?.marker ?? "")
-  ) {
-    const restore = config.restore ? `restore ${config.restore.marker}` : "no restore";
-    const asked = `nova ${config.nova}, density ${config.density}, scheme ${config.scheme}, ${restore}`;
-    throw new Error(`Asked for ${asked}; the browser reports ${JSON.stringify(state)}.`);
-  }
+  checkState(config, capture.state);
   const keys = new Set<string>();
   for (const { key } of capture.elements) {
     if (keys.has(key)) throw new Error(`Two captured elements share the key ${key}.`);
     keys.add(key);
   }
   return capture;
+}
+
+/**
+ * Throws unless the state a browser reports is the one asked for, which
+ * includes having loaded the restore asked for and no other, and showing the
+ * theme asked for and no other.
+ */
+export function checkState(config: BrowserConfig, state: Capture["state"]): void {
+  if (
+    state.novaEnabled === config.nova &&
+    state.density === config.density &&
+    state.darkScheme === (config.scheme === "dark") &&
+    state.restoreMarker === (config.restore?.marker ?? "") &&
+    state.theme === themeIdOf(config.theme)
+  ) {
+    return;
+  }
+  const restore = config.restore ? `restore ${config.restore.marker}` : "no restore";
+  const theme = config.theme ? `theme ${config.theme}` : "no theme";
+  const asked = `nova ${config.nova}, density ${config.density}, scheme ${config.scheme}, ${restore}, ${theme}`;
+  throw new Error(`Asked for ${asked}; the browser reports ${JSON.stringify(state)}.`);
 }

@@ -11,6 +11,7 @@ import {
 } from "./launch.ts";
 import type { Platform } from "./pins.ts";
 import type { Scene } from "./scenes.ts";
+import { enableTheme, THEME_TIMEOUT_MS, THEMES, type Theme, themePrefs } from "./themes.ts";
 
 /** The browser state that is measured. */
 export interface BrowserConfig {
@@ -21,6 +22,8 @@ export interface BrowserConfig {
   readonly restore?: Restore;
   /** What the window shows; the idle window if left out. */
   readonly scene?: Scene;
+  /** An installed theme to enable before the scene opens; Firefox's default if left out. */
+  readonly theme?: Theme;
 }
 
 /** How long one script may run in the browser. */
@@ -170,9 +173,9 @@ export async function allEnded<Results extends readonly unknown[]>(
 }
 
 /**
- * Starts Firefox in the given state, brings its window into the scene asked
- * for, runs `use` with a client whose scripts run in the browser UI, and
- * quits Firefox whatever happens.
+ * Starts Firefox in the given state, enables the theme asked for, brings its
+ * window into the scene asked for, runs `use` with a client whose scripts run
+ * in the browser UI, and quits Firefox whatever happens.
  */
 export async function withBrowser<Result>(
   binary: string,
@@ -207,6 +210,7 @@ export async function withBrowser<Result>(
       prefs: {
         ...FIXED_UI_PREFS,
         ...config.scene?.prefs,
+        ...(config.theme ? themePrefs(config.theme) : {}),
         "browser.nova.enabled": config.nova,
         "browser.uidensity": config.density === "compact" ? 1 : 0,
         "ui.systemUsesDarkTheme": config.scheme === "dark" ? 1 : 0,
@@ -223,6 +227,9 @@ export async function withBrowser<Result>(
     await client.newSession(SCRIPT_TIMEOUT_MS);
     record.answeredMs = since();
     await client.useChromeContext();
+    if (config.theme) {
+      await client.executeScript(enableTheme, [THEMES[config.theme], THEME_TIMEOUT_MS]);
+    }
     if (config.scene) await client.executeScript(config.scene.open, []);
     const result = await use(client);
     record.usedMs = since();

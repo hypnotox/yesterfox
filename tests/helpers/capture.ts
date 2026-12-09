@@ -44,6 +44,7 @@ export function makeCapture(
       density: "normal",
       darkScheme: false,
       restoreMarker: "",
+      theme: "default-theme@mozilla.org",
       width: spec.width ?? 1280,
       height: 800,
     },

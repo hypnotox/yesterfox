@@ -7,6 +7,12 @@
 // order, same other conditions. Being important declarations of a user
 // stylesheet they win over everything in Firefox's sheets, and among
 // themselves they are ordered as in Proton, so Proton's winner wins again.
+//
+// They would also beat what an installed theme sets: Firefox puts a theme's
+// colours into the root element's style attribute, which beats Firefox's own
+// declarations but not important ones of a user stylesheet. So every
+// declaration on the root element gives way to a value of its token there,
+// unless Firefox marks it important and it beats that style anyway.
 
 import {
   type Declared,
@@ -18,7 +24,7 @@ import {
   withoutHairline,
   writeRules,
 } from "./declarations.ts";
-import { EVERY_TREE, type Reach, restrictToReachable } from "./selectors.ts";
+import { EVERY_TREE, type Reach, restrictToReachable, type Subject } from "./selectors.ts";
 import { namespacesOf, type SheetOccurrence } from "./sheets.ts";
 
 export interface Unsupported {
@@ -73,6 +79,24 @@ const CANCEL = "yesterfox-cancel";
 
 const isToken = (prop: string) => prop.startsWith("--");
 
+/**
+ * What keeps a rule on the root element from applying where the root's own
+ * style sets the token: Firefox writes it as `--token: value;`. It adds no
+ * specificity, so the rules keep Firefox's order.
+ */
+const unlessInline = (token: string) => `:where(:not([style*="${token}:"]))`;
+
+/**
+ * The selector of a declaration of `token` about `subject`, made to give way
+ * to the root element's own style as Firefox's declaration does: only one
+ * about the root element itself can lose to it, and only if Firefox does
+ * not mark it important.
+ */
+const yieldingToInline = (subject: Subject, token: string, important: boolean) =>
+  subject.root && subject.pseudo === "" && !important
+    ? `${subject.base}${unlessInline(token)}${subject.tail}`
+    : subject.base + subject.tail;
+
 export function deriveTokenRestore(
   occurrences: readonly SheetOccurrence[],
   reach: Reach = { elementKinds: [], unprobedHosts: [], builtDifferently: [] },
@@ -126,7 +150,9 @@ export function deriveTokenRestore(
   // elements the restore may reach.
   const selectorOf = (each: Declared) =>
     restrictToReachable(
-      each.subjects.map((subject) => subject.base + subject.tail).join(", "),
+      each.subjects
+        .map((subject) => yieldingToInline(subject, each.prop, each.important))
+        .join(", "),
       reach,
       each.occurrence.tree !== "document",
     );
@@ -178,7 +204,8 @@ export function deriveTokenRestore(
   // declares, for all these tokens, on the elements it is inside of, in
   // Nova's order: first what is declared on the root element, then what is
   // declared on an element in between, which is nearer. A token that only
-  // Proton declares is taken from it first.
+  // Proton declares is taken from it first. What the root's own style sets
+  // reaches the part as it does with Nova.
   const follows = tokensFollowing(declared, wanted);
   let handedBack = 0;
   if (reach.builtDifferently.length > 0) {
@@ -206,7 +233,9 @@ export function deriveTokenRestore(
         handedBack++;
         write(apartLayer(onRoot, each.layer, each.important), each.occurrence, {
           wrappers,
-          selector: around.map((subject) => `${subject.base} ${parts}`).join(", "),
+          selector: around
+            .map((subject) => `${yieldingToInline(subject, each.prop, each.important)} ${parts}`)
+            .join(", "),
           declaration: `${each.prop}: ${withoutHairline(each.value)} !important`,
         });
       }
@@ -216,7 +245,7 @@ export function deriveTokenRestore(
       for (const prop of [...ofProton].sort()) {
         write(APART_NONE, first, {
           wrappers: [],
-          selector: parts,
+          selector: `:root${unlessInline(prop)} ${parts}`,
           declaration: `${prop}: initial !important`,
         });
       }

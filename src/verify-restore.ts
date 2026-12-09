@@ -23,7 +23,7 @@ import { ACCEPTED, type AcceptedKind, accepting, staleEntries, usage } from "./v
 import { assessIcons, checkStripped, describeIcons } from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
 import { assessRestore, RESTORED_IN } from "./verify/restore.ts";
-import { STATES } from "./verify/states.ts";
+import { statesIn } from "./verify/states.ts";
 
 const root = join(import.meta.dirname, "..");
 const platform = currentPlatform();
@@ -173,7 +173,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   const known = RESTORED_IN[sceneName];
   if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
   const counts: Record<string, unknown> = {};
-  for (const [stateName, state] of Object.entries(STATES)) {
+  for (const [stateName, state] of Object.entries(statesIn(sceneName))) {
     const capture = (nova: boolean, restored: boolean) =>
       captureWindow(
         binary,

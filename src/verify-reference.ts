@@ -148,15 +148,25 @@ summary.icons = {
 };
 
 // What each build makes of the known renames, one browser of each at once.
+// A probe that fails is a problem of its own, and the run goes on with no
+// readings, which `checkKnown` then fails as answers missing.
 const questions = knownQuestions(targetPin.version);
 const readRenames = (build: string, nova: boolean): Promise<Reading[]> =>
   withBrowser(build, platform, { density: "normal", scheme: "light", nova }, (client) =>
     client.executeScript(renameProbe, [questions]),
   );
-const [referenceReadings, targetReadings] = await allEnded([
-  readRenames(binary, false),
-  readRenames(targetBinary, true),
-]);
+let referenceReadings: Reading[] = [];
+let targetReadings: Reading[] = [];
+try {
+  [referenceReadings, targetReadings] = await allEnded([
+    readRenames(binary, false),
+    readRenames(targetBinary, true),
+  ]);
+} catch (error) {
+  problems.push(
+    `known changes: reading the renames failed: ${error instanceof Error ? error.message : String(error)}`,
+  );
+}
 
 // The target. It locks Nova on, so it is started with Nova on only, and
 // nothing is recorded about it: no lists. The idle window is captured twice

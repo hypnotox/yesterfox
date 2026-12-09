@@ -1,17 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { BLANK, type Icon, PIXELS } from "../../src/capture/icons.ts";
+import { BLANK, type Icon, PIXELS, type SvgFile, type UrlLoad } from "../../src/capture/icons.ts";
+import { type Accepted, accepting } from "../../src/verify/accepted.ts";
 import {
   AREA,
+  assessIconNoOp,
   assessIcons,
   checkIconsRepeatable,
+  checkPlainDrift,
   checkStripped,
   checkTargetIcons,
+  checkUrlsLoad,
+  DRAWING,
+  describeIcons,
   difference,
+  imageUrlsIn,
+  imageUrlsInSheets,
   LACK_SOMETHING_FAINT,
   listFiles,
   MAY_LOOK_ALIKE,
+  type PlainDriftEvidence,
+  plainDrift,
   type TargetIconEvidence,
   TOLERANCE,
+  type UrlLoadEvidence,
   urlsNamedIn,
 } from "../../src/verify/icons.ts";
 
@@ -420,5 +431,280 @@ describe("urlsNamedIn", () => {
   it("lists every URL a stylesheet names by its prefix", () => {
     const css = '@-moz-document url-prefix("chrome://a/b.svg"), url-prefix("page-icon:") {}';
     expect(urlsNamedIn(css)).toEqual(["chrome://a/b.svg", "page-icon:"]);
+  });
+});
+
+describe("assessIconNoOp", () => {
+  const noOp = () => {
+    const { proton, protonRestored } = evidence();
+    return { proton, protonRestored };
+  };
+
+  it("passes when the restore draws everything on Proton as without it", () => {
+    expect(assessIconNoOp(noOp())).toEqual({ unsteady: [], problems: [] });
+  });
+
+  it("finds a file that does not ask for the pref and that the restore changes at all", () => {
+    const { proton, protonRestored } = noOp();
+    const off = (value: number) => icon("chrome://x/logo.svg", shade(value));
+    const problems = assessIconNoOp({
+      proton: withIcon(proton, off(0)),
+      protonRestored: withIcon(protonRestored, off(1)),
+    }).problems;
+    expect(problems.join()).toMatch(/changes icons on Proton: chrome:\/\/x\/logo\.svg\./);
+  });
+
+  it("lets what asks for the pref be drawn anew within the tolerance, and no further", () => {
+    const judge = (restored: number) =>
+      assessIconNoOp({
+        proton: [icon("chrome://x/a.svg", shade(0), { asksNova: true })],
+        protonRestored: [icon("chrome://x/a.svg", shade(restored), { asksNova: true })],
+      }).problems;
+    expect(judge(TOLERANCE)).toEqual([]);
+    expect(judge(TOLERANCE + 1).join()).toMatch(/changes icons on Proton: chrome:\/\/x\/a\.svg/);
+  });
+
+  it("finds a site's own thing that does not show, an icon not drawn, and lists that differ", () => {
+    const { proton, protonRestored } = noOp();
+    const unseen = icon("a web page", BLANK, { kind: "site" });
+    expect(
+      assessIconNoOp({ proton: withIcon(proton, unseen), protonRestored }).problems.join(),
+    ).toMatch(/do not show \(proton\).*a web page/);
+    const missing = icon("chrome://x/logo.svg", "");
+    expect(
+      assessIconNoOp({ proton, protonRestored: withIcon(protonRestored, missing) }).problems.join(),
+    ).toMatch(/could not be drawn \(protonRestored\).*logo\.svg/);
+    expect(assessIconNoOp({ proton, protonRestored: protonRestored.slice(1) }).problems).toEqual([
+      "Icons that proton has and protonRestored has not: chrome://x/close.svg.",
+    ]);
+  });
+
+  it("finds a build none of whose files asks for the pref, and compares no unsteady file", () => {
+    const deaf = noOp().proton.filter((each) => each.kind !== "file" || !each.asksNova);
+    expect(assessIconNoOp({ proton: deaf, protonRestored: deaf }).problems.join()).toMatch(
+      /No SVG file of the build asks/,
+    );
+    const spinner = (drawing: string, asksNova: boolean) =>
+      icon("chrome://x/spinner.svg", drawing, { unsteady: true, asksNova });
+    const { proton, protonRestored } = noOp();
+    const assess = (asksNova: boolean) =>
+      assessIconNoOp({
+        proton: [...proton, spinner("1", asksNova)],
+        protonRestored: [...protonRestored, spinner("2", asksNova)],
+      });
+    expect(assess(false)).toEqual({ unsteady: ["chrome://x/spinner.svg"], problems: [] });
+    expect(assess(true).problems.join()).toMatch(/nothing can tell.*spinner\.svg/);
+  });
+});
+
+describe("describeIcons", () => {
+  it("says how far the restore moves each drawing on Proton, and nothing of Nova", () => {
+    const { proton, protonRestored } = evidence();
+    const restored = withIcon(protonRestored, icon("chrome://x/logo.svg", "other"));
+    expect(describeIcons({ proton, protonRestored: restored })[1]).toEqual({
+      name: "chrome://x/logo.svg",
+      kind: "file",
+      asksNova: false,
+      unsteady: false,
+      protonRestored: { most: 255, area: Number.POSITIVE_INFINITY },
+    });
+  });
+});
+
+describe("plain drift", () => {
+  const file = (path: string, sha256: string, more: Partial<SvgFile> = {}): SvgFile => ({
+    archive: "resource://gre/",
+    path,
+    url: `chrome://global/skin/${path}`,
+    sha256,
+    asksNova: false,
+    unsteady: false,
+    ...more,
+  });
+  const pdf = "chrome://global/skin/icons/pdf.svg";
+
+  it("lists the files at the same place with other bytes that do not ask for the pref", () => {
+    const reference = [
+      file("icons/pdf.svg", "a"),
+      file("icons/same.svg", "b"),
+      file("icons/close.svg", "c", { asksNova: true }),
+      file("icons/gone.svg", "d"),
+    ];
+    const target = [
+      file("icons/pdf.svg", "A", { unsteady: true }),
+      file("icons/same.svg", "b"),
+      file("icons/close.svg", "C"),
+    ];
+    expect(plainDrift(reference, target)).toEqual([
+      {
+        url: pdf,
+        reference: pdf,
+        archive: "resource://gre/",
+        path: "icons/pdf.svg",
+        unsteady: true,
+      },
+    ]);
+  });
+
+  it("finds a file that moved in its archive but kept its URL, by that URL", () => {
+    const reference = [file("icons/pdf.svg", "a"), file("icons/same.svg", "b")];
+    const target = [
+      file("skin/icons/pdf.svg", "A", { url: pdf }),
+      file("skin/icons/same.svg", "b", { url: "chrome://global/skin/icons/same.svg" }),
+    ];
+    expect(plainDrift(reference, target)).toEqual([
+      {
+        url: pdf,
+        reference: pdf,
+        archive: "resource://gre/",
+        path: "icons/pdf.svg",
+        unsteady: false,
+      },
+    ]);
+  });
+
+  const entry: Accepted = {
+    kind: "notRestored",
+    key: pdf,
+    names: [DRAWING],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "The PDF icon has its new look.",
+    reason: "Firefox 162.0 redrew the file without a switch between the designs.",
+    evidence: "icons-target.json",
+  };
+  const where = { platform: "linux", version: "162.0", scene: "icons" } as const;
+  const drift = (restored: string): PlainDriftEvidence => ({
+    version: "162.0",
+    drifted: [{ url: pdf, reference: pdf, archive: "", path: "", unsteady: false }],
+    proton: new Map([[pdf, shade(0)]]),
+    restored: new Map([[pdf, restored]]),
+  });
+  const judge = (restored: string, entries: readonly Accepted[] = []) =>
+    checkPlainDrift(drift(restored), accepting(entries, where, "notRestored"));
+
+  it("passes a drifted file that the target draws as the reference build's", () => {
+    expect(judge(shade(0))).toMatchObject({ problems: [], used: [] });
+  });
+
+  it("finds a drifted file drawn otherwise, as a blank one, unless an entry names its URL", () => {
+    expect(judge(BLANK).problems.join()).toMatch(
+      /otherwise than the reference build's \(vi\): .*pdf\.svg/,
+    );
+    expect(judge(shade(1)).problems.join()).toMatch(/\(vi\): .*pdf\.svg/);
+    expect(judge(BLANK, [entry])).toMatchObject({ problems: [], used: [`0:${DRAWING}`] });
+    const elsewhere = { ...entry, key: "chrome://global/skin/icons/other.svg" };
+    expect(judge(BLANK, [elsewhere]).problems).toHaveLength(1);
+  });
+
+  it("finds a drifted file that could not be drawn, and leaves an unsteady one unjudged", () => {
+    expect(judge("").problems.join()).toMatch(/could not be drawn: .*pdf\.svg/);
+    const unsteady = drift(BLANK);
+    const drifted = unsteady.drifted.map((each) => ({ ...each, unsteady: true }));
+    expect(checkPlainDrift({ ...unsteady, drifted }, () => undefined).problems).toEqual([]);
+  });
+});
+
+describe("imageUrlsIn", () => {
+  const base = "file:///profile/chrome/userChrome.css";
+
+  it("lists the URLs in url() and image-set(), read against the stylesheet", () => {
+    const css = `@namespace url("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul");
+      a { list-style-image: url("chrome://a/b.svg"); fill: url("#edge"); }
+      b { background: url(chrome://a/c.svg) no-repeat, url('icons/d.svg'); }
+      c { list-style-image: image-set("moz-icon://stock/dialog-info?size=16" 1x, url("chrome://a/e.png") type("image/png") 2x) }
+      @font-face { src: url("font.woff2"); }`;
+    expect(imageUrlsIn(css, base)).toEqual([
+      "chrome://a/b.svg",
+      "chrome://a/c.svg",
+      "chrome://a/e.png",
+      "file:///profile/chrome/icons/d.svg",
+      "moz-icon://stock/dialog-info?size=16",
+    ]);
+  });
+
+  it("lists the URLs of several stylesheets, each read against its own URL", () => {
+    const texts = {
+      "chrome://global/skin/menu.css": `a { list-style-image: url("icons/check.svg"); }`,
+      "chrome://browser/skin/b.css": `b { background: url(icons/check.svg), url("chrome://a/c.svg"); }`,
+    };
+    expect(imageUrlsInSheets(texts)).toEqual([
+      "chrome://a/c.svg",
+      "chrome://browser/skin/icons/check.svg",
+      "chrome://global/skin/icons/check.svg",
+    ]);
+  });
+});
+
+describe("checkUrlsLoad", () => {
+  const load = (url: string, more: Partial<UrlLoad> = {}): UrlLoad => ({
+    url,
+    loads: true,
+    painted: 100,
+    opaque: 100,
+    ...more,
+  });
+
+  const evidence = (urls: readonly UrlLoad[], more: Partial<UrlLoadEvidence> = {}) => ({
+    version: "162.0",
+    urls: urls.map((each) => each.url),
+    target: urls,
+    reference: [],
+    statedByReference: new Set<string>(),
+    ...more,
+  });
+
+  it("passes URLs that load and draw something either way", () => {
+    const white = load("chrome://a/white.png", { painted: 0 });
+    const animated = load("chrome://a/animation.svg", { opaque: 0 });
+    expect(checkUrlsLoad(evidence([white, animated])).problems).toEqual([]);
+  });
+
+  it("finds a URL that does not load, or draws nothing", () => {
+    const broken = load("chrome://a/moved.svg", { loads: false });
+    const empty = load("chrome://a/empty.svg", { painted: 0, opaque: 0 });
+    expect(checkUrlsLoad(evidence([broken, empty])).problems).toEqual([
+      "Image URLs that the restore states and that do not load or draw nothing in Firefox 162.0: chrome://a/moved.svg, chrome://a/empty.svg.",
+    ]);
+  });
+
+  it("only reports a URL that fails in the reference build too and that its own stylesheets state", () => {
+    const stock = load("moz-icon://stock/dialog-error?size=48", { loads: false });
+    const moved = load("resource://gre/media/audio.svg", { loads: false });
+    const both = evidence([stock, moved], {
+      reference: [stock, moved],
+      statedByReference: new Set([stock.url]),
+    });
+    const { problems, report } = checkUrlsLoad(both);
+    expect(problems).toEqual([
+      "Image URLs that the restore states and that do not load or draw nothing in Firefox 162.0: resource://gre/media/audio.svg.",
+    ]);
+    expect(report).toMatchObject({ failInTheReferenceBuildToo: [stock.url] });
+    const drawnThere = evidence([stock], {
+      reference: [load(stock.url)],
+      statedByReference: new Set([stock.url]),
+    });
+    expect(checkUrlsLoad(drawnThere).problems.join()).toMatch(/dialog-error/);
+  });
+
+  it("fails when the restore states no image URL, or a URL has not exactly one answer", () => {
+    expect(checkUrlsLoad(evidence([])).problems).toEqual([
+      "The restore states no image URL, so none was loaded in Firefox 162.0.",
+    ]);
+    const good = load("chrome://a/good.svg");
+    const missing = evidence([good], { urls: [good.url, "chrome://a/unasked.svg"] });
+    expect(checkUrlsLoad(missing).problems).toEqual([
+      "Image URLs that the restore states and that were not loaded in Firefox 162.0: chrome://a/unasked.svg.",
+    ]);
+    const twice = evidence([good, good], { urls: [good.url] });
+    expect(checkUrlsLoad(twice).problems.join()).toMatch(/loaded more than once.*good\.svg/);
+  });
+
+  it("judges only the URLs the restore states", () => {
+    const stated = load("chrome://a/good.svg");
+    const other = load("resource://a/alias.svg", { loads: false });
+    const { problems, report } = checkUrlsLoad(evidence([stated, other], { urls: [stated.url] }));
+    expect(problems).toEqual([]);
+    expect(report).toMatchObject({ urls: 1 });
   });
 });

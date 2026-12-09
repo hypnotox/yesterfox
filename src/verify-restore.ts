@@ -64,6 +64,8 @@ await writeFile(join(outDir, "probe.json"), JSON.stringify({ ...probe, target: t
 // both builds' URLs, and nothing else depends on the target.
 const iconSources = withTargetUrls(probe.icons, targetIcons);
 const derived = deriveRestore(probe, iconSources);
+// userChrome.css is derived without the icons, so this cannot fail as the
+// generator is built; it guards against a change that would let the target in.
 if (JSON.stringify(derived.sheets.chrome) !== JSON.stringify(deriveRestore(probe).sheets.chrome)) {
   throw new Error("The target's icon URLs changed what userChrome.css holds.");
 }

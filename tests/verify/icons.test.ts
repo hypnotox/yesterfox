@@ -383,6 +383,17 @@ describe("checkTargetIcons", () => {
     expect(problemsWith({ target })).toMatch(/may not be measured: chrome:\/\/x\/stays\.svg\./);
   });
 
+  it("finds an icon whose Proton drawing alone the target draws as nothing", () => {
+    // Such as when the stand-ins are not served: then (ii) and (iii) would
+    // compare with nothing.
+    for (const nothing of [BLANK, ""]) {
+      const baseline = drawings({ [stays]: PROTON, [moves]: nothing });
+      expect(problemsWith({ baseline })).toMatch(
+        /Firefox 162\.0 draws nothing of Proton's drawing alone: chrome:\/\/x\/media\/moves\.svg\./,
+      );
+    }
+  });
+
   it("finds a file of the target that asks for the pref and was not located", () => {
     const located = { ...evidence().located, asksNova: [stays, moved, added] };
     expect(problemsWith({ located })).toMatch(/none of the reference build's icons: .*added\.svg/);

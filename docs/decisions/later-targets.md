@@ -23,7 +23,7 @@ Mozilla's product-details data listed 162 for 2026-12-04, with Beta at 162.0b3 a
 
 ## Decision and rationale
 
-- **Generate from 161's Nova and Proton structure, never the target's,** and take the list of loaded stylesheets from a running 161. Later versions no longer hold both designs.
+- **Generate from 161's Nova and Proton structure, never the target's,** and take the list of loaded stylesheets from a running 161. Later versions no longer hold both designs. From the target come only where 161's icon files are and the URLs they are asked for by (below).
 - **Four captures once the target is not 161:** Proton, 161 with Nova, the target, and the target with the restore. The gate fails where Nova changed something in 161 and it still differs, and where the restore changed something Nova had not. Differences between 161 with Nova and the target are drift, reported separately as the list on which the reference is silent.
 - **Compare standard properties that both builds have.**
 - **Run No-op for every target's restore,** on the reference build.

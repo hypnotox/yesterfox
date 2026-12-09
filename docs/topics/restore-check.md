@@ -42,6 +42,7 @@ Once more on the icons, in the target, after every scene (`checkTargetIcons`), w
 - **(iii)** where the target draws an icon as Proton without the restore, apart from `MAY_LOOK_ALIKE`, so that nothing was measured;
 - **(iv)** where a file of the target asks for the pref and is none of 161's icons as found;
 - **(v)** where the restore changes a file that 161 does not have, unless it is not drawn the same each time;
+- where the target draws nothing of Proton's drawing alone, so that (ii) and (iii) would compare with nothing;
 - and where 161 draws Proton's drawing alone in its file otherwise than the file with Proton showing, which is what lets the one stand in for the other.
 
 Tried on Linux (2026-12-09), each fails: a restore that names only 161's URLs, (i) and (ii) for the five moved files; locating without the bytes, which the generator refuses for those five files, and with that refusal also removed, (iv); an icon given a URL that does not load, (i); and a rule for `put-tab-back-16.svg`, which is new in 162.0, (v).

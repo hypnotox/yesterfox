@@ -3,6 +3,7 @@
 // build (docs/decisions/later-targets.md). The target's sheets are read for
 // this and for nothing the restore is derived from.
 
+import postcss from "postcss";
 import { type Declared, readDeclarations } from "../generate/declarations.ts";
 import type { LoadedSheets, SheetOccurrence } from "../generate/sheets.ts";
 
@@ -22,9 +23,13 @@ export interface Found {
   /** The values that the reference build declares there with Nova only, and with Proton. */
   readonly reference: { readonly nova: readonly string[]; readonly proton: readonly string[] };
   /**
-   * Whether the restore reaches it all the same: the reference build has a
-   * declaration there that depends on the pref, which the restore undoes or
-   * states again by the same selector.
+   * Whether the restore may reach it all the same: the reference build has a
+   * declaration of the property that depends on the pref, on one of the
+   * selectors of its rule, in any sheet, which the restore undoes or states
+   * again. A guess from the reference build, not read from the written
+   * restore, and it can be wrong both ways: the generator leaves some such
+   * declarations out, and a selector written otherwise in the target is not
+   * matched although it names the same elements.
    */
   readonly restoreReaches: boolean;
 }
@@ -46,18 +51,18 @@ export interface Discovery {
   readonly outOfPrefBlock: readonly Found[];
   /**
    * Kinds of element that the reference build's window held and the
-   * target's lacks, with the selectors of the restore's declarations that
-   * name them, as in a kind that the target renamed.
+   * target's lacks, with the reference build's selectors that name them
+   * among those the restore may write, as in a kind that the target renamed.
    */
   readonly kindsGone: readonly { readonly kind: string; readonly selectors: readonly string[] }[];
 }
 
 /**
  * Compares the target's stylesheets with the reference build's, from which
- * the restore is derived. What the restore undoes or states again is taken
- * to be every declaration of the reference build that depends on the pref,
- * and every one of Proton's of a property or token that some such
- * declaration names: the generator may leave some of these out, never more.
+ * the restore is derived. Whether the restore reaches a declaration, and
+ * which selectors are the restore's, is guessed from the reference build
+ * (`Found.restoreReaches`, `Discovery.kindsGone`), not read from the written
+ * restore.
  */
 export function discover(reference: SheetsRead, target: SheetsRead): Discovery {
   const read = (build: SheetsRead) => readDeclarations(build.occurrences, () => true).declared;
@@ -77,6 +82,13 @@ export function discover(reference: SheetsRead, target: SheetsRead): Discovery {
   const selectorsUnderPref = new Set(
     ofReference.filter((each) => each.sides.depends && each.sides.nova).map((e) => e.selector),
   );
+  const reached = new Set<string>();
+  for (const each of ofReference) {
+    if (!each.sides.depends) continue;
+    for (const one of selectorsIn(each.selector)) reached.add(JSON.stringify([one, each.prop]));
+  }
+  const reaches = (each: Declared) =>
+    selectorsIn(each.selector).some((one) => reached.has(JSON.stringify([one, each.prop])));
 
   const found = (each: Declared, there: readonly Declared[]): Found => ({
     sheet: each.occurrence.url,
@@ -88,7 +100,7 @@ export function discover(reference: SheetsRead, target: SheetsRead): Discovery {
       nova: valuesOf(there.filter((other) => other.sides.depends && !other.sides.proton)),
       proton: valuesOf(there.filter((other) => other.sides.proton)),
     },
-    restoreReaches: there.some((other) => other.sides.depends),
+    restoreReaches: reaches(each),
   });
 
   const novaRules = ofTarget.flatMap((each) => {
@@ -108,7 +120,10 @@ export function discover(reference: SheetsRead, target: SheetsRead): Discovery {
     return ofProton.includes(each.value) ? [] : [found(each, there)];
   });
 
-  // The selectors of the restore, and which kinds of element they name.
+  // The reference build's selectors that the restore may write: of every
+  // declaration that depends on the pref, and of every one of Proton's of a
+  // property or token that some such declaration names. And which kinds of
+  // element they name.
   const dependent = new Set(ofReference.filter((e) => e.sides.depends).map((e) => e.prop));
   const restoreSelectors = new Set(
     ofReference
@@ -134,6 +149,10 @@ export function discover(reference: SheetsRead, target: SheetsRead): Discovery {
 const valuesOf = (declarations: readonly Declared[]) => [
   ...new Set(declarations.map((each) => each.value)),
 ];
+
+/** The selectors of a rule, each with its white space made single spaces. */
+const selectorsIn = (list: string) =>
+  postcss.list.comma(list).map((one) => one.replace(/\s+/g, " ").trim());
 
 /** Without repeats: a sheet that applies in several trees is read once for each. */
 function unique(list: readonly Found[]): Found[] {

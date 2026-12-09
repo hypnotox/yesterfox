@@ -82,6 +82,30 @@ describe("discover", () => {
     ]);
   });
 
+  it("counts a declaration as reached by any one selector of its rule, in any sheet", () => {
+    // As 162.0's tab group tokens: declared on `:root, :host` whatever the
+    // pref says, where 161 states Proton's on `:root` alone, nested.
+    const reference = build(`
+      :root, :host { --invert: 1px; --tab: 1px; --text-invert: 1px; }
+      @media ${NOVA} { :root, :host { --tab: 5px; } }
+      :root { @media not ${NOVA} { --invert: 2px; } }
+      @media ${NOVA} { .b { color: blue; } }
+    `);
+    const target = build(`
+      :root, :host { --tab: 5px; --invert: 6px; --text-invert: 6px; }
+      @media ${NOVA} { .a, .b { color: red; } }
+    `);
+    const found = discover(reference, target);
+    expect(found.outOfPrefBlock).toMatchObject([
+      { property: "--tab", restoreReaches: true },
+      { property: "--invert", reference: { nova: [], proton: ["1px"] }, restoreReaches: true },
+      { property: "--text-invert", restoreReaches: false },
+    ]);
+    expect(found.novaRules).toMatchObject([
+      { selector: ".a, .b", property: "color", reference: { nova: [] }, restoreReaches: true },
+    ]);
+  });
+
   it("lists a kind of element that the restore's selectors name and the target lacks", () => {
     const reference = build(
       `@media ${NOVA} { .panel > split-view-footer, :is(box) { margin: 0; } } .x { color: red; }`,

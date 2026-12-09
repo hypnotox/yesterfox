@@ -10,7 +10,10 @@ import type { Capture } from "./model.ts";
  * under a `-moz-pref("browser.nova.enabled")` condition, as the generator
  * reads such conditions. Logical properties are given as the physical ones
  * that a capture compares (`physicalName`). Elements without any are left
- * out. Throws if the capture did not record what was declared.
+ * out. Meant for a capture with Nova on, where some always apply. Throws if
+ * the capture did not record what was declared, or if no element has any:
+ * then the reading of the rules or their conditions saw none of Nova's, and a
+ * check on the result would pass on seeing nothing.
  */
 export function novaDeclared(capture: Capture): Map<string, Set<string>> {
   const { declared } = capture;
@@ -27,6 +30,11 @@ export function novaDeclared(capture: Capture): Map<string, Set<string>> {
       for (const name of indices) names.add(physicalName(declared.names[name] as string));
     }
     if (names.size > 0) byKey.set(element.key, names);
+  }
+  if (byKey.size === 0) {
+    throw new Error(
+      `No rule under the Nova pref sets anything on the capture's elements (${declared.conditions.length} conditions recorded): Nova's rules were not seen.`,
+    );
   }
   return byKey;
 }

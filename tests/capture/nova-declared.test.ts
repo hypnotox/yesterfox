@@ -47,6 +47,27 @@ describe("novaDeclared", () => {
   it("refuses a capture that did not record what was declared", () => {
     expect(() => novaDeclared(makeCapture({ "#a": {} }))).toThrow(/declared/);
   });
+
+  it("refuses a capture where no rule under the Nova pref sets anything", () => {
+    // As when Firefox wrote the condition so that it no longer reads as the
+    // pref's: a gate on this map would then pass on seeing nothing.
+    const capture = withDeclared({
+      conditions: [
+        [],
+        [{ name: "media", params: `not ${NOVA}` }],
+        [{ name: "media", params: "(prefers-contrast)" }],
+      ],
+      names: ["color"],
+      elements: [
+        [
+          [0, [0]],
+          [1, [0]],
+        ],
+        [[2, [0]]],
+      ],
+    });
+    expect(() => novaDeclared(capture)).toThrow(/Nova/);
+  });
 });
 
 describe("physicalName", () => {

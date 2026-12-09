@@ -4,7 +4,8 @@
 //   npm run site -- --from <folder> [--tag <tag>] [--commit <sha>]
 //
 // `gh run download <run id> -D <folder>` writes such a folder. The site offers
-// each Firefox version that the run's restore check judged the restore on.
+// each Firefox version that the run's restore check judged a restore on, with
+// that version's own restore for each system.
 // `--out` is deleted and rebuilt, so it must be a folder inside out/.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -37,10 +38,10 @@ if (inOut === "" || inOut.startsWith("..") || isAbsolute(inOut)) {
 
 const release = checkRuns(await readRuns(resolve(values.from)));
 const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
-const versions = release.targets.map(({ version, buildId }) => ({
+const versions = release.targets.map(({ version, buildId, restores }) => ({
   version,
   buildId,
-  packed: pack(version, release.restores, licence, values.tag),
+  packed: pack(version, restores, licence, values.tag),
 }));
 const files = renderSite({
   tag: values.tag,

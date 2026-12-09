@@ -14,6 +14,7 @@ import {
   describeIcons,
   difference,
   imageUrlsIn,
+  imageUrlsInSheets,
   LACK_SOMETHING_FAINT,
   listFiles,
   MAY_LOOK_ALIKE,
@@ -21,6 +22,7 @@ import {
   plainDrift,
   type TargetIconEvidence,
   TOLERANCE,
+  type UrlLoadEvidence,
   urlsNamedIn,
 } from "../../src/verify/icons.ts";
 
@@ -544,6 +546,23 @@ describe("plain drift", () => {
     ]);
   });
 
+  it("finds a file that moved in its archive but kept its URL, by that URL", () => {
+    const reference = [file("icons/pdf.svg", "a"), file("icons/same.svg", "b")];
+    const target = [
+      file("skin/icons/pdf.svg", "A", { url: pdf }),
+      file("skin/icons/same.svg", "b", { url: "chrome://global/skin/icons/same.svg" }),
+    ];
+    expect(plainDrift(reference, target)).toEqual([
+      {
+        url: pdf,
+        reference: pdf,
+        archive: "resource://gre/",
+        path: "icons/pdf.svg",
+        unsteady: false,
+      },
+    ]);
+  });
+
   const entry: Accepted = {
     kind: "notRestored",
     key: pdf,
@@ -603,6 +622,18 @@ describe("imageUrlsIn", () => {
       "moz-icon://stock/dialog-info?size=16",
     ]);
   });
+
+  it("lists the URLs of several stylesheets, each read against its own URL", () => {
+    const texts = {
+      "chrome://global/skin/menu.css": `a { list-style-image: url("icons/check.svg"); }`,
+      "chrome://browser/skin/b.css": `b { background: url(icons/check.svg), url("chrome://a/c.svg"); }`,
+    };
+    expect(imageUrlsInSheets(texts)).toEqual([
+      "chrome://a/c.svg",
+      "chrome://browser/skin/icons/check.svg",
+      "chrome://global/skin/icons/check.svg",
+    ]);
+  });
 });
 
 describe("checkUrlsLoad", () => {
@@ -614,20 +645,66 @@ describe("checkUrlsLoad", () => {
     ...more,
   });
 
+  const evidence = (urls: readonly UrlLoad[], more: Partial<UrlLoadEvidence> = {}) => ({
+    version: "162.0",
+    urls: urls.map((each) => each.url),
+    target: urls,
+    reference: [],
+    statedByReference: new Set<string>(),
+    ...more,
+  });
+
   it("passes URLs that load and draw something either way", () => {
     const white = load("chrome://a/white.png", { painted: 0 });
     const animated = load("chrome://a/animation.svg", { opaque: 0 });
-    expect(checkUrlsLoad("162.0", [white, animated], []).problems).toEqual([]);
+    expect(checkUrlsLoad(evidence([white, animated])).problems).toEqual([]);
   });
 
-  it("finds a URL that does not load, or draws nothing, unless it fails in the reference build too", () => {
+  it("finds a URL that does not load, or draws nothing", () => {
     const broken = load("chrome://a/moved.svg", { loads: false });
     const empty = load("chrome://a/empty.svg", { painted: 0, opaque: 0 });
-    expect(checkUrlsLoad("162.0", [broken, empty], []).problems).toEqual([
+    expect(checkUrlsLoad(evidence([broken, empty])).problems).toEqual([
       "Image URLs that the restore states and that do not load or draw nothing in Firefox 162.0: chrome://a/moved.svg, chrome://a/empty.svg.",
     ]);
-    const { problems, report } = checkUrlsLoad("162.0", [broken, empty], [broken, load(empty.url)]);
-    expect(problems.join()).toMatch(/162\.0: chrome:\/\/a\/empty\.svg\.$/);
-    expect(report).toMatchObject({ failInTheReferenceBuildToo: ["chrome://a/moved.svg"] });
+  });
+
+  it("only reports a URL that fails in the reference build too and that its own stylesheets state", () => {
+    const stock = load("moz-icon://stock/dialog-error?size=48", { loads: false });
+    const moved = load("resource://gre/media/audio.svg", { loads: false });
+    const both = evidence([stock, moved], {
+      reference: [stock, moved],
+      statedByReference: new Set([stock.url]),
+    });
+    const { problems, report } = checkUrlsLoad(both);
+    expect(problems).toEqual([
+      "Image URLs that the restore states and that do not load or draw nothing in Firefox 162.0: resource://gre/media/audio.svg.",
+    ]);
+    expect(report).toMatchObject({ failInTheReferenceBuildToo: [stock.url] });
+    const drawnThere = evidence([stock], {
+      reference: [load(stock.url)],
+      statedByReference: new Set([stock.url]),
+    });
+    expect(checkUrlsLoad(drawnThere).problems.join()).toMatch(/dialog-error/);
+  });
+
+  it("fails when the restore states no image URL, or a URL has not exactly one answer", () => {
+    expect(checkUrlsLoad(evidence([])).problems).toEqual([
+      "The restore states no image URL, so none was loaded in Firefox 162.0.",
+    ]);
+    const good = load("chrome://a/good.svg");
+    const missing = evidence([good], { urls: [good.url, "chrome://a/unasked.svg"] });
+    expect(checkUrlsLoad(missing).problems).toEqual([
+      "Image URLs that the restore states and that were not loaded in Firefox 162.0: chrome://a/unasked.svg.",
+    ]);
+    const twice = evidence([good, good], { urls: [good.url] });
+    expect(checkUrlsLoad(twice).problems.join()).toMatch(/loaded more than once.*good\.svg/);
+  });
+
+  it("judges only the URLs the restore states", () => {
+    const stated = load("chrome://a/good.svg");
+    const other = load("resource://a/alias.svg", { loads: false });
+    const { problems, report } = checkUrlsLoad(evidence([stated, other], { urls: [stated.url] }));
+    expect(problems).toEqual([]);
+    expect(report).toMatchObject({ urls: 1 });
   });
 });

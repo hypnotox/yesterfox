@@ -11,7 +11,7 @@ export interface AliasesByBytes {
   /**
    * Each of the reference build's files that asks for the Nova pref, that the
    * target does not have at its place, and that one file of the target has
-   * byte for byte: by that file's URL as its archive gives it.
+   * byte for byte under another URL: by that file's URL as its archive gives it.
    */
   readonly aliases: readonly MovedUrl[];
   /** Such files that several files of the target have byte for byte, with their URLs. */
@@ -38,7 +38,8 @@ export function aliasesByBytes(
     if (places.has(placeOf(file))) continue;
     const alike = withBytes.get(file.sha256) ?? [];
     const [only] = alike;
-    if (!only) continue;
+    // A file whose URL still leads to its bytes has moved only in the archive.
+    if (!only || alike.some((there) => there.url === file.url)) continue;
     if (alike.length > 1) {
       if (file.asksNova) ambiguous.push({ reference: file.url, targets: alike.map((x) => x.url) });
       continue;

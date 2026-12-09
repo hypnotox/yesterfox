@@ -17,9 +17,9 @@ export const MAY_LOOK_ALIKE: readonly string[] = [
 ];
 
 /**
- * How far a pixel of an icon may be off, of 255, in any colour, and never by
- * more than half of what Nova changes. The restore draws icons anew, several
- * outlines in one, which comes out a little differently at their edges.
+ * How far a pixel of an icon may be off, of 255, in any colour. The restore
+ * draws icons anew, several outlines in one, which comes out a little
+ * differently at their edges.
  */
 export const TOLERANCE = 40;
 
@@ -460,9 +460,10 @@ export interface DriftedFile {
 /**
  * The files whose drawing may have drifted without asking for the Nova pref:
  * each of the reference build's files that does not ask for it and that the
- * target has at the same place in the same archive with other bytes. The
- * restore leaves such a file alone, so the target shows its own drawing
- * where Proton showed the reference build's.
+ * target has with other bytes at the same place in the same archive, or, if
+ * nothing is at that place, at the same URL. The restore leaves such a file
+ * alone, so the target shows its own drawing where Proton showed the
+ * reference build's.
  */
 export function plainDrift(
   reference: readonly SvgFile[],
@@ -470,8 +471,9 @@ export function plainDrift(
 ): DriftedFile[] {
   const placeOf = (file: SvgFile) => file.archive + file.path;
   const atPlace = new Map(target.map((file) => [placeOf(file), file]));
+  const atUrl = new Map(target.map((file) => [file.url, file]));
   return reference.flatMap((file) => {
-    const there = atPlace.get(placeOf(file));
+    const there = atPlace.get(placeOf(file)) ?? atUrl.get(file.url);
     if (file.asksNova || !there || there.sha256 === file.sha256) return [];
     const { archive, path } = file;
     const unsteady = file.unsteady || there.unsteady;
@@ -568,26 +570,65 @@ export function isDrawn(load: UrlLoad): boolean {
   return load.loads && (load.painted > 0 || load.opaque > 0);
 }
 
+/** The image URLs that several stylesheets state, each read against its own URL (`imageUrlsIn`). */
+export function imageUrlsInSheets(texts: Readonly<Record<string, string>>): string[] {
+  const urls = Object.entries(texts).flatMap(([sheet, text]) => imageUrlsIn(text, sheet));
+  return [...new Set(urls)].sort();
+}
+
+/** The image URLs that the restore states, and how each loaded in the target and in the reference build. */
+export interface UrlLoadEvidence {
+  readonly version: string;
+  /** What `imageUrlsInSheets` finds in the restore's stylesheets. */
+  readonly urls: readonly string[];
+  /** Each of `urls` loaded in the target with the restore; answers for other URLs are not judged. */
+  readonly target: readonly UrlLoad[];
+  /** The same loaded in the reference build with Proton, on the same system. */
+  readonly reference: readonly UrlLoad[];
+  /** What `imageUrlsInSheets` finds in the reference build's own stylesheets, as probed. */
+  readonly statedByReference: ReadonlySet<string>;
+}
+
 /**
  * Judges the image URLs that the restore states, loaded in the target with
- * the restore: each must load and draw something. One that fails in the
- * reference build too, on the same system, is reported and not judged, such
- * as a file of another system or a stock icon that a browser without a
- * display does not have. Returns what is wrong and a report of every URL.
+ * the restore: each must have been loaded once and draw something. One that
+ * the reference build's own stylesheets state and that fails there too, on
+ * the same system, is reported and not judged: Firefox's own failure, such as
+ * a file of another system or a stock icon that a browser without a display
+ * does not have, which the restore copies. Fails if the restore states no
+ * image URL, since then nothing was measured. Returns what is wrong and a
+ * report of every URL.
  */
-export function checkUrlsLoad(
-  version: string,
-  target: readonly UrlLoad[],
-  reference: readonly UrlLoad[],
-): { problems: string[]; report: object } {
+export function checkUrlsLoad(evidence: UrlLoadEvidence): { problems: string[]; report: object } {
+  const { version, urls, target, reference, statedByReference } = evidence;
+  if (urls.length === 0) {
+    return {
+      problems: [`The restore states no image URL, so none was loaded in Firefox ${version}.`],
+      report: { version, urls: 0 },
+    };
+  }
+  const answers = Map.groupBy(target, (load) => load.url);
   const inReference = new Map(reference.map((load) => [load.url, load]));
-  const failing = target.filter((load) => !isDrawn(load));
+  const unanswered = urls.filter((url) => !answers.has(url));
+  const twice = urls.filter((url) => (answers.get(url)?.length ?? 0) > 1);
+  const loads = urls.flatMap((url) => answers.get(url)?.slice(0, 1) ?? []);
+  const failing = loads.filter((load) => !isDrawn(load));
   const failsInBoth = (load: UrlLoad) => {
     const there = inReference.get(load.url);
-    return there !== undefined && !isDrawn(there);
+    return statedByReference.has(load.url) && there !== undefined && !isDrawn(there);
   };
   const judged = failing.filter((load) => !failsInBoth(load)).map((load) => load.url);
   const problems: string[] = [];
+  object(
+    problems,
+    `Image URLs that the restore states and that were not loaded in Firefox ${version}`,
+    unanswered,
+  );
+  object(
+    problems,
+    `Image URLs that the restore states and that were loaded more than once in Firefox ${version}`,
+    twice,
+  );
   object(
     problems,
     `Image URLs that the restore states and that do not load or draw nothing in Firefox ${version}`,
@@ -597,10 +638,11 @@ export function checkUrlsLoad(
     problems,
     report: {
       version,
-      urls: target.length,
+      urls: urls.length,
+      notLoaded: unanswered,
       fail: judged,
       failInTheReferenceBuildToo: failing.filter(failsInBoth).map((load) => load.url),
-      loads: target.map((load) => ({ ...load, reference: inReference.get(load.url) ?? null })),
+      loads: loads.map((load) => ({ ...load, reference: inReference.get(load.url) ?? null })),
     },
   };
 }

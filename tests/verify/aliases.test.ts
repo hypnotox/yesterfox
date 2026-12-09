@@ -62,6 +62,17 @@ describe("aliasesByBytes", () => {
     expect(derived.aliases).toEqual([]);
     expect(checkAliases([], derived, places).join()).toMatch(/more than once.*x\/audio\.svg/);
   });
+
+  it("tells no alias for a file that moved in its archive but kept its URL", () => {
+    const kept = [
+      file("resource://gre/", "skin/media/audio.svg", audio, "a"),
+      file("resource://gre/", "skin/media/controls.svg", controls, "b", false),
+      file("resource:///", "x/audio.svg", "resource:///x/audio.svg", "a"),
+    ];
+    const derived = aliasesByBytes(reference, kept);
+    expect(derived).toEqual({ aliases: [], ambiguous: [], movedWithoutPref: [] });
+    expect(checkAliases([], derived, places)).toEqual([]);
+  });
 });
 
 describe("checkAliases", () => {

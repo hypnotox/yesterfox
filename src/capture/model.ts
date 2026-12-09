@@ -44,6 +44,14 @@ export interface CapturedElement {
    * `>>` steps into a shadow tree. Unique within a capture.
    */
   readonly key: string;
+  /**
+   * Index in `values` of what tells this element apart from others in its
+   * place, for pairing elements of two builds: its tag name, then the first
+   * of `href`, `src`, `data-l10n-id`, `anonid`, `part` and `name` that it has
+   * with a value, as in `link[href=chrome://browser/skin/browser.css]`. Only
+   * the tag name if it has none of them; never a class or a state attribute.
+   */
+  readonly hint: number;
   /** Index in `elements` of the element this one inherits from; -1 for the root. */
   readonly parent: number;
   /** x, y, width, height of the bounding box, in CSS pixels. */

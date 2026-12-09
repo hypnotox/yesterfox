@@ -101,3 +101,147 @@ export function ownDifferences(comparison: Comparison, a: Capture): Difference[]
 export function countElements(differences: readonly Difference[]): number {
   return new Set(differences.map((d) => d.key)).size;
 }
+
+/** A group of same-tag siblings with positional keys whose size differs between two captures. */
+export interface ResizedGroup {
+  /** The key the group's keys start with, before `/tag:n`. */
+  readonly parent: string;
+  readonly tag: string;
+  /**
+   * The group's size in each capture: the last position held by one of its
+   * positional keys. A sibling keyed by its id holds a position too.
+   */
+  readonly countA: number;
+  readonly countB: number;
+}
+
+/** Keys that two captures of different builds both hold but that may name different elements. */
+export interface Unpaired {
+  readonly keys: ReadonlySet<string>;
+  readonly groups: readonly ResizedGroup[];
+  /** Keys made from an id whose element has another tag in each capture; they stay paired. */
+  readonly retagged: readonly string[];
+}
+
+/**
+ * Finds the keys that a comparison of two builds must not pair, because the
+ * element each capture holds under the key may not be the same one. Keys
+ * count positions among same-tag siblings, so an element that one build
+ * inserts shifts the keys of the siblings after it. The hints tell them apart:
+ *
+ * - a positional key whose hints differ is unpaired;
+ * - in a group of same-tag siblings whose size differs, every sibling is
+ *   unpaired from the first position whose hints differ. Before that, a
+ *   sibling stays paired only while no sibling at or after that position has
+ *   its hint in either capture, since the insertion could otherwise be in front
+ *   of it; with hints that are all alike, or only tag names, the whole group
+ *   is unpaired;
+ * - every key inside an unpaired one, through `/` or `>>`, is unpaired too.
+ *
+ * A key made from an id is never unpaired by its own hint: Firefox gave both
+ * elements that id. Only the keys both captures hold are listed. Compare only
+ * captures of one design: Nova and Proton may differ in an l10n id within one
+ * build.
+ */
+export function unpairedAcrossBuilds(a: Capture, b: Capture): Unpaired {
+  const hintsA = hintsByKey(a);
+  const hintsB = hintsByKey(b);
+
+  const roots = new Set<string>();
+  const retagged: string[] = [];
+  for (const [key, hintA] of hintsA) {
+    const hintB = hintsB.get(key);
+    if (hintB === undefined || hintB === hintA) continue;
+    if (positionOf(key)) roots.add(key);
+    else if (tagOfHint(hintA) !== tagOfHint(hintB)) retagged.push(key);
+  }
+
+  const groupsA = siblingGroups(hintsA);
+  const groupsB = siblingGroups(hintsB);
+  const groups: ResizedGroup[] = [];
+  for (const [id, inA] of groupsA) {
+    const inB = groupsB.get(id);
+    if (!inB || inA.hints.length === inB.hints.length) continue;
+    groups.push({
+      parent: inA.parent,
+      tag: inA.tag,
+      countA: inA.hints.length,
+      countB: inB.hints.length,
+    });
+    const longest = Math.max(inA.hints.length, inB.hints.length);
+    for (let index = firstUnpaired(inA.hints, inB.hints); index < longest; index++) {
+      roots.add(`${inA.parent}/${inA.tag}:${index + 1}`);
+    }
+  }
+
+  const keys = new Set([...hintsA.keys()].filter((key) => hintsB.has(key) && isInside(key, roots)));
+  return { keys, groups, retagged };
+}
+
+function hintsByKey(capture: Capture): Map<string, string> {
+  return new Map(
+    capture.elements.map((element) => [element.key, capture.values[element.hint] as string]),
+  );
+}
+
+// `parent/tag:n`; a tag holds none of `/`, `#` and `>`, which an id may.
+const POSITIONAL = /^(.*)\/([^/#>]+):(\d+)$/;
+
+function positionOf(key: string): { parent: string; tag: string; position: number } | undefined {
+  const match = POSITIONAL.exec(key);
+  if (!match) return undefined;
+  const [, parent = "", tag = "", position = ""] = match;
+  return { parent, tag, position: Number(position) };
+}
+
+function tagOfHint(hint: string): string {
+  return hint.split("[", 1)[0] as string;
+}
+
+/**
+ * Same-tag siblings with positional keys, with the hint at each position.
+ * A position without one is held by a sibling keyed by its id.
+ */
+interface SiblingGroup {
+  readonly parent: string;
+  readonly tag: string;
+  readonly hints: (string | undefined)[];
+}
+
+/** The positional keys of one capture, grouped by parent and tag. */
+function siblingGroups(hints: ReadonlyMap<string, string>): Map<string, SiblingGroup> {
+  const groups = new Map<string, SiblingGroup>();
+  for (const [key, hint] of hints) {
+    const at = positionOf(key);
+    if (!at) continue;
+    const id = `${at.parent}\n${at.tag}`;
+    const group: SiblingGroup = groups.get(id) ?? { parent: at.parent, tag: at.tag, hints: [] };
+    groups.set(id, group);
+    while (group.hints.length < at.position) group.hints.push(undefined);
+    group.hints[at.position - 1] = hint;
+  }
+  return groups;
+}
+
+/** The index from which a group whose size differs is unpaired: see `unpairedAcrossBuilds`. */
+function firstUnpaired(
+  a: readonly (string | undefined)[],
+  b: readonly (string | undefined)[],
+): number {
+  const shorter = Math.min(a.length, b.length);
+  let first = 0;
+  while (first < shorter && a[first] === b[first]) first++;
+  const later = new Set([...a.slice(first), ...b.slice(first)]);
+  while (first > 0 && later.has(a[first - 1])) first--;
+  return first;
+}
+
+/** Whether a key is one of `roots` or inside one of them, through `/` or `>>`. */
+function isInside(key: string, roots: ReadonlySet<string>): boolean {
+  if (roots.has(key)) return true;
+  for (let index = 1; index < key.length; index++) {
+    const step = key[index] === "/" || key.startsWith(">>", index);
+    if (step && roots.has(key.slice(0, index))) return true;
+  }
+  return false;
+}

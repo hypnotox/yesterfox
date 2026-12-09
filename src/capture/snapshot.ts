@@ -58,6 +58,18 @@ export async function snapshotWhenStable(
     const names = (id: string, ids: Map<string, number>) =>
       id !== "" && !countedId.test(id) && ids.get(id) === 1;
 
+    // What tells an element apart from others in its place, for pairing the
+    // elements of two builds: never a class or a state attribute, which
+    // change with what the element shows.
+    const hintAttributes = ["href", "src", "data-l10n-id", "anonid", "part", "name"];
+    const hintOf = (element: Element) => {
+      for (const name of hintAttributes) {
+        const value = element.getAttribute(name);
+        if (value) return `${element.localName}[${name}=${value}]`;
+      }
+      return element.localName;
+    };
+
     const nodes: Element[] = [];
     const elements: Omit<CapturedElement, "parent">[] = [];
     // `treeKey` prefixes every key of one tree; `parentKey` is the key of `parent`.
@@ -81,6 +93,7 @@ export async function snapshotWhenStable(
         nodes.push(element);
         elements.push({
           key,
+          hint: intern(hintOf(element)),
           box: [round(box.x), round(box.y), round(box.width), round(box.height)],
           style: properties.map((name) => intern(style.getPropertyValue(name))),
           marked,
@@ -134,6 +147,7 @@ export async function snapshotWhenStable(
       values,
       elements: elements.map((element, index) => ({
         key: element.key,
+        hint: element.hint,
         parent: inheritsFrom(nodes[index] as Element),
         box: element.box,
         style: element.style,
@@ -156,6 +170,8 @@ export async function snapshotWhenStable(
         changed.push(`${element.key} came`);
         continue;
       }
+      const [hintBefore, hintAfter] = [a.values[old.hint], b.values[element.hint]];
+      if (hintBefore !== hintAfter) changed.push(`${element.key} ${hintBefore} to ${hintAfter}`);
       if (String(old.box) !== String(element.box)) {
         changed.push(`${element.key} box ${old.box} to ${element.box}`);
       }

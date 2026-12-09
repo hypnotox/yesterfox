@@ -16,6 +16,11 @@ export interface CaptureSpec {
   inherited?: string[];
   version?: string;
   width?: number;
+  /**
+   * The hint of each element by key. By default the tag of a positional key,
+   * as for an element without any of the attributes a hint names.
+   */
+  hints?: Record<string, string>;
 }
 
 /** Builds a capture from readable element descriptions, keyed by element key. */
@@ -48,6 +53,7 @@ export function makeCapture(
     settled: { afterMs: 0, snapshots: 3, snapshotMs: [0, 0, 0], lastChange: [] },
     elements: Object.entries(elements).map(([key, element]) => ({
       key,
+      hint: intern(spec.hints?.[key] ?? /\/([^/#>]+):\d+$/.exec(key)?.[1] ?? "element"),
       parent: element.parent ? keys.indexOf(element.parent) : -1,
       box: element.box ?? [0, 0, 10, 10],
       style: properties.map((name) => intern(element.style?.[name] ?? "")),

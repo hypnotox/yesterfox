@@ -6,12 +6,14 @@ paths:
   - 'src/capture/**'
   - 'src/compare/**'
   - 'src/verify/instrument.ts'
+  - 'src/verify/renames.ts'
   - 'src/verify/states.ts'
   - 'src/verify-reference.ts'
   - 'reference/**'
   - 'tests/capture/**'
   - 'tests/compare/**'
   - 'tests/verify/instrument.test.ts'
+  - 'tests/verify/renames.test.ts'
   - 'tests/helpers/capture.ts'
 ---
 
@@ -54,16 +56,27 @@ Between two builds a key can name two different elements: an element that one bu
 - in a group of same-tag siblings whose size differs, every sibling from the first position whose hints differ. A sibling before that stays paired only while no sibling at or after that position shares its hint in either build, since the insertion could otherwise be in front of it. With hints that are all alike, or only tag names, the whole group is unpaired;
 - every key inside an unpaired one, through `/` or `>>`.
 
-A key made from an id is never unpaired by its hint; one whose tag changed is listed as retagged. It is meant for 161 with Nova against the target, both with Nova on, since Proton and Nova may differ in an l10n id within one build; `assessTarget` calls it that way ([restore check](restore-check.md)). A hint beside the keys, rather than keys made from attributes, was chosen so that every recorded list, sentinel, and key named in an accepted difference stays valid.
+A key made from an id is never unpaired by its hint; one whose tag changed is listed as retagged. A build's own version in a hint, as in a link to its support pages, is left out. A hint beside the keys, rather than keys made from attributes, was chosen so that every recorded list, sentinel, and key named in an accepted difference stays valid.
 
-Between 161 and 162.0 with Nova, in the default state on Linux, it unpaired 11 keys in the idle window, the URL bar's results, and the sidebar, and 13 in split view (tested 2026-12-09):
+Proton and Nova may label the same element with another l10n id, so between Proton in 161 and the target a differing hint does not always mean another element. The caller may therefore keep a key paired whose two hints it knows. `assessTarget` calls `unpairedAcrossBuilds` on 161 with Nova against the target, with no such keys ([restore check](restore-check.md)).
 
-- `#main-window/head:1/link:61` to `link:70`, and in split view, which has two more links, to `link:72`: 162 inserts `preview/widgets.ftl` at position 61;
-- the link in the private browsing panel, whose `href` holds the version. It is the same element, unpaired all the same.
+Between 161 with Nova off and 162.0, in every state on Linux, it unpairs 10 keys in the idle window, the URL bar's results, and the sidebar, and 12 in split view (tested 2026-12-09, on that day's captures): `#main-window/head:1/link:61` to `link:70`, and in split view, which has two more links, to `link:72`. 162 inserts `preview/widgets.ftl` at position 61. Before the version was left out of hints, the link in the private browsing panel, whose `href` holds the version, was unpaired too, although it is the same element. Without the known pair below, so is the header of the search-mode switcher's list.
 
-Two buttons of the downloads panel, keyed by their ids, were retagged from `button` to `moz-button`. None of these keys is one where Nova differs from Proton in 161. The nine swatch labels of the tab-group editor and the group that holds them, ten keys where it does, are not in 162 under their keys at all.
+Two buttons of the downloads panel, keyed by their ids, were retagged from `button` to `moz-button`. The nine swatch labels of the tab-group editor and the group that holds them, ten keys where Nova differs from Proton in 161, are not in 162 under their keys at all.
 
 Reports count an element's own differences (`ownDifferences`): those it does not inherit and that do not merely follow its text colour. The checks compare every difference, except that the restore check asks only for an element's own differences when it decides whether something Nova changed was left unrestored.
+
+### Across builds
+
+`compareAcrossBuilds` in `src/compare/across.ts` compares a capture of 161 with one of the target as `compareCaptures` does, apart from what is known to be the same thing under another name. The table of what is known is in `src/verify/renames.ts`, and each row names the target versions it holds for:
+
+- **`VALUE_RENAMES`:** a computed keyword the target spells otherwise. A difference that is exactly the old spelling against the new one, on that property, is left out. In 162.0 `position-visibility: anchors-visible` became `anchor-visible`. It is the initial value, so it alone made 1,527 elements of the idle window differ (Linux, default state, tested 2026-12-09).
+- **`PROPERTY_CHANGES`:** a property the target names otherwise, compared under 161's name where only 161 records the old name and only the target the new one. There are none so far.
+- **`MAY_PAIR`:** a key whose two hints, both given, name the same element, so that it and what is inside it stay paired and judged. The header of the search-mode switcher's list is `urlbar-searchmode-popup-one-off-header` under Proton and `urlbar-searchmode-popup-header` under Nova.
+
+It also lists the keys that `unpairedAcrossBuilds` unpairs as only in each capture, and compares nothing on them. And it leaves out a difference that goes away once each URL of the target in the moved-URL pairs it is given is read as 161's. In 162.0 `#picture-in-picture-button-icon` draws `picture-in-picture-open.svg` from `resource://content-accessible/media/` instead of `chrome://global/skin/media/` (Linux, tested 2026-12-09). It returns the properties only one build records and which rows and moved URLs it used.
+
+Each rename is checked against the builds: `renameProbe` declares both spellings in a running browser and reads what it makes of them, and `checkRenames` requires that 161 computes the old spelling as declared and that the target reads the old spelling as the new one and computes it. Reading the declaration tells a rename from a keyword the target dropped, whose declaration would leave the initial value. `staleRenames` names every row for the run's version that no comparison of the run used. No check calls these yet.
 
 ## The instrument check
 

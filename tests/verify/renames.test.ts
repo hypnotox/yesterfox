@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import type { Known } from "../../src/compare/across.ts";
+import {
+  checkRenames,
+  KNOWN,
+  MAY_PAIR,
+  PROPERTY_CHANGES,
+  renameDeclarations,
+  staleRenames,
+  VALUE_RENAMES,
+} from "../../src/verify/renames.ts";
+
+const RENAME = {
+  name: "position-visibility",
+  reference: "anchors-visible",
+  target: "anchor-visible",
+  versions: ["162.0"],
+  reason: "test",
+  evidence: "test",
+};
+
+describe("the known changes", () => {
+  it("name 162.0's keyword rename, no property change, and the search-mode header", () => {
+    expect(
+      VALUE_RENAMES.map(({ name, reference, target, versions }) => ({
+        name,
+        reference,
+        target,
+        versions,
+      })),
+    ).toEqual([
+      {
+        name: "position-visibility",
+        reference: "anchors-visible",
+        target: "anchor-visible",
+        versions: ["162.0"],
+      },
+    ]);
+    expect(PROPERTY_CHANGES).toEqual([]);
+    expect(MAY_PAIR.map((row) => row.key)).toEqual([
+      "#searchmode-switcher-panel-list-urlbar/div:1",
+    ]);
+    expect(KNOWN).toEqual({
+      values: VALUE_RENAMES,
+      properties: PROPERTY_CHANGES,
+      mayPair: MAY_PAIR,
+    });
+  });
+});
+
+describe("checkRenames", () => {
+  // What 161.0 and 162.0 make of the two spellings on Linux (tested 2026-12-09).
+  const oldIn161 = { declared: "anchors-visible", computed: "anchors-visible" };
+  const newIn161 = { declared: "", computed: "anchors-visible" };
+  const oldIn162 = { declared: "anchor-visible", computed: "anchor-visible" };
+  const newIn162 = { declared: "anchor-visible", computed: "anchor-visible" };
+  const reference = [oldIn161, newIn161];
+  const target = [oldIn162, newIn162];
+
+  it("asks each build for the old spelling and then the new one", () => {
+    expect(renameDeclarations([RENAME])).toEqual([
+      { name: "position-visibility", value: "anchors-visible" },
+      { name: "position-visibility", value: "anchor-visible" },
+    ]);
+  });
+
+  it("accepts a rename that the target reads the old spelling as", () => {
+    expect(checkRenames([RENAME], reference, target)).toEqual([]);
+  });
+
+  it("fails a row whose new spelling the target does not compute", () => {
+    const wrong = { ...RENAME, target: "anchor-visibile" };
+    const readings = [oldIn162, { declared: "", computed: "anchor-visible" }];
+    expect(checkRenames([wrong], reference, readings)).toEqual([
+      expect.stringContaining("position-visibility"),
+    ]);
+  });
+
+  it("fails a row whose old spelling the target no longer reads as the new one", () => {
+    // Dropped, not renamed: the declaration is lost, and the computed value
+    // is the initial one, which happens to be the new spelling.
+    const dropped = [{ declared: "", computed: "anchor-visible" }, newIn162];
+    expect(checkRenames([RENAME], reference, dropped)).toHaveLength(1);
+  });
+
+  it("fails a row whose old spelling the reference build does not compute", () => {
+    const unknown = [{ declared: "", computed: "always" }, newIn161];
+    expect(checkRenames([RENAME], unknown, target)).toHaveLength(1);
+  });
+
+  it("fails when a build gave another number of answers than it was asked", () => {
+    expect(checkRenames([RENAME], reference, target.slice(1))).toHaveLength(1);
+  });
+});
+
+describe("staleRenames", () => {
+  const mayPair = {
+    key: "#a/div:1",
+    reference: "div[x]",
+    target: "div[y]",
+    versions: ["162.0"],
+    reason: "test",
+    evidence: "test",
+  };
+  const known: Known = { values: [RENAME], properties: [], mayPair: [mayPair] };
+  const nothing = { values: [], properties: [], mayPair: [], movedUrls: [] };
+
+  it("names every row of the run's version that no comparison of the run used", () => {
+    const problems = staleRenames(known, "162.0", [nothing, { ...nothing, values: [RENAME] }]);
+    expect(problems).toEqual([expect.stringContaining("#a/div:1")]);
+  });
+
+  it("finds nothing stale when every row was used", () => {
+    const used = [
+      { ...nothing, values: [RENAME] },
+      { ...nothing, mayPair: [mayPair] },
+    ];
+    expect(staleRenames(known, "162.0", used)).toEqual([]);
+  });
+
+  it("leaves rows of other versions alone", () => {
+    expect(staleRenames(known, "163.0", [nothing])).toEqual([]);
+  });
+});

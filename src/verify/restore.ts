@@ -113,10 +113,13 @@ export interface Evidence extends Comparison {
   readonly between: readonly [string, string];
 }
 
-const isTokenValue = (difference: Difference) => difference.name.startsWith("--");
+/** Whether a difference is in a token, a custom property, rather than a standard property or box. */
+export const isTokenValue = (difference: Pick<Difference, "name">) =>
+  difference.name.startsWith("--");
 const COLOUR =
   /^(?:(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|transparent|currentcolor)$/i;
-const isColour = (value: string) => COLOUR.test(value);
+/** Whether a computed value is one colour. */
+export const isColour = (value: string) => COLOUR.test(value);
 
 /**
  * Requires that the restore changes nothing on Proton, that with it every
@@ -139,17 +142,7 @@ export function assessRestore(
   accepted: (difference: Difference) => string | undefined = () => undefined,
 ): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
-  const problems: string[] = [];
-  const behind: Evidence[] = [];
-  const object = (
-    problem: string,
-    between: readonly [string, string],
-    found: Partial<Comparison>,
-  ) => {
-    const comparison = { ...NOTHING, ...found };
-    problems.push(`${problem}: ${describe(comparison, between)}`);
-    behind.push({ problem, between, ...comparison });
-  };
+  const { problems, evidence: behind, object } = objections();
   const [PROTON, NOVA] = ["Proton", "Nova"];
   const [PROTON_RESTORED, NOVA_RESTORED] = ["Proton with the restore", "Nova with the restore"];
   const id = (d: Difference) => `${d.key}\n${d.name}`;
@@ -208,29 +201,7 @@ export function assessRestore(
       { differences: notNovas },
     );
   }
-  const otherTextColour = new Set(
-    onNova.differences.filter((d) => d.name === "color").map((d) => d.key),
-  );
-  const inheritsFrom = new Map(
-    nova.elements.map((element) => [element.key, nova.elements[element.parent]?.key]),
-  );
-  // Whether the element's text colour differs, and that of everything it
-  // inherits from up to and including the first element outside the part.
-  const recoloured = (key: string) => {
-    for (let each: string | undefined = key; each !== undefined; each = inheritsFrom.get(each)) {
-      if (!otherTextColour.has(each)) return false;
-      if (!leftToNova.has(each)) return true;
-    }
-    return false;
-  };
-  const followsColour = (d: Difference) => recoloured(d.key) && isColour(d.a) && isColour(d.b);
-  const reached = ownDifferences(onNova, nova).filter(
-    (d) =>
-      !elsewhere(d) &&
-      !isTokenValue(d) &&
-      !FOLLOWS_SURROUNDINGS.includes(d.name) &&
-      !followsColour(d),
-  );
+  const reached = reachedIntoParts(onNova, nova, leftToNova);
   if (reached.length > 0) {
     object("The restore changes a part of the window that is left to Nova", [NOVA, NOVA_RESTORED], {
       differences: reached,
@@ -280,7 +251,74 @@ export function assessRestore(
   };
 }
 
-const NOTHING: Comparison = {
+/**
+ * Of what the restore changes on a design inside the parts of the window
+ * left to Nova (`onBase`, from `base` without the restore to `base` with it),
+ * the elements' own differences in standard properties and boxes that do not
+ * follow from the restored surroundings (see `FOLLOWS_SURROUNDINGS`). What
+ * an element inherits from is read from `base`.
+ */
+export function reachedIntoParts(
+  onBase: Comparison,
+  base: Capture,
+  leftToNova: ReadonlySet<string>,
+): Difference[] {
+  const otherTextColour = new Set(
+    onBase.differences.filter((d) => d.name === "color").map((d) => d.key),
+  );
+  const inheritsFrom = new Map(
+    base.elements.map((element) => [element.key, base.elements[element.parent]?.key]),
+  );
+  // Whether the element's text colour differs, and that of everything it
+  // inherits from up to and including the first element outside the part.
+  const recoloured = (key: string) => {
+    for (let each: string | undefined = key; each !== undefined; each = inheritsFrom.get(each)) {
+      if (!otherTextColour.has(each)) return false;
+      if (!leftToNova.has(each)) return true;
+    }
+    return false;
+  };
+  const followsColour = (d: Difference) => recoloured(d.key) && isColour(d.a) && isColour(d.b);
+  return ownDifferences(onBase, base).filter(
+    (d) =>
+      leftToNova.has(d.key) &&
+      !isTokenValue(d) &&
+      !FOLLOWS_SURROUNDINGS.includes(d.name) &&
+      !followsColour(d),
+  );
+}
+
+export interface Objections {
+  readonly problems: string[];
+  readonly evidence: Evidence[];
+  readonly object: (
+    problem: string,
+    between: readonly [string, string],
+    found: Partial<Comparison>,
+  ) => void;
+}
+
+/**
+ * Collects problems and what lies behind each: `object` records a problem
+ * found by comparing two captures, named `between`, with the first few of
+ * what they differ in.
+ */
+export function objections(): Objections {
+  const problems: string[] = [];
+  const evidence: Evidence[] = [];
+  const object = (
+    problem: string,
+    between: readonly [string, string],
+    found: Partial<Comparison>,
+  ) => {
+    const comparison = { ...NOTHING, ...found };
+    problems.push(`${problem}: ${describe(comparison, between)}`);
+    evidence.push({ problem, between, ...comparison });
+  };
+  return { problems, evidence, object };
+}
+
+export const NOTHING: Comparison = {
   elementsOnlyInA: [],
   elementsOnlyInB: [],
   propertiesOnlyInA: [],
@@ -289,7 +327,7 @@ const NOTHING: Comparison = {
 };
 
 /** The first three of each kind of thing that two captures differ in. */
-function describe(found: Comparison, [first, second]: readonly [string, string]): string {
+export function describe(found: Comparison, [first, second]: readonly [string, string]): string {
   const short = (value: string) => (value.length > 60 ? `${value.slice(0, 60)}…` : value);
   const some = (what: string, all: readonly string[]) =>
     all.length === 0

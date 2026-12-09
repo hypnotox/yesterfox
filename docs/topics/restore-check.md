@@ -7,11 +7,13 @@ paths:
   - 'src/verify/loaded.ts'
   - 'src/verify/icons.ts'
   - 'src/verify/accepted.ts'
+  - 'src/verify/target.ts'
   - 'src/verify-restore.ts'
   - 'tests/verify/restore.test.ts'
   - 'tests/verify/loaded.test.ts'
   - 'tests/verify/icons.test.ts'
   - 'tests/verify/accepted.test.ts'
+  - 'tests/verify/target.test.ts'
 ---
 
 # Restore check
@@ -46,6 +48,39 @@ In each scene of `SCENES` ([Firefox builds](firefox-builds.md)) and each of the 
 - **The parts left to Nova are as Nova has them.** Elements inside a part listed in `src/generate/structure.ts` are marked in the captures and exempt from everything else above. With the restore they must have Nova's tokens, and on Nova their standard properties and boxes must be Nova's, with three exceptions that follow from the Proton-shaped surroundings. On every element of the part, where it is and how wide (`FOLLOWS_SURROUNDINGS`) may differ. So may what an element merely inherits, such as the text and accent colour that the restore puts back on the root element on Windows and macOS. And an element's text colour follows the surroundings where the element it inherits from has another text colour too, and so on up to and including the first element outside the part, since Nova works some text colours out from the inherited one; on such an element any property whose two values are each one colour may differ, text colour included, since a paint worked out from the text colour cannot be told from another change of colour. On Proton with the restore such a part is compared with nothing: it has Nova's tokens under Proton's rules there, which no user sees.
 
 When adding or changing a rule of the check, prove that it fails: break the generator, and separately break what is measured, for the icons by cutting the list of what is drawn and by making drawings blank. Each must fail `verify:restore` or `verify:reference`; a cut list fails only the latter. A check of the icons once passed both ways. Choose what is measured by every way a thing is reached (for an icon: URL scheme, another URL of the same file, process, document), not only by listing files, and from another source than the generator's: the icon check drew files by the URL that the generator wrote rules for, and passed while four icons that Firefox asks for by another stayed Nova's. Emptying a list of exceptions is neither: `BUILT_DIFFERENTLY` is read by the generator and the check alike, and emptying it once seemed to show that a scene catches broken result rows, when it only removed the mark with the part. And a rule about colours is not proven on Linux, where Nova leaves the inherited colours alone; read the other systems' `problems-*.json` after the first push, all of it, before changing the rule again.
+
+## On a target
+
+`assessTarget` in `src/verify/target.ts` judges the restore derived from 161 on a later build, the target, from four captures of one scene and state: Proton and Nova of 161, and the target without and with the restore ([later targets](../decisions/later-targets.md)). `npm run verify:restore` does not run it yet ([roadmap](../roadmap.md)). It compares standard properties and boxes outside the parts left to Nova, as sets of element key and property:
+
+- S, what Nova changes: Proton against Nova, both of 161;
+- D, drift: Nova against the target;
+- A, what still differs: Proton against the target with the restore;
+- E, what the restore changes: the target without and with it.
+
+Keys that may name different elements in the two builds (`unpairedAcrossBuilds`, [measurement](measurement.md)) are never compared across them. The check fails where:
+
+- **(a)** the restore adds or removes an element or property on the target;
+- **(b)** inside a part left to Nova, a token differs from the target's;
+- **(c)** inside such a part, the restore changes more than follows from the surroundings, as on 161 but against the target;
+- **(d)** something in A∩S is not taken by a `notRestored` entry: the restore does not put back what Nova changes;
+- **(e)** something is in A∩E but not in S: the restore changes what Nova had not, to a value that is not Proton's. A `perspective-origin` or `transform-origin` is not one where the element's box size differs between Proton and the target with the restore: it follows the box, which is judged by itself. Putting Proton's value back over drift is not one either;
+- **(f)** something in S cannot be judged on the target and no `gone` entry takes it: its element is missing from either target capture or cannot be paired, or the target does not record the property;
+- **(g)** a known difference of `RESTORED_IN` is missing on the target or unpaired, is not in S, has the same value on Proton and the target, or is not put back; or where the sentinel names Proton's value, the target with the restore has another;
+- **(h)** the four captures have different window sizes;
+- **(i)** Proton or Nova has marked parts and either target capture has none, so the mark no longer finds them;
+- **(j)** drift is Nova-new: it is in D∩A, not in S or E, on a property that a target rule under a Nova-on condition sets on that element (`novaDeclared`, which the caller supplies), and no `novaNew` entry takes it. This is a problem when `gateNovaNew` is on, which it is unless the caller turns it off ([later targets](../decisions/later-targets.md)); either way such drift is returned, and `novaNew` entries are asked about, so the stale rule holds for them.
+
+It reports, without failing: drift (D grouped by property and both values, with counts and the first keys; elements and properties only one build has; the unpaired keys, resized groups, and retagged ids), what the restore puts back to Proton's value over drift (E∩D minus A), and tokens that differ between Proton and the target with the restore. Two requirements of the check on 161 are left out on purpose. The target with the restore may have other elements and properties than Proton, since the target adds and removes its own; what Nova changes on them is unjudged (f). And its tokens may differ from Proton's: tokens are compared only within the reference build ([verification by measurement](../decisions/measured-verification.md)), where the same restore's tokens are checked.
+
+Tried with unit tests (`tests/verify/target.test.ts`): each rule has a case, and each of 20 changes to the code that removes or weakens a rule fails at least one of them. Replayed on Linux captures of 161.0 and 162.0 in the four scenes (2026-12-09, default state; compact and dark from an earlier set of captures agree), the restore derived from 161 fails on 162.0 with:
+
+- (b) in every scene: inside the URL bar's results, the restore states 161's Nova values for the 16 `--tab-group-*-invert` and `--tab-group-*-text-invert` tokens, which 162.0 changed;
+- (d) with the sidebar open: `#sidebar`, `#sidebar-box/stack:1`, `#sidebar-panel-header`, and its `>>/div:1`, 8 px wider; in split view: the notification's icon box `div:1` and its `img:1`, whose entries name only 161.0, and the two text spans;
+- (f) in every scene: the tab-group editor's colour swatches, which the 162.0 captures do not have under 161's keys; in split view also the notification's button and the split-view footers, missing in the same way;
+- no side effects (e) in any of the twelve scenes and states.
+
+Without the property part of the restore, (d) fails in every scene and so does the page shadow (g). With `novaDeclared` filled by hand for `#sidebar-box` from 162.0's `sidebar.css:845-849`, (j) fails on its `padding-left` with the sidebar open. The unpairing changes no problem in this replay: the keys it unpairs, the window's stylesheet links from the inserted one on and a link in the private-browsing panel, are not in S; without it, their drift counts as paired.
 
 ## Accepted differences
 

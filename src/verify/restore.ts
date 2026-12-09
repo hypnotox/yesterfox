@@ -82,18 +82,6 @@ export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "transform-origin",
 ];
 
-// Elements that the restore knowingly leaves with Nova's rules. Anything
-// else that Nova changes and the restore does not put back is a failure.
-export const NOT_RESTORED: readonly string[] = [
-  // The icon of a notification bar and the box around it. Nova places the
-  // box with a rule for the inside of the bar's shadow tree
-  // (`:host(.infobar) .icon-container`), and a user stylesheet cannot say
-  // "inside this kind of element only". On Windows and macOS that moves the
-  // icon by up to three pixels.
-  "#tabpanel-1/box:1/vbox:1/notification-message:1>>/div:1/div:1",
-  "#tabpanel-1/box:1/vbox:1/notification-message:1>>/div:1/div:1/img:1",
-];
-
 export interface RestoreEvidence {
   readonly proton: Capture;
   readonly nova: Capture;
@@ -114,6 +102,8 @@ export interface RestoreAssessment {
   readonly problems: readonly string[];
   /** Everything behind each problem that comes from comparing two captures; a problem names only the first few. */
   readonly evidence: readonly Evidence[];
+  /** Each accepted difference that took a difference here, once, as `accepted` named it. */
+  readonly usedAccepted: readonly string[];
 }
 
 /** What two captures differ in, behind one problem. */
@@ -132,8 +122,9 @@ const isColour = (value: string) => COLOUR.test(value);
  * Requires that the restore changes nothing on Proton, that with it every
  * recorded token has Proton's value on every element, that it puts back the
  * `known` differences, that it puts back everything else Nova changes except
- * on the elements of `NOT_RESTORED`, and that it changes nothing Nova had
- * not changed.
+ * what `accepted` takes, and that it changes nothing Nova had not changed.
+ * `accepted` is asked about each own difference that is not put back, and
+ * names the accepted difference that takes it, or nothing (see `accepting`).
  *
  * Marked elements are those of the parts of the window that the restore
  * leaves to Nova. Nothing above is asked of them, and only there may the two
@@ -145,6 +136,7 @@ const isColour = (value: string) => COLOUR.test(value);
 export function assessRestore(
   evidence: RestoreEvidence,
   known: readonly Sentinel[] = RESTORED,
+  accepted: (difference: Difference) => string | undefined = () => undefined,
 ): RestoreAssessment {
   const { proton, nova, protonRestored, novaRestored } = evidence;
   const problems: string[] = [];
@@ -267,15 +259,25 @@ export function assessRestore(
       differences: sideEffects,
     });
   }
-  const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter(
-    (d) => !NOT_RESTORED.includes(d.key),
-  );
+  const usedAccepted = new Set<string>();
+  const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter((d) => {
+    const use = accepted(d);
+    if (use !== undefined) usedAccepted.add(use);
+    return use === undefined;
+  });
   if (unexpected.length > 0) {
     object("The restore does not put back what Nova changes", [PROTON, NOVA_RESTORED], {
       differences: unexpected,
     });
   }
-  return { scope, remaining, sideEffects, problems, evidence: behind };
+  return {
+    scope,
+    remaining,
+    sideEffects,
+    problems,
+    evidence: behind,
+    usedAccepted: [...usedAccepted],
+  };
 }
 
 const NOTHING: Comparison = {

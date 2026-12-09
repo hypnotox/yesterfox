@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SCENES } from "../../src/firefox/scenes.ts";
-import { assessRestore, NOT_RESTORED, RESTORED, RESTORED_IN } from "../../src/verify/restore.ts";
+import { type Accepted, accepting } from "../../src/verify/accepted.ts";
+import { assessRestore, RESTORED, RESTORED_IN } from "../../src/verify/restore.ts";
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 type Design = Record<string, string>;
@@ -13,6 +14,7 @@ const PROTON: Design = {
   token: "8px",
   gap: "2px",
   sidebar: "solid",
+  offset: "0px",
 };
 const NOVA: Design = {
   ...PROTON,
@@ -24,6 +26,26 @@ const NOVA: Design = {
   gap: "6px",
   sidebar: "none",
 };
+
+// An element whose outline the restore is accepted to leave as Nova has it.
+const LEFT = "#bar/div:1";
+const ACCEPTED_HERE: readonly Accepted[] = [
+  {
+    kind: "notRestored",
+    key: LEFT,
+    names: ["outline-style"],
+    systems: ["linux"],
+    versions: ["161.0"],
+    what: "The bar's outline stays Nova's.",
+    reason: "A rule inside the bar's own tree.",
+    evidence: "a test",
+  },
+];
+const accept = accepting(
+  ACCEPTED_HERE,
+  { platform: "linux", version: "161.0", scene: "idle" },
+  "notRestored",
+);
 
 /** The elements the restore is known to put back or to leave, drawn with the given values. */
 function elementsOf(design: Design) {
@@ -42,7 +64,9 @@ function elementsOf(design: Design) {
     },
     [shadow.key]: { style: { [shadow.name]: design.shadow ?? "" } },
     [close.key]: { style: { [close.name]: design.close ?? "", "padding-top": design.pad ?? "" } },
-    [NOT_RESTORED[0] as string]: { style: { "outline-style": design.sidebar ?? "" } },
+    [LEFT]: {
+      style: { "outline-style": design.sidebar ?? "", "outline-offset": design.offset ?? "" },
+    },
   };
   return elements;
 }
@@ -65,10 +89,38 @@ describe("assessRestore", () => {
     expect(assessment.sideEffects).toEqual([]);
   });
 
-  it("lists what the restore leaves on the elements it is known not to restore, without objecting", () => {
-    const assessment = assessRestore(evidence(PROTON, { ...PROTON, sidebar: "none" }));
+  it("lists what the restore leaves where it is accepted, without objecting, and says what accepted it", () => {
+    const assessment = assessRestore(
+      evidence(PROTON, { ...PROTON, sidebar: "none" }),
+      RESTORED,
+      accept,
+    );
     expect(assessment.problems).toEqual([]);
     expect(assessment.remaining.map((d) => d.name)).toEqual(["outline-style"]);
+    expect(assessment.usedAccepted).toEqual(["0:outline-style"]);
+    expect(assessRestore(evidence(PROTON, PROTON), RESTORED, accept).usedAccepted).toEqual([]);
+  });
+
+  it("rejects what the restore leaves where nothing accepts it, and another property of an accepted element", () => {
+    const unaccepted = assessRestore(evidence(PROTON, { ...PROTON, sidebar: "none" }));
+    expect(unaccepted.problems).toHaveLength(1);
+    expect(unaccepted.problems[0]).toMatch(/does not put back.*outline-style/);
+
+    const offset = { ...NOVA, offset: "2px" };
+    const other = assessRestore(
+      {
+        proton: window(PROTON),
+        nova: window(offset),
+        protonRestored: window(PROTON),
+        novaRestored: window({ ...PROTON, sidebar: "none", offset: "2px" }),
+      },
+      RESTORED,
+      accept,
+    );
+    expect(other.problems).toEqual([
+      `The restore does not put back what Nova changes: ${LEFT} outline-offset: 0px / 2px.`,
+    ]);
+    expect(other.usedAccepted).toEqual(["0:outline-style"]);
   });
 
   it("rejects a restore that leaves one of Nova's differences anywhere else", () => {

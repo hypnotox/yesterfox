@@ -23,12 +23,15 @@ The owner's, on 2026-12-09:
 
 - **Proton is 161.0 with `browser.nova.enabled` off, and Nova is the target as it runs.** 161 serves only as Proton and for the No-op below. Nothing captures 161 with Nova.
 - **One restore per target, derived from both builds.** Its undoing of Nova's rules comes from the target's own stylesheets, and 161's Proton declarations are stated again over it. Where the undoing also takes away the target's own declarations that hold in both designs, those are stated again beneath 161's (the fill).
-- **The outcome against Proton 161 is what counts.** Drift between the builds on what the restore touches is put back where the restore can put it back, such as the mini-window icon, the tokens of `#more-actions-manage-settings`, and the `--tab-group-*-text-invert` tokens.
 - **The restore is judged directly:** the target with its restore against Proton 161, in every scene and state. The No-op checks that 161 with the restore is Proton 161 unchanged.
 - **Tokens are compared across the builds.** The tokens the restore states must have Proton 161's values in the target. Tokens that only one of the builds has are reported and not judged. This replaces comparing token values only within the reference build ([verification by measurement](measured-verification.md)).
 - **Engine renames are a table.** A value or property that Firefox renamed between the builds, such as `anchors-visible`, is compared through a table of renames.
 - **Elements gone from the target or new in it** pass only through accepted differences written by hand, each with its reason.
 - **One unpublished exception.** `#sidebar-box` may have `padding-left` 0 px in Proton and 8 px with the restore, only while it is `display: none` in both captures, which the check asserts, in the No-op and the direct check alike. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px. The generator first tries to avoid it.
+
+The agent's reading of the owner's direction, on 2026-12-09 and not confirmed by the owner:
+
+- **The outcome against Proton 161 is what counts.** Drift between the builds on what the restore touches is put back where the restore can put it back, such as the mini-window icon, the tokens of `#more-actions-manage-settings`, and the `--tab-group-*-text-invert` tokens.
 
 Kept from 2026-11-28:
 
@@ -41,7 +44,7 @@ Kept from 2026-11-28:
 
 - Each target needs its own probe of its stylesheets and its own restore, on every system ([derived restore](derived-restore.md)).
 - Drift that the restore puts back stays at 161: a later fix by Mozilla on an element the restore touches is overridden too. The generator lists the drift it states again, and whoever settles a target reads that list for it.
-- The fill and 161's declarations are important user declarations, so they also beat a script's inline style on the same element, as the hidden `#sidebar-box` shows.
+- The fill and 161's declarations are important user declarations, so they also beat a script's inline style on the same element.
 - The accepted list grows with each target, mostly by elements gone or added in closed panels.
 - With no capture of 161 with Nova, a fault of the generator shows only mixed with drift between the builds.
 - Icon files move between builds: 161's restore names five that no longer load in 162.0, `audio.svg`, `audio-muted.svg`, `picture-in-picture-open.svg`, `play-fill.svg`, and `pause-fill.svg` (Linux, tested 2026-12-09). The generator takes from the target where each of 161's files is and by what URLs it is asked for, and the check fails on a URL the restore states that does not load ([restore generation](../topics/restore-generation.md), [restore check](../topics/restore-check.md)).

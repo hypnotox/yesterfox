@@ -29,6 +29,10 @@ All three downloads also unpack on Linux, the Windows installer and the `.dmg` w
 - **`MOZ_CRASHREPORTER_DISABLE=1`.** Each launch otherwise writes to the user's own crash report directory.
 - **`toolkit.legacyUserProfileCustomizations.stylesheets`** is on, as users must set it for Firefox to load `userChrome.css`.
 
+`withBrowser` also records what became of each browser it starts, for finding out why browsers stop answering: the state asked for, its process id, when Marionette was listening, sent its greeting, and answered the first command, when what was done with the browser ended, when the browser ended and whether it did so by itself once asked to quit, why it failed, and the end of its output. Both checks write these records to `browsers.json` in their report folder when they exit, however they exit.
+
+Once all of its browsers have ended, `allEnded` checks that no browser that ended since its last check left a process running, and fails the run naming each such process's id and command line; a browser started alone is checked with the next batch. A process that is gone within 5 seconds counts as ending, not left over. On Windows the check covers the processes below the launcher as well, listed with `Get-CimInstance Win32_Process` through PowerShell: Windows keeps a process's parent id after the parent ends. On Linux and macOS it covers only the process started, so a content process left behind by a killed browser is not found. Leaving one browser of a batch running made a run fail with that browser's process id (tested on Linux).
+
 No request left the browser during a normal capture (reported). A browser kept open for more than about a minute sent one crash ping to `incoming.telemetry.mozilla.org`, which the crash reporter variable did not stop (reported); the cause was not traced, and captures finish well inside a minute.
 
 ## Scenes

@@ -24,12 +24,14 @@ export interface Capture {
   readonly values: readonly string[];
   readonly elements: readonly CapturedElement[];
   /**
-   * How long the window took to settle, how many snapshots that was, and the
-   * first few things that changed between the last two that differ.
+   * How long the window took to settle, how many snapshots that was, how
+   * long taking each of them took, and the first few things that changed
+   * between the last two that differ.
    */
   readonly settled: {
     readonly afterMs: number;
     readonly snapshots: number;
+    readonly snapshotMs: readonly number[];
     readonly lastChange: readonly string[];
   };
 }

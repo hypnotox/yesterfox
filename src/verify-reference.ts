@@ -17,7 +17,7 @@ import { compareCaptures, countElements, ownDifferences } from "./compare/compar
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES, type Scene } from "./firefox/scenes.ts";
-import { allEnded } from "./firefox/session.ts";
+import { allEnded, recordBrowsersIn } from "./firefox/session.ts";
 import { checkIconsRepeatable, listFiles } from "./verify/icons.ts";
 import {
   checkInstrument,
@@ -38,6 +38,7 @@ const outDir = join(root, "out", "reference");
 const binary = await installBuild(pin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
+recordBrowsersIn(join(outDir, "browsers.json"));
 
 const lines = (items: readonly string[]) => `${items.join("\n")}\n`;
 const readLines = async (file: string) => (await readFile(file, "utf8")).trimEnd().split("\n");

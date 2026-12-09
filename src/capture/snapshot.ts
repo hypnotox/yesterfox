@@ -178,10 +178,14 @@ export async function snapshotWhenStable(
   let previousText = "";
   let identical = 1;
   let taken = 0;
+  // How long each snapshot took to take, without the wait between them.
+  const snapshotMs: number[] = [];
   let lastChange: string[] = [];
   let lastChangeAt = 0;
   while (Date.now() - start < budgetMs) {
+    const before = Date.now();
     const capture = snapshot();
+    snapshotMs.push(Date.now() - before);
     const text = JSON.stringify(capture);
     taken += 1;
     identical = text === previousText ? identical + 1 : 1;
@@ -189,7 +193,7 @@ export async function snapshotWhenStable(
       const afterMs = Date.now() - start;
       return {
         ...capture,
-        settled: { afterMs, snapshots: taken, lastChange: lastChange.slice(0, 5) },
+        settled: { afterMs, snapshots: taken, snapshotMs, lastChange: lastChange.slice(0, 5) },
       };
     }
     if (previous && identical === 1) {
@@ -202,6 +206,6 @@ export async function snapshotWhenStable(
   }
   const changes = `${lastChange.slice(0, 5).join("; ")}${lastChange.length > 5 ? ` and ${lastChange.length - 5} more` : ""}`;
   throw new Error(
-    `The browser UI did not settle within ${budgetMs} ms: ${taken} snapshots, the last ${identical} alike; the last change, by ${lastChangeAt} ms: ${changes || "none"}.`,
+    `The browser UI did not settle within ${budgetMs} ms: ${taken} snapshots, the last ${identical} alike, taking ${snapshotMs.join(", ")} ms; the last change, by ${lastChangeAt} ms: ${changes || "none"}.`,
   );
 }

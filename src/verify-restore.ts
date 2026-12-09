@@ -14,7 +14,7 @@ import {
 import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
-import { allEnded, withBrowser } from "./firefox/session.ts";
+import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
 import { deriveIconRestore, nameOf } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
@@ -31,6 +31,7 @@ const outDir = join(root, "out", "restore");
 const binary = await installBuild(pin, platform, join(root, ".cache"));
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
+recordBrowsersIn(join(outDir, "browsers.json"));
 
 // The probe is written first: it is what reproduces a generator that refuses.
 const probe = await probeBuild(binary, platform);
@@ -161,6 +162,7 @@ const empty: Comparison = {
   propertiesOnlyInB: [],
   differences: [],
 };
+let passingOutputShown = false;
 for (const [sceneName, scene] of Object.entries(SCENES)) {
   const known = RESTORED_IN[sceneName];
   if (!known) throw new Error(`No known difference says that the scene ${sceneName} is measured.`);
@@ -181,8 +183,16 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       capture(false, true),
       capture(true, true),
     ]);
-    const assessment = assessRestore({ proton, nova, protonRestored, novaRestored }, known);
     const where = `${sceneName}, ${stateName}`;
+    // Once per job, the output of a browser that passed, to compare with that
+    // of one that failed: of the first capture after the icons, where four
+    // browsers once stopped answering on Windows.
+    if (!passingOutputShown) {
+      passingOutputShown = true;
+      console.log(`--- Output of a browser that passed, ${where} ---`);
+      console.log(browsersStarted().at(-1)?.output ?? "");
+    }
+    const assessment = assessRestore({ proton, nova, protonRestored, novaRestored }, known);
     problems.push(...assessment.problems.map((problem) => `${where}: ${problem}`));
     // A problem names its first few differences. All of them go here, since
     // another system's failure can only be read from its reports.

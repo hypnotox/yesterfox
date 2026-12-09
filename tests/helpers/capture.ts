@@ -45,7 +45,7 @@ export function makeCapture(
     properties,
     inherited: properties.map((name) => (spec.inherited ?? []).includes(name)),
     values,
-    settled: { afterMs: 0, snapshots: 3, lastChange: [] },
+    settled: { afterMs: 0, snapshots: 3, snapshotMs: [0, 0, 0], lastChange: [] },
     elements: Object.entries(elements).map(([key, element]) => ({
       key,
       parent: element.parent ? keys.indexOf(element.parent) : -1,

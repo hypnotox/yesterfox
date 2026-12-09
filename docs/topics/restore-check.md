@@ -7,16 +7,18 @@ paths:
   - 'src/verify/loaded.ts'
   - 'src/verify/icons.ts'
   - 'src/verify/accepted.ts'
+  - 'src/verify/discovery.ts'
   - 'src/verify-restore.ts'
   - 'tests/verify/restore.test.ts'
   - 'tests/verify/loaded.test.ts'
   - 'tests/verify/icons.test.ts'
   - 'tests/verify/accepted.test.ts'
+  - 'tests/verify/discovery.test.ts'
 ---
 
 # Restore check
 
-`npm run verify:restore` (`src/verify-restore.ts`) generates the restore from the pinned build on this system, installs it there, and judges what it does; it also installs the target, 162.0, and judges the icons there. It takes about two and a half minutes on a Linux desktop. The reference build is the one place where Nova is the only thing that differs from Proton. The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
+`npm run verify:restore` (`src/verify-restore.ts`) generates the restore from the pinned build on this system, installs it there, and judges what it does; it also installs the target, 162.0, judges the icons there, and reports what the target's own stylesheets hold that the restore was not made for. It takes about two and a half minutes on a Linux desktop. The reference build is the one place where Nova is the only thing that differs from Proton. The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
 
 ## What is enforced
 
@@ -59,6 +61,24 @@ In each scene of `SCENES` ([Firefox builds](firefox-builds.md)) and each of the 
 
 When adding or changing a rule of the check, prove that it fails: break the generator, and separately break what is measured, for the icons by cutting the list of what is drawn and by making drawings blank. Each must fail `verify:restore` or `verify:reference`; a cut list fails only the latter. A check of the icons once passed both ways. Choose what is measured by every way a thing is reached (for an icon: URL scheme, another URL of the same file, process, document), not only by listing files, and from another source than the generator's: the icon check drew files by the URL that the generator wrote rules for, and passed while four icons that Firefox asks for by another stayed Nova's. Emptying a list of exceptions is neither: `BUILT_DIFFERENTLY` is read by the generator and the check alike, and emptying it once seemed to show that a scene catches broken result rows, when it only removed the mark with the part. And a rule about colours is not proven on Linux, where Nova leaves the inherited colours alone; read the other systems' `problems-*.json` after the first push, all of it, before changing the rule again.
 
+## What the target's stylesheets hold
+
+`discover` in `src/verify/discovery.ts` reads the stylesheets that the target's window loads in every scene, with Nova on, and compares them with 161's, from which the restore is derived. The target's sheets are read for this only, never by the generator. The result is `target-162.0/discovery.json`, with its counts in `summary.json` as `discoveryInTarget`. It is never a problem ([later targets](../decisions/later-targets.md)): it shows what the restore was not made for, and the captures show what that does. It lists:
+
+- **Nova rules (`novaRules`):** declarations that hold only with Nova in the target and that 161 does not have with Nova as written, by sheet, selector, and property: new ones, and ones whose value changed.
+- **Declarations outside the pref block (`outOfPrefBlock`):** declarations that hold whatever the pref says in the target, on a selector and property that 161 declares, with none of 161's Proton values there, in a rule where 161 has something under the pref. These are Nova's declarations moved out of their pref block, and declarations changed beside Nova's.
+- **Kinds of element gone (`kindsGone`):** kinds of element that 161's window holds and the target's does not, with the selectors of the restore's declarations that name them, as when the target renamed a kind.
+
+Each declaration listed says whether the restore reaches it all the same (`restoreReaches`): whether 161 has a declaration there that depends on the pref, which the restore undoes or states again by the same selector. That is taken from 161's declarations, not from the written restore, which leaves some of them out; a declaration said to be reached may therefore not be.
+
+In 162.0 on Linux (local run, 2026-12-09) it listed:
+
+- 14 Nova rules. 13 are new, 10 of them properties and 3 tokens, among them `padding-inline-start: 0` on `#sidebar-box` in `sidebar.css`, which takes the left padding of the open sidebar away. One changed its value, a token on the notification bar's `:host(.infobar)`, which the restore still reaches.
+- 44 declarations outside the pref block. 24 are tab-group colour tokens that 162.0 declares with Nova's values whatever the pref says, which the restore still reaches. The restore does not reach the other 20, among them the 8 `--tab-group-*-text-invert` and 8 `--tab-group-*-invert` tokens, whose values 162.0 changed outside any pref block.
+- One kind of element gone, `split-view-footer`, named by 7 of the restore's selectors; 162.0 has an `address-footer` there.
+
+Windows and macOS are to be read from the Reference run. Tried in the unit test: with Nova's declaration taken out of 161's sheets, so that the restore no longer undoes it, discovery lists the target's copy of it.
+
 ## Accepted differences
 
 `ACCEPTED` in `src/verify/accepted.ts` lists what the check accepts as not put back ([later targets](../decisions/later-targets.md)). Each entry names an element's key and the properties or box names accepted on it, the systems, the exact pinned versions, and optionally the scenes, with a sentence for users, the reason, and the evidence. A difference is accepted only by an entry that applies to the system, build, and scene where it was found, on a property the entry names; another property of the same element still fails. Of the three kinds, the restore check on 161 asks only for `notRestored`; `gone` and `novaNew` are for a target.
@@ -70,7 +90,7 @@ Tried on Linux (2026-12-09): an entry for an element that does not exist, and th
 
 ## Reports
 
-In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `accepted-used.json` (for every accepted difference and the pinned version checked, whether the run could have matched it, which of its properties it matched, and which are stale), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `icons.json` (for every icon drawn, for Nova, the restore on Proton, and the restore on Nova, `most`, by how much the most different pixels are off from Proton, of 255, and `area`, how many are off noticeably, null where a drawing could not be compared by pixels), `stripped/` and `stripped-chrome/` (the files without Proton's drawing and their rules), `icons-target.json` (for the target: how many icons were found by path and which by bytes, the URLs the target added, the files that ask for the pref and were not found, what is off, and for every target URL how far the target and the restore in it are from Proton's drawing, for every icon how far its stand-in is from 161's Proton, and for every file new in the target how far the restore moves it), `proton-only/` (the stand-ins), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
+In `out/restore/`: `summary.json` (counts per scene and state and every problem found; a problem that comes from comparing two captures names the first three of each kind of thing they differ in), `accepted-used.json` (for every accepted difference and the pinned version checked, whether the run could have matched it, which of its properties it matched, and which are stale), `problems-<scene>-<state>.json` (for each such problem which two captures were compared, every element and property only one of them has, and the differing values the problem is about as `a` in the first and `b` in the second, which for the parts left to Nova and for what is not put back are the elements' own differences; written only when there is such a problem), `remaining-<scene>-<state>.json` (what still differs, as elements' own differences, and side effects), `icons.json` (for every icon drawn, for Nova, the restore on Proton, and the restore on Nova, `most`, by how much the most different pixels are off from Proton, of 255, and `area`, how many are off noticeably, null where a drawing could not be compared by pixels), `stripped/` and `stripped-chrome/` (the files without Proton's drawing and their rules), `icons-target.json` (for the target: how many icons were found by path and which by bytes, the URLs the target added, the files that ask for the pref and were not found, what is off, and for every target URL how far the target and the restore in it are from Proton's drawing, for every icon how far its stand-in is from 161's Proton, and for every file new in the target how far the restore moves it), `proton-only/` (the stand-ins), `target-162.0/discovery.json` (what the target's stylesheets hold that the restore was not made for, above), `derivation.json` (what the generator could not carry over, left alone, or substituted), `probe.json`, and the `chrome/` folder itself.
 
 ## Results
 

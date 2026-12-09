@@ -34,6 +34,37 @@ export interface Capture {
     readonly snapshotMs: readonly number[];
     readonly lastChange: readonly string[];
   };
+  /**
+   * What the rules that apply to each element declare, and under which
+   * conditions; recorded only when the capture is asked to, once the window
+   * has settled. Rules for pseudo-elements are not seen.
+   */
+  readonly declared?: {
+    /**
+     * Every distinct chain of conditions that such a rule stands under,
+     * outermost first: the conditions of the `@import` rules that lead to its
+     * sheet, then the at-rules around it, such as `@media`, `@supports` and
+     * `@container`, each named without its `@`.
+     */
+    readonly conditions: readonly (readonly Condition[])[];
+    /**
+     * Every distinct standard property that such a rule sets, as the rule's
+     * style lists them: longhands, logical ones included.
+     */
+    readonly names: readonly string[];
+    /**
+     * For each element, in the order of `elements`: for each chain of
+     * conditions, its index in `conditions` and the indices in `names` of
+     * what the rules under it set on the element.
+     */
+    readonly elements: readonly (readonly (readonly [number, readonly number[]])[])[];
+  };
+}
+
+/** An at-rule that a rule stands under, as in `{ name: "media", params: "(prefers-contrast)" }`. */
+export interface Condition {
+  readonly name: string;
+  readonly params: string;
 }
 
 export interface CapturedElement {

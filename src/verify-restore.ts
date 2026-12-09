@@ -25,9 +25,11 @@ import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
 import { deriveRestore, probeBuild } from "./generate/derive.ts";
 import { deriveIconRestore, locateIcons, nameOf, withTargetUrls } from "./generate/icons.ts";
+import { probeSheets, sheetOccurrences } from "./generate/sheets.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
 import { writeRestore } from "./restore/restore.ts";
 import { ACCEPTED, type AcceptedKind, accepting, staleEntries, usage } from "./verify/accepted.ts";
+import { discover } from "./verify/discovery.ts";
 import {
   assessIcons,
   checkStripped,
@@ -97,6 +99,36 @@ const loaded = await withBrowser(
 const written = await readFile(join(restore.dir, "userChrome.css"), "utf8");
 summary.stylesheetBytes = Buffer.byteLength(written);
 problems.push(...checkLoaded(written, loaded, probe.longhands));
+
+// What the target's own stylesheets hold that the restore was not made for,
+// read with Nova on, which the target cannot turn off. A report that never
+// fails, and never what the restore is derived from.
+const targetDir = join(outDir, `target-${targetPin.version}`);
+await mkdir(targetDir, { recursive: true });
+const targetSheets = await probeSheets(
+  targetBinary,
+  platform,
+  targetPin,
+  Object.values(SCENES),
+  true,
+);
+const discovery = discover(
+  { ...probe, occurrences: sheetOccurrences(probe) },
+  { ...targetSheets, occurrences: sheetOccurrences(targetSheets) },
+);
+await writeFile(
+  join(targetDir, "discovery.json"),
+  JSON.stringify({ reference: pin.version, target: targetPin.version, ...discovery }, null, 1),
+);
+summary.discoveryInTarget = {
+  version: targetPin.version,
+  novaRules: discovery.novaRules.length,
+  novaRulesTheRestoreReaches: discovery.novaRules.filter((each) => each.restoreReaches).length,
+  outOfPrefBlock: discovery.outOfPrefBlock.length,
+  outOfPrefBlockTheRestoreReaches: discovery.outOfPrefBlock.filter((each) => each.restoreReaches)
+    .length,
+  kindsGone: discovery.kindsGone.map((each) => each.kind),
+};
 
 // The icons, in one state: the document that an icon is knows nothing of the
 // window's density, and asks for the colour scheme only for what is not drawn.

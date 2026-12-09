@@ -17,7 +17,8 @@ const SETTLE_BUDGET_MS = (SCRIPT_TIMEOUT_MS * 3) / 4;
  * which includes having loaded the restore asked for and no other, or if two
  * elements share a key. `alsoRecord` names custom properties to record along
  * with the standard ones, and `mark` is a selector for elements to mark,
- * with everything inside them.
+ * with everything inside them. `recordDeclared` also records what the rules
+ * that apply to each element declare (`declared`), for `novaDeclared`.
  */
 export async function captureWindow(
   binary: string,
@@ -25,6 +26,7 @@ export async function captureWindow(
   config: BrowserConfig,
   alsoRecord: readonly string[] = [],
   mark = "",
+  { recordDeclared = false }: { readonly recordDeclared?: boolean } = {},
 ): Promise<Capture> {
   const capture = await withBrowser(binary, platform, config, (client) =>
     client.executeScript(snapshotWhenStable, [
@@ -34,6 +36,7 @@ export async function captureWindow(
       MARKER_PROPERTY,
       [...alsoRecord],
       mark,
+      recordDeclared,
     ]),
   );
 

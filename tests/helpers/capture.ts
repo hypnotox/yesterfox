@@ -2,7 +2,11 @@ import type { Capture } from "../../src/capture/model.ts";
 
 type Box = [number, number, number, number];
 
+// A pseudo-element's key: its element's key and `::before` or `::after`.
+const PSEUDO_ELEMENT = /::(?:before|after)$/;
+
 export interface ElementSpec {
+  /** By default 10 by 10 pixels, and none for a pseudo-element. */
   box?: Box;
   /** Key of the element this one inherits from. */
   parent?: string;
@@ -18,7 +22,8 @@ export interface CaptureSpec {
   width?: number;
   /**
    * The hint of each element by key. By default the tag of a positional key,
-   * as for an element without any of the attributes a hint names.
+   * as for an element without any of the attributes a hint names, and
+   * `::before` or `::after` for a pseudo-element.
    */
   hints?: Record<string, string>;
 }
@@ -54,9 +59,14 @@ export function makeCapture(
     settled: { afterMs: 0, snapshots: 3, snapshotMs: [0, 0, 0], lastChange: [] },
     elements: Object.entries(elements).map(([key, element]) => ({
       key,
-      hint: intern(spec.hints?.[key] ?? /\/([^/#>]+):\d+$/.exec(key)?.[1] ?? "element"),
+      hint: intern(
+        spec.hints?.[key] ??
+          PSEUDO_ELEMENT.exec(key)?.[0] ??
+          /\/([^/#>]+):\d+$/.exec(key)?.[1] ??
+          "element",
+      ),
       parent: element.parent ? keys.indexOf(element.parent) : -1,
-      box: element.box ?? [0, 0, 10, 10],
+      box: element.box ?? (PSEUDO_ELEMENT.test(key) ? [] : [0, 0, 10, 10]),
       style: properties.map((name) => intern(element.style?.[name] ?? "")),
       marked: element.marked ?? false,
     })),

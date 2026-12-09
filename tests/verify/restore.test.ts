@@ -8,9 +8,28 @@ import {
   RESTORED_IN,
   reachedIntoParts,
   staleUnseen,
+  UNSEEN,
   type Unseen,
 } from "../../src/verify/restore.ts";
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
+
+describe("UNSEEN", () => {
+  // The owner allowed exactly this one exception on 2026-12-09 and it is never
+  // published, so a row added or widened here is a change to the owner's
+  // decision, not a fix of a failing check.
+  it("is exactly the owner's one exception", () => {
+    expect(
+      UNSEEN.map(({ key, name, values, versions }) => ({ key, name, values, versions })),
+    ).toEqual([
+      {
+        key: "#sidebar-box",
+        name: "padding-left",
+        values: { proton: "0px", restored: "8px" },
+        versions: ["162.0"],
+      },
+    ]);
+  });
+});
 
 describe("RESTORED_IN", () => {
   it("has, for every scene, a known difference that only that scene shows", () => {

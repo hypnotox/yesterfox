@@ -7,7 +7,6 @@ paths:
   - 'src/verify/loaded.ts'
   - 'src/verify/icons.ts'
   - 'src/verify/accepted.ts'
-  - 'src/verify/target.ts'
   - 'src/verify/direct.ts'
   - 'src/verify/aliases.ts'
   - 'src/verify-restore.ts'
@@ -15,7 +14,6 @@ paths:
   - 'tests/verify/loaded.test.ts'
   - 'tests/verify/icons.test.ts'
   - 'tests/verify/accepted.test.ts'
-  - 'tests/verify/target.test.ts'
   - 'tests/verify/direct.test.ts'
   - 'tests/verify/aliases.test.ts'
 ---
@@ -63,7 +61,7 @@ Tried with unit tests (`tests/verify/direct.test.ts`, `tests/verify/restore.test
 
 ### The unseen exception
 
-The owner allowed one exception on 2026-12-09, in the No-op and the direct check alike: `#sidebar-box` may have `padding-left` 0 px on Proton and 8 px with the restore while it is `display: none` in both captures. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px from `#sidebar-container[hidden] ~ #sidebar-box` in 162.0's `sidebar.css`, which the open box needs; only `display: none` tells the two apart, which the generator cannot see in the stylesheets. The one row of `UNSEEN` in `src/verify/restore.ts` pins the key, the property, both values, and the target's version, and takes a difference only on an element hidden in both captures. It is never published, since no user sees it, and `staleUnseen` names a row that took nothing in a run.
+The owner allowed one exception on 2026-12-09, in the No-op and the direct check alike: `#sidebar-box` may have `padding-left` 0 px on Proton and 8 px with the restore while it is `display: none` in both captures. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px from `#sidebar-container[hidden] ~ #sidebar-box` in 162.0's `sidebar.css`, which the open box needs; only `display: none` tells the two apart, which the generator cannot see in the stylesheets. The one row of `UNSEEN` in `src/verify/restore.ts` pins the key, the property, both values, and the target's version, and takes a difference only on an element hidden in both captures. It is never published, since no user sees it, and `staleUnseen` names a row that took nothing in a run. A unit test holds `UNSEEN` to exactly that row, so that another row is a change to the owner's decision.
 
 ## Icons and image URLs
 
@@ -183,7 +181,7 @@ Nova draws 207 of the 1,154 SVG files differently on Linux, 208 of 1,156 on Wind
 - **An icon by a URL that no text file of the archives names in full.** The URLs that the check draws beside the files' own are a fixed list (`OTHER_ICONS`), and what the generator finds is not compared with anything. In the target the check draws the URLs that `locateIcons` found, the generator's own, and only (iv) and (v) look at the target's files from another side.
 - **Whether an icon is the one Proton has in that place.** The icons are drawn file by file. Which file an element names in CSS is in its computed style and so in the captures, as far as they go. Which file an `<img>` names is not: an icon that a script chooses differently with Nova goes unseen, and is behaviour the restore cannot change. In one review on Linux the restored main window, with about 20 extra buttons and the bookmarks toolbar, showed no pixel that differs from Proton's (reported).
 - **Colours inside a part left to Nova, on Windows and macOS.** Nearly every element of the results list has another text colour there than on Nova, inherited from the restored surroundings, so the third exception above lets any change of a text, background or border colour inside the list pass. On Linux the surroundings keep their text colour and no colour in the list may change: red rows injected into the stylesheet fail there (tested).
-- **What a rebuilt element looks like.** An element that 162.0 builds anew is taken by a `gone` and an `added` entry, and the check sees of the new one only what the restore changes on it. Most such elements are in closed panels, such as the tab-group editor's swatches, which 162.0 does not even build until the editor opens; how they look open is not captured.
+- **What a rebuilt element looks like.** An element that 162.0 builds anew is taken by a `gone` and an `added` entry, and the check sees of the new one only what the restore changes on it. Even that is taken with any value, since `restores` pins none, and the boxes of added elements are not judged: in split view on Linux the restore moves the footers' `top`, `bottom`, `left`, and `right` and changes the `width` of the notification bar's new button, and any other value of those would pass as well (measured shifts of 1 px or less, 2026-12-09). Most such elements are in closed panels, such as the tab-group editor's swatches, which 162.0 does not even build until the editor opens; how they look open is not captured.
 - **A fault of the generator among drift.** No capture of 161 with Nova is left, so a Nova rule the generator undoes wrongly shows only as a difference between Proton and the target with the restore, beside what changed between the builds; the labels of (d) help tell them apart, but pass nothing.
 - **A scene shows little beyond itself.** Of the elements Nova changes with the URL bar's results open, only 8 outside the list differ in a way the idle window does not show; the scene reads no further stylesheet.
 - **Only four scenes are captured** ([measurement](measurement.md)). The property rules are derived for every state of the window but checked in these. Every defect an independent review found was outside the idle window, which is why the URL-bar and split-view scenes exist: a notification bar in split view that lost its borders and background, an element in the open URL bar that an inline style should have hidden, and rows of the open URL bar's results broken into three lines. Put back one at a time on Linux, each fails its scene while the idle window passes: the first fails split view, and the broken rows fail the URL-bar scene whether the list is no longer left to Nova at all or only the property part reaches into it. The hidden element is now prevented twice, by leaving alike declarations be and by leaving the results to Nova, so undoing only the first of those goes unseen.

@@ -49,6 +49,34 @@ The three systems' CSS is nearly the same: 10 (Windows) and 12 (macOS) of 784 CS
 
 Because tokens are inherited, and a token is worked out where it is declared, the root of a part left to Nova is handed Nova's tokens: for every token the restore bears on and every token that takes its value from one, each declaration Nova makes on an element around the part is stated again for the part, those on the root element first and those on an element in between above them, and tokens that only Proton declares are reset.
 
+## Lining up a target with Proton
+
+The restore for a target, such as 162.0, is to undo what the target does and state Proton's declarations from 161 again. `alignBuilds` in `align.ts` sorts the declarations of the two builds for that. Each build is read through `readDeclarations` with its own longhands, the target's for the pref on, since a target locks Nova on, and 161's for the pref off. `deriveRestore` does not call it yet.
+
+Two declarations are twins if they agree in all of these:
+
+- the kind of tree, document or shadow;
+- the layer and the selector;
+- the property, the value, and the importance;
+- an unmodelled at-rule around them;
+- the other conditions, with the pref reduced for each design.
+
+The sheet's URL is left out, so a declaration that moved to another sheet still pairs, as do the two `urlbar/view-*.css` sheets that 161 imports under opposite conditions. Pairing is one to one. A twin in the same sheet is taken first, and a declaration that holds whatever the pref says takes its twin before one that holds only with Nova. Aligning 161 with itself then finds nothing of the target's own and no base drift (unit test, and on Linux's probe).
+
+| Standing | Of | Meaning | Tokens | Properties |
+|---|---|---|---|---|
+| `kept` / `protonKept` | both | twins | 2,823 | 8,529 |
+| `novaBlock` | target | holds only with Nova; undone | 1,126 | 647 |
+| `movedOut` | target | holds either way, with the same sheet, place, and value as a 161 declaration that holds only with Nova; undone | 0 | 0 |
+| `changedBeside` | target | holds either way, in a rule beside a 161 declaration that holds only with Nova, where Proton sets the property only to other values; undone | 40 | 2 |
+| `base` | target | anything else of the target's own; left be | 18 | 158 |
+| `protonOnly161` | Proton | no twin, and holds only with Proton in 161 | 96 | 338 |
+| `baseDrift` | Proton | no twin, although it holds either way in 161: the target changed it | 47 | 161 |
+
+The numbers are 161.0 against 162.0 on Linux, from the probes of 2026-12-09 (tested). The only twins in different sheets are the 464 of the `urlbar/view-*.css` pair. Telling shadow trees apart by their hosts as well gives the same counts. `changedBeside` is a heuristic: whether it changes what the restore does is not yet measured.
+
+**URL aliases.** A value names an icon by URL, and the target may have the same file under another one. `urlAliases` in `icons.ts` maps the URL of each icon that `locateIcons` found by its bytes elsewhere to the target's URL for it. That is the first of its URLs that the target's stylesheets name, read against the sheet for a relative one, or else the URL its archive gives it. `alignBuilds` reads Proton's values with these URLs, so they pair, and its Proton declarations carry the target's URL. Only absolute URLs in values are replaced. On Linux 162.0 that is the five media icons ([the icon part](#the-icon-part)): three go to `resource://content-accessible/media/`, as 162's sheets name them, and `play-fill.svg` and `pause-fill.svg`, which they do not name, to `resource://gre/contentaccessible/media/`. Without the aliases, 7 of Proton's declarations, among them the mute buttons of the tab list and the mini window, count as base drift.
+
 ## The token part
 
 For every token that some rule sets differently depending on the pref, in either polarity, Nova's own declarations are cancelled with `inherit !important` in the lowest layer and Proton's are stated again as written: same selectors, same order, same other conditions.

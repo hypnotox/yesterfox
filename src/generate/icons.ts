@@ -18,6 +18,7 @@ import {
 import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { withBrowser } from "../firefox/session.ts";
 import type { RestorePart } from "../restore/restore.ts";
+import { URL_IN_VALUE } from "./align.ts";
 import { expectBuild } from "./sheets.ts";
 
 /** An SVG file of the reference build that asks for the Nova pref. */
@@ -488,4 +489,34 @@ export function withTargetUrls(sources: readonly IconSource[], target: TargetIco
     const otherUrls = [...new Set([...source.otherUrls, ...theirs])];
     return { ...source, otherUrls: otherUrls.filter((url) => url !== source.url) };
   });
+}
+
+/**
+ * For each of the reference build's icons that the target has under another
+ * URL, having moved it with the same bytes, the URL by which the target has
+ * it: the first of its URLs that the target's stylesheets name, or else the
+ * one its archive gives it. `targetTexts` holds the source text of each of
+ * the target's stylesheets by the sheet's URL, against which a relative URL
+ * in it is read.
+ */
+export function urlAliases(
+  located: readonly LocatedIcon[],
+  targetTexts: Readonly<Record<string, string>>,
+): Map<string, string> {
+  const named = new Set(
+    Object.entries(targetTexts).flatMap(([sheet, text]) =>
+      // A sheet without a URL of its own has a made-up name.
+      [...text.matchAll(URL_IN_VALUE)].map(
+        ({ 2: url = "" }) => (URL.parse(url, sheet) ?? URL.parse(url))?.href,
+      ),
+    ),
+  );
+  const aliases = new Map<string, string>();
+  for (const { url, by, urls } of located) {
+    const [first] = urls;
+    if (by !== "text" || first === undefined) continue;
+    const alias = urls.find((each) => named.has(each)) ?? first;
+    if (alias !== url) aliases.set(url, alias);
+  }
+  return aliases;
 }

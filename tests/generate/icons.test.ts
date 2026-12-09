@@ -4,10 +4,12 @@ import type { IconNode, SvgFile } from "../../src/capture/icons.ts";
 import {
   deriveIconRestore,
   type IconSource,
+  type LocatedIcon,
   locate,
   outlineOf,
   type ProbedIcon,
   type TargetIcons,
+  urlAliases,
   withTargetUrls,
 } from "../../src/generate/icons.ts";
 
@@ -287,5 +289,44 @@ describe("withTargetUrls", () => {
     const lost = target({ located: [], notLocated: [{ url: source.url, why: "gone" }] });
     expect(() => withTargetUrls([source], lost)).toThrow(/audio\.svg \(gone\)/);
     expect(() => withTargetUrls([source], target({ located: [] }))).toThrow(/not looked for/);
+  });
+});
+
+describe("urlAliases", () => {
+  const MEDIA = "chrome://global/skin/media/";
+  const GRE = "resource://gre/contentaccessible/media/";
+  const ACCESSIBLE = "resource://content-accessible/media/";
+  const moved = (name: string): LocatedIcon => ({
+    url: `${MEDIA}${name}`,
+    by: "text",
+    urls: [`${GRE}${name}`, `${ACCESSIBLE}${name}`],
+  });
+  const stayed: LocatedIcon = {
+    url: "chrome://browser/skin/a.svg",
+    by: "path",
+    urls: ["chrome://browser/skin/a.svg", "chrome://browser/skin/b.svg"],
+  };
+  const sheets = {
+    "chrome://browser/skin/browser.css": `.mute { list-style-image: url("${ACCESSIBLE}audio.svg"); }
+      .b { list-style-image: url(chrome://browser/skin/b.svg); }`,
+    "resource://content-accessible/media.css": ".pause { background: url( 'media/pause.svg' ); }",
+  };
+
+  it("gives a moved icon the URL the target's stylesheets name it by, or else its archive's", () => {
+    const aliases = urlAliases([moved("audio.svg"), moved("play.svg")], sheets);
+    expect([...aliases]).toEqual([
+      [`${MEDIA}audio.svg`, `${ACCESSIBLE}audio.svg`],
+      [`${MEDIA}play.svg`, `${GRE}play.svg`],
+    ]);
+  });
+
+  it("reads a relative URL against its sheet", () => {
+    const aliases = urlAliases([moved("pause.svg")], sheets);
+    expect(aliases.get(`${MEDIA}pause.svg`)).toBe(`${ACCESSIBLE}pause.svg`);
+  });
+
+  it("gives none to an icon that stayed at its place, or whose URL the target still has by its own URL", () => {
+    const same: LocatedIcon = { url: `${MEDIA}x.svg`, by: "text", urls: [`${MEDIA}x.svg`] };
+    expect([...urlAliases([stayed, same], sheets)]).toEqual([]);
   });
 });

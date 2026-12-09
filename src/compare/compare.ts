@@ -81,7 +81,7 @@ export function isEmpty(comparison: Comparison): boolean {
  *
  * The restore check judges these: what follows from a difference stands or
  * falls with it, so an accepted difference also takes the copies it passes
- * on, and only those with the same two values (`assessTarget`). `a` is the
+ * on, and only those with the same two values (`assessDirect`). `a` is the
  * first capture of the comparison.
  */
 export function ownDifferences(comparison: Comparison, a: Capture): Difference[] {

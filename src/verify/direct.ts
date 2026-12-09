@@ -167,8 +167,9 @@ const PSEUDO_ELEMENT = /::(?:before|after)$/;
  * with the restore (PR) is Proton:
  *
  * - (a) the restore adds and removes no element and property on the target
- *   (T), apart from pseudo-elements, whose being there follows from style
- *   and is judged against Proton in (s);
+ *   (T), apart from pseudo-elements outside the parts left to Nova: whether
+ *   one is there follows from style, so (s) judges it against Proton, and
+ *   on an element only TR has, as a change of its `content`;
  * - (b) inside the parts left to Nova, the tokens stay T's;
  * - (c) inside those parts, the restore changes only what follows from the
  *   surroundings (`reachedIntoParts`);
@@ -176,15 +177,18 @@ const PSEUDO_ELEMENT = /::(?:before|after)$/;
  *   TR, on keys both hold paired, is taken by an accepted `notRestored`
  *   entry or a row of `unseen`. An origin is not one where the element's box
  *   size differs too. Since own differences are judged, an entry also takes
- *   what elements below inherit of the same change, and the colours that
- *   follow it (`ownDifferences`);
+ *   what elements below inherit of the same change, and every other
+ *   property of the element with the same two values as its `color`
+ *   difference, such as the border and outline colours that follow it
+ *   (`ownDifferences`);
  * - (t) likewise every own difference in tokens, where P has the token;
  * - (s) every key that only P has, or that cannot be paired, is taken by a
  *   `gone` entry, and every key that only TR has, or that cannot be paired,
  *   by an `added` entry, apart from kinds that are never drawn
  *   (`NEVER_DRAWN`). What the restore changes on such added keys, T against
  *   TR, is taken by the `added` entry's `restores`, boxes and the origins
- *   that follow them apart;
+ *   that follow them apart; a pseudo-element the restore removes or creates
+ *   there is a change of `content` to or from `none`;
  * - (p) P and TR record the same properties;
  * - (g) every known difference is on a key P, T and TR hold paired, differs
  *   between P and T, and has P's value in TR; where it names Proton's or
@@ -255,10 +259,12 @@ export function assessDirect(
     );
   }
 
-  // (a) A stylesheet neither adds nor removes an element; a pseudo-element
-  // is there or not by its style.
+  // (a) A stylesheet neither adds nor removes an element. A pseudo-element
+  // is there or not by its style: outside the parts left to Nova, (s) judges
+  // it against Proton, or `restoredOn` on an added element, but inside them
+  // the restore must leave it as the target has it.
   const onTarget = compareCaptures(target, targetRestored);
-  const element = (key: string) => !PSEUDO_ELEMENT.test(key);
+  const element = (key: string) => !PSEUDO_ELEMENT.test(key) || leftToNova.has(key);
   const otherThanTargets = {
     ...onTarget,
     elementsOnlyInA: onTarget.elementsOnlyInA.filter(element),
@@ -367,7 +373,7 @@ export function assessDirect(
       elementsOnlyInB: structure.added.filter((p) => p.accepted === undefined).map((p) => p.key),
     });
   }
-  const restoredOnAdded = restoredOn(structure.added, onTarget, target);
+  const restoredOnAdded = restoredOn(structure.added, onTarget, target, targetRestored);
   const restores = restoring(accepted, where);
   const judgedOnAdded = restoredOnAdded.map((d): Restored => {
     const use = restores(d);
@@ -476,23 +482,52 @@ function structureOf(
  * What the restore changes on added elements, the target against the target
  * with the restore, as elements' own differences. Boxes are left out, and
  * origins where the box's size differs: they follow from the element's
- * properties and its surroundings, which are judged by themselves.
+ * properties and its surroundings, which are judged by themselves. Their
+ * `width` and `height` are judged all the same: Firefox resolves them to the
+ * sizes used, so they differ wherever the box's size does, but they are also
+ * what a rule that sets a size changes. A pseudo-element that the restore
+ * removes or creates there is a change of its `content` to or from `none`,
+ * as a capture records only those that have content.
  */
 function restoredOn(
   added: readonly Placed[],
   onTarget: Comparison,
   target: Capture,
+  targetRestored: Capture,
 ): readonly Difference[] {
   const keys = new Set(added.map((placed) => placed.key));
+  const onAdded = (key: string) => keys.has(key) || keys.has(key.replace(PSEUDO_ELEMENT, ""));
   // Own differences are found among all of them, so that what an added
   // element inherits from one the restore changed around it is not its own.
   const own = ownDifferences(onTarget, target).filter((d) => keys.has(d.key));
   const resized = new Set(
     own.filter((d) => d.name === "box.width" || d.name === "box.height").map((d) => d.key),
   );
-  return own.filter(
-    (d) =>
-      !(BOX_NAMES as readonly string[]).includes(d.name) &&
-      !(FOLLOWS_BOX.includes(d.name) && resized.has(d.key)),
-  );
+  // The `content` of each pseudo-element on an added element that only one
+  // of the two captures has.
+  const content = (capture: Capture, only: readonly string[]) => {
+    const read = reader(capture);
+    return only
+      .filter((key) => PSEUDO_ELEMENT.test(key) && onAdded(key))
+      .map((key) => [key, read(key, "content") ?? ""] as const);
+  };
+  return [
+    ...own.filter(
+      (d) =>
+        !(BOX_NAMES as readonly string[]).includes(d.name) &&
+        !(FOLLOWS_BOX.includes(d.name) && resized.has(d.key)),
+    ),
+    ...content(target, onTarget.elementsOnlyInA).map(([key, a]) => ({
+      key,
+      name: "content",
+      a,
+      b: "none",
+    })),
+    ...content(targetRestored, onTarget.elementsOnlyInB).map(([key, b]) => ({
+      key,
+      name: "content",
+      a: "none",
+      b,
+    })),
+  ];
 }

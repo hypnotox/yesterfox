@@ -78,6 +78,9 @@ const MOVED: MovedUrl = {
 
 type Elements = Record<string, ElementSpec>;
 
+/** An element that both builds have, so that every capture records `content`, as real ones do. */
+const RECORDS_CONTENT: Elements = { "#main-window": { style: { content: "normal" } } };
+
 function elementsOf(look: Look): Elements {
   return {
     [TAB]: {
@@ -223,6 +226,26 @@ describe("assessDirect", () => {
     });
     expect(lost.problems).toEqual([
       `Proton has elements that 162.0 with the restore has not: elements only Proton has: ${BUTTON}::before.`,
+    ]);
+  });
+
+  it("(a) rejects a restore that adds or removes a pseudo-element inside a part left to Nova", () => {
+    const pseudo = { [`${PART}::before`]: { marked: true, style: { content: '""' } } };
+    const removed = assess({
+      inProton: RECORDS_CONTENT,
+      inTarget: { ...RECORDS_CONTENT, ...pseudo },
+      spec: { restored: { without: [`${PART}::before`] } },
+    });
+    expect(removed.problems).toEqual([
+      `162.0 with the restore has other elements or properties than 162.0: elements only 162.0 has: ${PART}::before.`,
+    ]);
+    const created = assess({
+      inProton: RECORDS_CONTENT,
+      inTarget: RECORDS_CONTENT,
+      inRestored: pseudo,
+    });
+    expect(created.problems).toEqual([
+      `162.0 with the restore has other elements or properties than 162.0: elements only 162.0 with the restore has: ${PART}::before.`,
     ]);
   });
 
@@ -424,6 +447,58 @@ describe("assessDirect", () => {
     expect(allowed.structure.restoredOnAdded).toEqual([
       { key: "#fresh", name: "min-height", a: "4px", b: "0px", accepted: "0:restores min-height" },
     ]);
+  });
+
+  it("(s) judges the width of an added element, which follows its box, but not the box", () => {
+    const fresh = (width: number): Elements => ({
+      "#fresh": { box: [0, 0, width, 10], style: { width: `${width}px` } },
+    });
+    const scene: Scene = {
+      inProton: { "#main-window": { style: { width: "1280px" } } },
+      inTarget: { "#main-window": { style: { width: "1280px" } }, ...fresh(10) },
+      inRestored: fresh(12),
+    };
+    expect(assess(scene, { accepted: [added(["#fresh"])] }).problems).toEqual([
+      "The restore changes elements that only 162.0 has: #fresh width: 10px / 12px.",
+    ]);
+    const lets = { accepted: [added(["#fresh"], { restores: ["width"] })] };
+    expect(assess(scene, lets).problems).toEqual([]);
+  });
+
+  it("(s) rejects a pseudo-element the restore removes or creates on an added element, unless the entry lets it change content", () => {
+    const fresh: Elements = { "#fresh": { style: {} } };
+    const pseudo: Elements = { "#fresh::before": { style: { content: '""' } } };
+    const removed: Scene = {
+      inProton: RECORDS_CONTENT,
+      inTarget: { ...RECORDS_CONTENT, ...fresh, ...pseudo },
+      inRestored: fresh,
+      spec: { restored: { without: ["#fresh::before"] } },
+    };
+    const created: Scene = {
+      inProton: RECORDS_CONTENT,
+      inTarget: { ...RECORDS_CONTENT, ...fresh },
+      inRestored: { ...fresh, ...pseudo },
+    };
+    const unlet = { accepted: [added(["#fresh"])] };
+    expect(assess(removed, unlet).problems).toEqual([
+      'The restore changes elements that only 162.0 has: #fresh::before content: "" / none.',
+    ]);
+    expect(assess(created, unlet).problems).toEqual([
+      'The restore changes elements that only 162.0 has: #fresh::before content: none / "".',
+    ]);
+    const lets = { accepted: [added(["#fresh"], { restores: ["content"] })] };
+    const allowed = assess(removed, lets);
+    expect(allowed.problems).toEqual([]);
+    expect(allowed.structure.restoredOnAdded).toEqual([
+      {
+        key: "#fresh::before",
+        name: "content",
+        a: '""',
+        b: "none",
+        accepted: "0:restores content",
+      },
+    ]);
+    expect(assess(created, lets).problems).toEqual([]);
   });
 
   it("(s) lets an added element inherit what the restore puts back around it", () => {

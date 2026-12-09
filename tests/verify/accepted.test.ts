@@ -43,14 +43,23 @@ const added = (overrides: Partial<Added> = {}): Added => ({
   keys: ["#bar/moz-button:1"],
   ...overrides,
 });
-const where = { platform: "win32", version: "162.0", scene: "splitViewNotification" } as const;
+const where = {
+  platform: "win32",
+  version: "162.0",
+  scene: "splitViewNotification",
+} as const;
 const ran = {
   platform: "win32",
   version: "162.0",
   scenes: Object.keys(SCENES),
   kinds: ["notRestored", "gone", "added"],
 } as const;
-const difference = (key: string, name: string, a = "0px", b = "5px") => ({ key, name, a, b });
+const difference = (key: string, name: string, a = "0px", b = "5px") => ({
+  key,
+  name,
+  a,
+  b,
+});
 
 describe("applies", () => {
   it("holds only on the entry's systems, versions, and scenes", () => {
@@ -75,7 +84,10 @@ describe("matches", () => {
   });
 
   it("takes a pinned property only with Proton's and the restore's values as pinned", () => {
-    const pinned = notRestored({ names: ["box.y"], values: { proton: "10px", restored: "13px" } });
+    const pinned = notRestored({
+      names: ["box.y"],
+      values: { proton: "10px", restored: "13px" },
+    });
     expect(matches(pinned, difference("#bar/div:1", "box.y", "10px", "13px"))).toBe(true);
     expect(matches(pinned, difference("#bar/div:1", "box.y", "10px", "14px"))).toBe(false);
     expect(matches(pinned, difference("#bar/div:1", "box.y", "13px", "10px"))).toBe(false);
@@ -121,11 +133,12 @@ describe("accepting", () => {
     ).toBeUndefined();
   });
 
-  it("names the root that took an element of a gone or added entry", () => {
+  it("names the root of a gone or added entry when the root itself is found, and what is inside it otherwise", () => {
     const entries = [notRestored(), gone({ keys: ["#a", "#b"] }), added({ keys: ["#c"] })];
-    expect(accepting(entries, where, "gone")({ key: "#b/div:1" })).toBe("1:#b");
+    expect(accepting(entries, where, "gone")({ key: "#b" })).toBe("1:#b");
+    expect(accepting(entries, where, "gone")({ key: "#b/div:1" })).toBe("1:inside #b");
     expect(accepting(entries, where, "gone")({ key: "#c" })).toBeUndefined();
-    expect(accepting(entries, where, "added")({ key: "#c>>/span:1" })).toBe("2:#c");
+    expect(accepting(entries, where, "added")({ key: "#c>>/span:1" })).toBe("2:inside #c");
   });
 });
 
@@ -161,13 +174,18 @@ describe("staleEntries", () => {
     expect(staleEntries(entries, new Set(["0:margin-top", "0:align-self"]), ran)).toEqual([]);
   });
 
-  it("names each root of a gone or added entry that took nothing", () => {
-    const entries = [gone({ keys: ["#a", "#b"] })];
-    const taken = accepting(entries, where, "gone")({ key: "#a/div:1" });
-    expect(taken).toBe("0:#a");
-    expect(staleEntries(entries, new Set([taken ?? ""]), ran)).toEqual([
-      { entry: entries[0], slot: "#b", label: "#b and everything inside it" },
-    ]);
+  it("names each root of a gone or added entry that was not itself found", () => {
+    for (const entry of [gone({ keys: ["#a", "#b"] }), added({ keys: ["#a", "#b"] })]) {
+      const take = accepting([entry], where, entry.kind);
+      const used = new Set([
+        take({ key: "#a" }),
+        take({ key: "#a/div:1" }),
+        take({ key: "#b>>/span:1" }),
+      ]);
+      expect(staleEntries([entry], new Set([...used].map(String)), ran)).toEqual([
+        { entry, slot: "#b", label: "#b and everything inside it" },
+      ]);
+    }
   });
 
   it("names each property an added entry restores that the restore never changed", () => {
@@ -202,7 +220,12 @@ describe("usage", () => {
   it("tells for every entry whether the run could match it, and which properties or roots it did", () => {
     const entries = [notRestored(), notRestored({ systems: ["linux"] }), gone()];
     expect(usage(entries, new Set(["0:margin-top", "2:#bar/div:1"]), ran)).toEqual([
-      { entry: entries[0], inRange: true, used: ["margin-top"], stale: ["align-self"] },
+      {
+        entry: entries[0],
+        inRange: true,
+        used: ["margin-top"],
+        stale: ["align-self"],
+      },
       { entry: entries[1], inRange: false, used: [], stale: [] },
       { entry: entries[2], inRange: true, used: ["#bar/div:1"], stale: [] },
     ]);
@@ -210,11 +233,13 @@ describe("usage", () => {
 });
 
 describe("refusals", () => {
-  it("refuses an entry that names only the reference build", () => {
+  it("refuses an entry that names the reference build", () => {
     expect(refusals([notRestored({ versions: ["161.0"] })])).toEqual([
-      "#bar/div:1: names only the reference build 161.0; accepted differences are for a target.",
+      "#bar/div:1: names the reference build 161.0; accepted differences are for a target.",
     ]);
-    expect(refusals([notRestored({ versions: ["161.0", "162.0"] })])).toEqual([]);
+    expect(refusals([notRestored({ versions: ["161.0", "162.0"] })])).toEqual([
+      "#bar/div:1: names the reference build 161.0; accepted differences are for a target.",
+    ]);
     expect(refusals([notRestored({ versions: [] })])).toHaveLength(1);
   });
 
@@ -226,6 +251,21 @@ describe("refusals", () => {
     const pinned = { ...box, values: { proton: "10px", restored: "13px" } };
     expect(refusals([pinned])).toEqual([]);
     expect(refusals([{ ...pinned, systems: ["win32", "darwin"] }])).toHaveLength(1);
+  });
+
+  it("refuses pinned values on more than one property, since one pin holds for each", () => {
+    const values = { proton: "10px", restored: "13px" };
+    expect(refusals([notRestored({ values })])).toEqual([
+      "#bar/div:1: pins values for 2 properties; an entry with pinned values names one.",
+    ]);
+    expect(refusals([notRestored({ names: ["margin-top"], values })])).toEqual([]);
+  });
+
+  it("refuses geometry among what an added entry restores", () => {
+    expect(refusals([added({ restores: ["color", "box.y"] })])).toEqual([
+      "#bar/moz-button:1: restores box.y, but geometry is accepted only with values pinned for one system.",
+    ]);
+    expect(refusals([added({ restores: ["color"] })])).toEqual([]);
   });
 
   it("refuses an entry that is empty, repeats itself, or holds a root inside another", () => {

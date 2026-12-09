@@ -34,9 +34,9 @@ export interface NotRestored extends Claim {
   /** The properties or box names accepted on the element. */
   readonly names: readonly string[];
   /**
-   * The only values accepted on each of `names`, so that another change of
-   * the same property still fails. Required for box names, with one system:
-   * where an element sits differs from system to system.
+   * The only values accepted on the one property in `names`, so that another
+   * change of it still fails. Required for box names, with one system: where
+   * an element sits differs from system to system.
    */
   readonly values?: Pinned;
 }
@@ -60,7 +60,8 @@ export interface Added extends Claim {
   readonly keys: readonly string[];
   /**
    * The properties the restore may change inside the roots, the target
-   * against the target with the restore; it may change no other.
+   * against the target with the restore; it may change no other. Never
+   * geometry, which is accepted only with pinned values.
    */
   readonly restores?: readonly string[];
 }
@@ -120,14 +121,21 @@ function isWithin(key: string, root: string): boolean {
   return rest === "" || rest.startsWith("/") || rest.startsWith(">>") || rest.startsWith("::");
 }
 
+const INSIDE = "inside ";
+const RESTORES = "restores ";
+
 /**
  * The slot of an entry that takes what was found: the property for an entry
- * on one element, which must hold the pinned values if any; the root that
- * holds the key for `gone` and `added`.
+ * on one element, which must hold the pinned values if any. For `gone` and
+ * `added`, the root when the root itself was found, and `inside <root>` for
+ * an element inside it: that takes the element too, but does not count as
+ * using the root, so a root that is not itself gone or added is stale.
  */
 function slotOf(entry: Accepted, found: Found): string | undefined {
   if (entry.kind === "gone" || entry.kind === "added") {
-    return entry.keys.find((root) => isWithin(found.key, root));
+    const root = entry.keys.find((key) => isWithin(found.key, key));
+    if (root === undefined) return undefined;
+    return found.key === root ? root : INSIDE + root;
   }
   if (entry.key !== found.key || found.name === undefined) return undefined;
   if (!entry.names.includes(found.name)) return undefined;
@@ -141,7 +149,6 @@ export function matches(entry: Accepted, found: Found): boolean {
   return slotOf(entry, found) !== undefined;
 }
 
-const RESTORES = "restores ";
 const slotsOf = (entry: Accepted): readonly string[] => {
   if (entry.kind === "gone") return entry.keys;
   if (entry.kind === "added") {
@@ -157,7 +164,8 @@ const useOf = (index: number, slot: string) => `${index}:${slot}`;
  * `index:slot`; undefined if none does. An entry on one element takes the
  * properties it names, with the pinned values if it pins any; a `gone` or
  * `added` entry takes every element inside one of its roots, whatever it is
- * asked about, and names that root.
+ * asked about, and names the root if the element is the root, or
+ * `inside <root>`.
  */
 export function accepting(
   entries: readonly Accepted[],
@@ -234,8 +242,9 @@ function labelOf(entry: Accepted, slot: string): string {
  * Every slot of an entry that `ran` could have matched and that matched
  * nothing over all its scenes and states: the difference is gone, or the
  * entry is wider than what it accepts, and either way it no longer tells
- * users the truth. Each root of a `gone` or `added` entry, and each property
- * an `added` entry restores, is held to this on its own.
+ * users the truth. Each root of a `gone` or `added` entry, which must itself
+ * have been found, and each property an `added` entry restores, is held to
+ * this on its own.
  */
 export function staleEntries(
   entries: readonly Accepted[],
@@ -258,9 +267,10 @@ function refusalsOf(entry: Accepted): readonly string[] {
     found.push("names no system, or one twice.");
   if (entry.versions.length === 0 || repeats(entry.versions))
     found.push("names no version, or one twice.");
-  else if (entry.versions.every((version) => REFERENCE_VERSIONS.has(version))) {
+  const reference = entry.versions.filter((version) => REFERENCE_VERSIONS.has(version));
+  if (reference.length > 0) {
     found.push(
-      `names only the reference build ${entry.versions.join(", ")}; accepted differences are for a target.`,
+      `names the reference build ${reference.join(", ")}; accepted differences are for a target.`,
     );
   }
   if (!entry.what || !entry.reason || !entry.evidence)
@@ -276,12 +286,22 @@ function refusalsOf(entry: Accepted): readonly string[] {
       if (entry.restores.length === 0 || repeats(entry.restores)) {
         found.push("restores no property, or one twice.");
       }
+      for (const name of entry.restores.filter(isGeometry)) {
+        found.push(
+          `restores ${name}, but geometry is accepted only with values pinned for one system.`,
+        );
+      }
     }
     return found;
   }
   if (entry.names.length === 0 || repeats(entry.names))
     found.push("names no property, or one twice.");
   const pinned = entry.kind === "notRestored" && entry.values !== undefined;
+  if (pinned && entry.names.length > 1) {
+    found.push(
+      `pins values for ${entry.names.length} properties; an entry with pinned values names one.`,
+    );
+  }
   for (const name of entry.names.filter(isGeometry)) {
     if (!pinned || entry.systems.length !== 1) {
       found.push(
@@ -295,9 +315,10 @@ function refusalsOf(entry: Accepted): readonly string[] {
 /**
  * Why the entries cannot stand, each as `<keys>: <why>`: an entry must say
  * where it holds and what users see, why, and on what evidence; name the
- * properties or roots it takes, each once; name a target, since accepted
- * differences are for a target; and pin the values of geometry for one
- * system.
+ * properties or roots it takes, each once; name only targets, since accepted
+ * differences are for a target; pin values for one property only; and pin
+ * the values of geometry for one system, never letting the restore change it
+ * on an `added` entry.
  */
 export function refusals(entries: readonly Accepted[]): readonly string[] {
   return entries.flatMap((entry) => {

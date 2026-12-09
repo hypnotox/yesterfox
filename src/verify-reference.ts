@@ -168,6 +168,10 @@ summary.icons = {
 // The target. It locks Nova on, so it is started with Nova on only, and
 // nothing is recorded about it: no lists, no sentinels. The idle window is
 // captured twice here as well, since no other capture of it is repeated.
+//
+// A pair that fails, as when a scene does not open in the target, is a
+// problem of its own, and the other pairs and the summary still follow,
+// since another system's failure can only be read from its reports.
 const targetScenes: Record<string, Record<string, { elements: number }>> = {};
 const targetCaptures: { where: string; capture: Capture }[] = [];
 for (const [sceneName, scene] of Object.entries(SCENES)) {
@@ -181,11 +185,18 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
         nova: true,
         ...(scene && open ? { scene: { ...scene, open } } : {}),
       });
-    const [target, targetAgain] = await allEnded([
-      capture(scene?.open),
-      capture(scene?.openOtherwise ?? scene?.open),
-    ]);
     const where = `target ${targetPin.version}, ${sceneName}, ${stateName}`;
+    let target: Capture;
+    let targetAgain: Capture;
+    try {
+      [target, targetAgain] = await allEnded([
+        capture(scene?.open),
+        capture(scene?.openOtherwise ?? scene?.open),
+      ]);
+    } catch (error) {
+      problems.push(`${where}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
     const noise = checkRepeatable(target, targetAgain, `Nova in ${targetPin.version}`);
     const found = new Set([
       ...checkTargetBuild(target, targetPin, proton),
@@ -204,15 +215,20 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
   }
   targetScenes[sceneName] = elements;
 }
-const slowestTarget = targetCaptures.reduce((slowest, each) =>
-  each.capture.settled.afterMs > slowest.capture.settled.afterMs ? each : slowest,
+const slowestTarget = targetCaptures.reduce<(typeof targetCaptures)[number] | undefined>(
+  (slowest, each) =>
+    slowest && slowest.capture.settled.afterMs >= each.capture.settled.afterMs ? slowest : each,
+  undefined,
 );
 summary.target = {
   version: targetPin.version,
-  buildId: slowestTarget.capture.firefox.buildId,
+  buildId: slowestTarget?.capture.firefox.buildId,
   recorded: "nothing: only the version, the window size and repeatability are checked",
   scenes: targetScenes,
-  slowestToSettle: { where: slowestTarget.where, ...slowestTarget.capture.settled },
+  slowestToSettle: slowestTarget && {
+    where: slowestTarget.where,
+    ...slowestTarget.capture.settled,
+  },
 };
 
 summary.problems = problems;

@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { MarionetteClient } from "../marionette/client.ts";
 import type { Restore } from "../restore/restore.ts";
@@ -36,7 +37,10 @@ const LEFTOVER_POLL_MS = 500;
  * browsers stop answering. Times are in milliseconds since it was started.
  */
 export interface BrowserRecord {
-  /** The state asked for, as in the message of a browser that failed. */
+  /**
+   * The binary, which names its build's folder, and the state asked for, as
+   * in the message of a browser that failed.
+   */
   readonly as: Readonly<Record<string, unknown>>;
   readonly startedAt: string;
   /** The process started: on Windows the launcher, whose child is the browser. */
@@ -180,7 +184,12 @@ export async function withBrowser<Result>(
   const since = () => Date.now() - started;
   const { restore, scene, ...state } = config;
   const record: BrowserRecord = {
-    as: { ...state, restore: restore?.marker ?? "none", scene: scene !== undefined },
+    as: {
+      binary: relative(process.cwd(), binary),
+      ...state,
+      restore: restore?.marker ?? "none",
+      scene: scene !== undefined,
+    },
     startedAt: new Date(started).toISOString(),
   };
   records.push(record);

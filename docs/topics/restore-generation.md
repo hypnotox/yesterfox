@@ -69,7 +69,7 @@ With the built-in Alpenglow theme and without the root's style taken into accoun
 - **Leaving out the tokens that hold colours.** Users without a theme would keep Nova's colours on at least the 21 tokens that themes set, and telling a colour by its value fails for values with `var()`.
 - **Taking the style into account on every element.** A theme sets only the root's, and it would let a token that a script sets on some element and that only Nova declares survive; the token part grew to 1.17 MB.
 
-A theme's value of a token that Nova declares important on the root element is still lost: Nova's declaration is undone with an important one, which beats the style. One case is known, unchecked: in a private window `:root[privatebrowsingmode]` has Nova's important `--tabpanel-background-color`, which a theme with a new tab page colour also sets.
+A theme's value of a token that only Nova declares important on the root element would still be lost: Nova's declaration is undone with an important one, which beats the style. No such case is known in 161.0. The one important token on the root that Nova changes, `--tabpanel-background-color` in a private window, is important under Proton too, with its purple gradient (`content-area.css`). It beats a theme's new tab page colour under Proton as well, and the restore states Proton's again.
 
 ## The property part
 

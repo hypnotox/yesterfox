@@ -54,6 +54,8 @@ export interface BrowserRecord {
   greetedMs?: number;
   /** When Marionette answered the first command, which starts the session. */
   answeredMs?: number;
+  /** When the theme asked for showed, if one was. */
+  themedMs?: number;
   /** When what was done with the browser had ended. */
   usedMs?: number;
   /** When the browser had ended, by itself once asked to quit or else killed. */
@@ -229,6 +231,7 @@ export async function withBrowser<Result>(
     await client.useChromeContext();
     if (config.theme) {
       await client.executeScript(enableTheme, [THEMES[config.theme], THEME_TIMEOUT_MS]);
+      record.themedMs = since();
     }
     if (config.scene) await client.executeScript(config.scene.open, []);
     const result = await use(client);

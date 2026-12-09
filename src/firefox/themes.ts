@@ -18,8 +18,13 @@ export function themeIdOf(theme: Theme | undefined): string {
   return theme === undefined ? DEFAULT_THEME_ID : THEMES[theme];
 }
 
-/** How long a theme may take to show once it is enabled. */
-export const THEME_TIMEOUT_MS = 10_000;
+/**
+ * How long a theme may take to be known and to show once it is enabled. Well
+ * above what it takes, since several browsers start at once and Windows has
+ * been slow then, and half the session's script timeout, so that a theme that
+ * does not show fails with its own message.
+ */
+export const THEME_TIMEOUT_MS = 60_000;
 
 /**
  * Prefs that make a theme show the same in every profile. Firefox gives an

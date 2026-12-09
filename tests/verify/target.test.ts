@@ -281,6 +281,43 @@ describe("assessTarget", () => {
       WHERE,
     );
     expect(sameSize.sideEffects.map((d) => d.name)).toEqual(["transform-origin"]);
+
+    // Nor does a box that only drifted carry an origin the restore sets.
+    const drifted = assessTarget(
+      {
+        ...evidenceOf({ inTarget: boxed(120, "60px 5px"), inRestored: boxed(120, "0px 5px") }),
+        proton: windowOf(PROTON, "161.0", boxed(100, "50px 5px")),
+        nova: windowOf(NOVA, "161.0", boxed(100, "50px 5px")),
+      },
+      [RADIUS],
+      [],
+      WHERE,
+    );
+    expect(drifted.sideEffects.map((d) => d.name)).toEqual(["transform-origin"]);
+
+    // As in 162.0's split-view notification: the restore puts the width
+    // back, and the height that drifted stays, and the origin follows both.
+    const sized = (width: number, height: number, origin: string) => ({
+      "#panel": {
+        box: [0, 0, width, height] as [number, number, number, number],
+        style: { "transform-origin": origin },
+      },
+    });
+    const both = assessTarget(
+      {
+        ...evidenceOf({
+          inTarget: sized(90, 6, "45px 3px"),
+          inRestored: sized(100, 6, "50px 3px"),
+        }),
+        proton: windowOf(PROTON, "161.0", sized(100, 10, "50px 5px")),
+        nova: windowOf(NOVA, "161.0", sized(100, 10, "50px 5px")),
+      },
+      [RADIUS],
+      [],
+      WHERE,
+    );
+    expect(both.sideEffects).toEqual([]);
+    expect(both.problems).toEqual([]);
   });
 
   it("(f) rejects what Nova changes on an element the target lacks, unless a gone entry names it", () => {
@@ -312,6 +349,16 @@ describe("assessTarget", () => {
     expect(unpaired.remaining).toEqual([]);
     expect(unpaired.drift.unpaired).toEqual([BUTTON]);
     expect(assess(shifted, [entry("gone", BUTTON, [])]).problems).toEqual([]);
+  });
+
+  it("(f) rejects what Nova changes on an element that only the target leaves to Nova", () => {
+    const assessment = assess({
+      inTarget: { [BUTTON]: { marked: true, style: { "min-height": "20px" } } },
+    });
+    expect(assessment.problems).toEqual([
+      `Nova's change cannot be judged on the target: ${BUTTON} min-height: 24px / 20px.`,
+    ]);
+    expect(assessment.remaining).toEqual([]);
   });
 
   it("(f) rejects what Nova changes in a property the target does not record", () => {
@@ -408,6 +455,33 @@ describe("assessTarget", () => {
     expect(
       assess({ novaDeclared: new Map([[SIDEBAR, new Set(["padding-right"])]]) }).novaNew,
     ).toEqual([]);
+  });
+
+  it("reports what the restore changes where nothing compares it with Proton, without failing", () => {
+    const assessment = assess({
+      inTarget: {
+        "#new-button": { style: { "min-height": "4px" } },
+        [SIDEBAR]: { style: { "padding-left": "0px", "anchor-name": "--a" } },
+      },
+      inRestored: {
+        "#new-button": { style: { "min-height": "0px" } },
+        [SIDEBAR]: { style: { "padding-left": "0px", "anchor-name": "--b" } },
+      },
+      spec: {
+        nova: { hints: { [BUTTON]: "toolbarbutton[data-l10n-id=back]" } },
+        target: { hints: { [BUTTON]: "toolbarbutton[data-l10n-id=split]" } },
+      },
+    });
+    expect(assessment.problems).toEqual([
+      `Nova's change cannot be judged on the target: ${BUTTON} min-height: 24px / 20px.`,
+    ]);
+    expect(assessment.restoredUnjudged).toEqual([
+      { key: SIDEBAR, name: "anchor-name", a: "--a", b: "--b" },
+      { key: BUTTON, name: "min-height", a: "20px", b: "24px" },
+      { key: "#new-button", name: "min-height", a: "4px", b: "0px" },
+    ]);
+    // What the restore changes on elements and properties Proton has is judged, not listed.
+    expect(assess().restoredUnjudged).toEqual([]);
   });
 
   it("passes token differences across the builds, and reports them", () => {

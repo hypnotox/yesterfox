@@ -80,6 +80,14 @@ export interface TargetAssessment {
   readonly drift: Drift;
   /** What the restore puts back to Proton's value where the target had drifted, as differences between the target without and with it. */
   readonly putBackOverDrift: readonly Difference[];
+  /**
+   * What the restore changes on the target where nothing compares it with
+   * Proton: outside the parts left to Nova, on elements Proton lacks or that
+   * cannot be paired, or in properties Proton lacks; as elements' own
+   * differences between the target without and with it. Reported, never a
+   * problem, for a hand review and as evidence for `gone` entries.
+   */
+  readonly restoredUnjudged: readonly Difference[];
   /** Tokens that differ between Proton and the target with the restore, as elements' own differences; reported, never a problem. */
   readonly tokensOffProton: readonly Difference[];
   readonly problems: readonly string[];
@@ -111,10 +119,11 @@ const DRIFT_KEYS_SHOWN = 5;
  * - (c) inside those parts, the restore changes only what follows from the
  *   surroundings (`reachedIntoParts`);
  * - (d) A∩S is empty, apart from accepted `notRestored` entries;
- * - (e) A∩E minus S is empty, apart from origins that follow a box;
+ * - (e) A∩E minus S is empty, apart from origins that follow a box the
+ *   restore resizes;
  * - (f) every (key, property) of S can be judged on the target: the key is
- *   in both target captures and paired, and the target has the property,
- *   apart from accepted `gone` entries;
+ *   in both target captures, paired, and not left to Nova there, and the
+ *   target has the property, apart from accepted `gone` entries;
  * - (g) every `known` difference is in S, differs between Proton and the
  *   target, and is put back, on a key present and paired;
  * - (h) all four captures have one window size;
@@ -151,11 +160,16 @@ export function assessTarget(
   const id = (d: Pick<Difference, "key" | "name">) => `${d.key}\n${d.name}`;
   const ids = (differences: readonly Difference[]) => new Set(differences.map(id));
 
-  const leftToNova = new Set(
-    [proton, nova, target, targetRestored].flatMap((capture) =>
-      capture.elements.filter((element) => element.marked).map((element) => element.key),
-    ),
-  );
+  const marked = (...captures: Capture[]) =>
+    new Set(
+      captures.flatMap((capture) =>
+        capture.elements.filter((element) => element.marked).map((element) => element.key),
+      ),
+    );
+  const leftToNova = marked(proton, nova, target, targetRestored);
+  // S leaves out only what 161 leaves to Nova: what Nova changes on an
+  // element that only the target marks is unjudged (f), not out of scope.
+  const leftToNovaIn161 = marked(proton, nova);
   const elsewhere = (d: Difference) => !leftToNova.has(d.key);
   const pairing = unpairedAcrossBuilds(nova, target);
   const paired = (d: Difference) => !pairing.keys.has(d.key);
@@ -222,7 +236,9 @@ export function assessTarget(
     );
   }
 
-  const scope = compareCaptures(proton, nova).differences.filter(standard);
+  const scope = compareCaptures(proton, nova).differences.filter(
+    (d) => !isTokenValue(d) && !leftToNovaIn161.has(d.key),
+  );
   const inScope = ids(scope);
   const driftComparison = compareCaptures(nova, target);
   const drifted = driftComparison.differences.filter((d) => standard(d) && paired(d));
@@ -260,11 +276,19 @@ export function assessTarget(
   }
 
   // (e) What the restore changes and Nova had not, where it is not
-  // Proton's. Putting Proton's value back over drift is not one.
+  // Proton's. Putting Proton's value back over drift is not one. An origin
+  // follows its box where the box's size differs from Proton's and the
+  // restore resizes it, in either dimension: a box that only drifted does
+  // not explain an origin the restore changes.
   const touched = stillDiffers.filter((d) => inRestored.has(id(d)) && !inScope.has(id(d)));
-  const resized = new Set(
-    stillDiffers.filter((d) => d.name === "box.width" || d.name === "box.height").map((d) => d.key),
-  );
+  const sized = (differences: readonly Difference[]) =>
+    new Set(
+      differences
+        .filter((d) => d.name === "box.width" || d.name === "box.height")
+        .map((d) => d.key),
+    );
+  const [resizedFromProton, resizedByRestore] = [sized(stillDiffers), sized(restoredHere)];
+  const resized = new Set([...resizedFromProton].filter((key) => resizedByRestore.has(key)));
   const sideEffects = touched.filter((d) => !(FOLLOWS_BOX.includes(d.name) && resized.has(d.key)));
   if (sideEffects.length > 0) {
     object("The restore changes what Nova had not", [PROTON, TARGET_RESTORED], {
@@ -277,7 +301,11 @@ export function assessTarget(
   const [targetKeys, restoredKeys] = [keysOf(target), keysOf(targetRestored)];
   const targetNames = new Set<string>([...BOX_NAMES, ...target.properties]);
   const judgeable = (d: Difference) =>
-    targetKeys.has(d.key) && restoredKeys.has(d.key) && paired(d) && targetNames.has(d.name);
+    targetKeys.has(d.key) &&
+    restoredKeys.has(d.key) &&
+    paired(d) &&
+    !leftToNova.has(d.key) &&
+    targetNames.has(d.name);
   const unjudged = ownDifferences(
     { ...NOTHING, differences: scope.filter((d) => !judgeable(d)) },
     proton,
@@ -319,6 +347,13 @@ export function assessTarget(
     );
   }
 
+  // What the restore changes where A cannot see it, so that no rule judges it.
+  const protonKeys = keysOf(proton);
+  const protonNames = new Set<string>([...BOX_NAMES, ...proton.properties]);
+  const restoredUnjudged = ownDifferences({ ...NOTHING, differences: restoredHere }, target).filter(
+    (d) => !paired(d) || !protonKeys.has(d.key) || !protonNames.has(d.name),
+  );
+
   const elsewhereKey = (key: string) => !leftToNova.has(key);
   return {
     scope,
@@ -339,6 +374,7 @@ export function assessTarget(
     putBackOverDrift: restoredHere.filter(
       (d) => paired(d) && inDrift.has(id(d)) && !inAfter.has(id(d)),
     ),
+    restoredUnjudged,
     tokensOffProton: ownDifferences(
       {
         ...NOTHING,

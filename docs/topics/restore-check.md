@@ -8,12 +8,14 @@ paths:
   - 'src/verify/icons.ts'
   - 'src/verify/accepted.ts'
   - 'src/verify/discovery.ts'
+  - 'src/verify/target.ts'
   - 'src/verify-restore.ts'
   - 'tests/verify/restore.test.ts'
   - 'tests/verify/loaded.test.ts'
   - 'tests/verify/icons.test.ts'
   - 'tests/verify/accepted.test.ts'
   - 'tests/verify/discovery.test.ts'
+  - 'tests/verify/target.test.ts'
 ---
 
 # Restore check
@@ -78,6 +80,41 @@ In 162.0 on Linux (local run, 2026-12-09) it listed:
 - One kind of element gone, `split-view-footer`, named by 7 of 161's selectors that the restore may write; 162.0 has an `address-footer` there.
 
 Windows and macOS are to be read from the Reference run. Tried in the unit test: with Nova's declaration taken out of 161's sheets, so that the restore no longer undoes it, discovery lists the target's copy of it.
+
+## On a target
+
+`assessTarget` in `src/verify/target.ts` judges the restore derived from 161 on a later build, the target, from four captures of one scene and state: Proton and Nova of 161, and the target without and with the restore ([later targets](../decisions/later-targets.md)). `npm run verify:restore` does not run it yet ([roadmap](../roadmap.md)). It compares standard properties and boxes outside the parts left to Nova, as sets of element key and property:
+
+- S, what Nova changes: Proton against Nova, both of 161, outside the parts that 161 leaves to Nova;
+- D, drift: Nova against the target;
+- A, what still differs: Proton against the target with the restore;
+- E, what the restore changes: the target without and with it.
+
+Keys that may name different elements in the two builds (`unpairedAcrossBuilds`, [measurement](measurement.md)) are never compared across them. The check fails where:
+
+- **(a)** the restore adds or removes an element or property on the target;
+- **(b)** inside a part left to Nova, a token differs from the target's;
+- **(c)** inside such a part, the restore changes more than follows from the surroundings, as on 161 but against the target;
+- **(d)** something in A∩S is not taken by a `notRestored` entry: the restore does not put back what Nova changes;
+- **(e)** something is in A∩E but not in S: the restore changes what Nova had not, to a value that is not Proton's. A `perspective-origin` or `transform-origin` is not one where the element's box size differs both between Proton and the target with the restore and between the target without and with it: it follows the box, which is judged by itself. A box that only drifted does not explain an origin that the restore changes. Putting Proton's value back over drift is not one either;
+- **(f)** something in S cannot be judged on the target and no `gone` entry takes it: its element is missing from either target capture, cannot be paired, or is marked as left to Nova only in the target, or the target does not record the property;
+- **(g)** a known difference of `RESTORED_IN` is missing on the target or unpaired, is not in S, has the same value on Proton and the target, or is not put back; or where the sentinel names Proton's value, the target with the restore has another;
+- **(h)** the four captures have different window sizes;
+- **(i)** Proton or Nova has marked parts and either target capture has none, so the mark no longer finds them;
+- **(j)** drift is Nova-new: it is in D∩A, not in S or E, on a property that a target rule under a Nova-on condition sets on that element (`novaDeclared`, which the caller supplies), and no `novaNew` entry takes it. This is a problem when `gateNovaNew` is on, which it is unless the caller turns it off ([later targets](../decisions/later-targets.md)); either way such drift is returned, and `novaNew` entries are asked about, so the stale rule holds for them.
+
+It reports, without failing: drift (D grouped by property and both values, with counts and the first keys; elements and properties only one build has; the unpaired keys, resized groups, and retagged ids), what the restore puts back to Proton's value over drift (E∩D minus A), what the restore changes where nothing compares it with Proton (E on elements outside the parts left to Nova that Proton lacks or that cannot be paired, or in properties Proton lacks: `restoredUnjudged`, for a hand review and as evidence for `gone` entries), and tokens that differ between Proton and the target with the restore. Two requirements of the check on 161 are left out on purpose. The target with the restore may have other elements and properties than Proton, since the target adds and removes its own; what Nova changes on them is unjudged (f). And its tokens may differ from Proton's: tokens are compared only within the reference build ([verification by measurement](../decisions/measured-verification.md)), where the same restore's tokens are checked.
+
+Tried with unit tests (`tests/verify/target.test.ts`): each rule has a case, and each of 26 changes to the code that removes or weakens a rule or a report fails at least one of them. Replayed on Linux captures of 161.0 and 162.0 in the four scenes (2026-12-09, default state; compact and dark from an earlier set of captures agree), the restore derived from 161 fails on 162.0 with:
+
+- (b) in every scene: inside the URL bar's results, the restore states 161's Nova values for the 16 `--tab-group-*-invert` and `--tab-group-*-text-invert` tokens, which 162.0 changed;
+- (d) with the sidebar open: `#sidebar`, `#sidebar-box/stack:1`, `#sidebar-panel-header`, and its `>>/div:1`, 8 px wider; in split view: the notification's icon box `div:1` and its `img:1`, whose entries name only 161.0, and the two text spans;
+- (f) in every scene: the tab-group editor's colour swatches, which the 162.0 captures do not have under 161's keys; in split view also the notification's button and the split-view footers, missing in the same way;
+- no side effects (e) in any of the twelve scenes and states.
+
+In split view, in each of the three states, the restore also changes 51 values on 162.0's elements that replace those (f) names, which no rule judges (`restoredUnjudged`): the notification's `moz-button:1` and its shadow tree (it widens from 89 to 97 px, and its corner radius, padding, and border colours change), and the `address-footer:1` subtrees (corner radius 12 to 8 px, and a 1 px shift).
+
+Without the property part of the restore, (d) fails in every scene and so does the page shadow (g). With `novaDeclared` filled by hand for `#sidebar-box` from 162.0's `sidebar.css:845-849`, (j) fails on its `padding-left` with the sidebar open. The unpairing changes no problem in this replay: the keys it unpairs, the window's stylesheet links from the inserted one on and a link in the private-browsing panel, are not in S; without it, their drift counts as paired.
 
 ## Accepted differences
 

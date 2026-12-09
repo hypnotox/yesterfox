@@ -115,7 +115,7 @@ export function applies(entry: Accepted, where: Where): boolean {
 }
 
 /** Whether `key` is `root` or inside it, through a child `/`, a shadow tree `>>`, or a pseudo-element `::`. */
-function isWithin(key: string, root: string): boolean {
+export function isWithin(key: string, root: string): boolean {
   if (!key.startsWith(root)) return false;
   const rest = key.slice(root.length);
   return rest === "" || rest.startsWith("/") || rest.startsWith(">>") || rest.startsWith("::");

@@ -1,7 +1,11 @@
-// What a restore does, judged on the reference build, where Nova is the only
-// thing that differs from Proton.
+// What a restore does to the reference build, which must be nothing (the
+// No-op), and what the checks of a restore share: the known differences of
+// each scene, the parts left to Nova, and how a problem is told.
+// `assessRestore`, the older check of 161 with Nova, stays until
+// `verify-restore.ts` judges with `assessDirect` instead.
 
-import type { Capture } from "../capture/model.ts";
+import { BOX_NAMES, type Capture } from "../capture/model.ts";
+import { inEffect } from "../compare/across.ts";
 import {
   type Comparison,
   compareCaptures,
@@ -9,6 +13,7 @@ import {
   isEmpty,
   ownDifferences,
 } from "../compare/compare.ts";
+import type { Pinned } from "./accepted.ts";
 import {
   CLOSE_BUTTON_HEIGHT,
   PAGE_SHADOW,
@@ -82,6 +87,8 @@ export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "transform-origin",
 ];
 
+// The four-capture check of 161 with Nova that `verify-restore.ts` still
+// runs; `assessNoOp` and `assessDirect` (direct.ts) replace it there.
 export interface RestoreEvidence {
   readonly proton: Capture;
   readonly nova: Capture;
@@ -252,6 +259,115 @@ export function assessRestore(
 }
 
 /**
+ * A difference between Proton and a capture with the restore that no user
+ * sees, let pass in the No-op and in the comparison with the target alike
+ * while the element is `display: none` in both captures. It is the owner's
+ * exception (2026-12-09), not a claim to users, so it is never published;
+ * the values are pinned, so that another change of the property still fails.
+ */
+export interface Unseen {
+  readonly key: string;
+  readonly name: string;
+  readonly values: Pinned;
+  /** Exact pinned versions of the target whose restore makes the difference. */
+  readonly versions: readonly string[];
+  readonly reason: string;
+  /** Where it was measured or what causes it: a report artifact, or a file and line. */
+  readonly evidence: string;
+}
+
+export const UNSEEN: readonly Unseen[] = [];
+
+/**
+ * The row of `rows` that takes a difference between `proton` (`a`) and
+ * `restored` (`b`): one with the difference's key, property and both values,
+ * on an element that is `display: none` in both captures; undefined if none
+ * does.
+ */
+export function unseenIn(
+  rows: readonly Unseen[],
+  proton: Capture,
+  restored: Capture,
+): (difference: Difference) => Unseen | undefined {
+  const [inProton, inRestored] = [reader(proton), reader(restored)];
+  return (d) => {
+    const row = rows.find(
+      (r) =>
+        r.key === d.key &&
+        r.name === d.name &&
+        r.values.proton === d.a &&
+        r.values.restored === d.b,
+    );
+    if (!row) return undefined;
+    const hidden = [inProton, inRestored].every((read) => read(d.key, "display") === "none");
+    return hidden ? row : undefined;
+  };
+}
+
+/**
+ * Every row of `rows` in effect for `version` that took nothing in a run:
+ * the difference is gone, or shows now, and the row no longer says what is
+ * true.
+ */
+export function staleUnseen(
+  rows: readonly Unseen[],
+  version: string,
+  used: ReadonlySet<Unseen>,
+): string[] {
+  return inEffect(rows, version)
+    .filter((row) => !used.has(row))
+    .map(
+      (row) =>
+        `The exception for ${row.key} ${row.name}, ${row.values.proton} on Proton and ${row.values.restored} with the restore while hidden, took nothing.`,
+    );
+}
+
+export interface NoOp {
+  /** What the restore changes on Proton outside the parts left to Nova, `unseen` rows included. */
+  readonly changed: Comparison;
+  readonly problems: readonly string[];
+  readonly evidence: readonly Evidence[];
+  /** The `unseen` rows that took a difference. */
+  readonly usedUnseen: readonly Unseen[];
+}
+
+/**
+ * The No-op: Proton with the restore (`protonRestored`) must be Proton, in
+ * elements, properties, standard values, boxes and tokens alike. No accepted
+ * difference applies; only a row of `unseen` takes a difference, on an
+ * element hidden in both captures. Differences on the elements of the parts
+ * left to Nova (`leftToNova`) are not judged: the restore gives them Nova's
+ * tokens, which under Proton's rules no user sees. Elements and properties
+ * only one capture has are judged everywhere, since a stylesheet adds and
+ * removes none of them.
+ */
+export function assessNoOp(
+  proton: Capture,
+  protonRestored: Capture,
+  leftToNova: ReadonlySet<string>,
+  unseen: readonly Unseen[] = [],
+): NoOp {
+  const { problems, evidence, object } = objections();
+  const onProton = compareCaptures(proton, protonRestored);
+  const changed = {
+    ...onProton,
+    differences: onProton.differences.filter((d) => !leftToNova.has(d.key)),
+  };
+  const takes = unseenIn(unseen, proton, protonRestored);
+  const usedUnseen = new Set<Unseen>();
+  const notUnseen = changed.differences.filter((d) => {
+    const row = takes(d);
+    if (row) usedUnseen.add(row);
+    return row === undefined;
+  });
+  const objected = { ...changed, differences: notUnseen };
+  if (!isEmpty(objected)) {
+    object("The restore changes Proton itself", ["Proton", "Proton with the restore"], objected);
+  }
+  return { changed, problems, evidence, usedUnseen: [...usedUnseen] };
+}
+
+/**
  * Of what the restore changes on a design inside the parts of the window
  * left to Nova (`onBase`, from `base` without the restore to `base` with it),
  * the elements' own differences in standard properties and boxes that do not
@@ -286,6 +402,22 @@ export function reachedIntoParts(
       !FOLLOWS_SURROUNDINGS.includes(d.name) &&
       !followsColour(d),
   );
+}
+
+/** The value a capture has for a key and a property or box name; undefined if it has not that element or property. */
+export type Read = (key: string, name: string) => string | undefined;
+
+export function reader(capture: Capture): Read {
+  const elements = new Map(capture.elements.map((element) => [element.key, element]));
+  const properties = new Map(capture.properties.map((name, index) => [name, index]));
+  return (key, name) => {
+    const element = elements.get(key);
+    if (!element) return undefined;
+    const box = (BOX_NAMES as readonly string[]).indexOf(name);
+    if (box >= 0) return element.box.length === 0 ? undefined : String(element.box[box]);
+    const index = properties.get(name);
+    return index === undefined ? undefined : capture.values[element.style[index] as number];
+  };
 }
 
 export interface Objections {

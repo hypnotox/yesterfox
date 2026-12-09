@@ -1,13 +1,27 @@
 // Guards on the measuring instrument itself. Every later check is of the
 // form "this comparison is empty", which an instrument that measures nothing
-// also satisfies. These establish, on the pinned reference build, that it
-// measures something, measures it repeatably, and still sees everything.
+// also satisfies. These establish, on the pinned reference build and against
+// the pinned target, that it measures something, measures it repeatably, and
+// still sees everything, and that what a comparison across the two builds
+// leaves out as the same thing under another name is so in both builds.
 
 import type { Capture } from "../capture/model.ts";
+import { compareAcrossBuilds, inEffect, type Known, type Used } from "../compare/across.ts";
 import { type Comparison, compareCaptures, isEmpty } from "../compare/compare.ts";
 import type { BuildPin } from "../firefox/pins.ts";
+import {
+  checkRenames,
+  type Declaration,
+  KNOWN,
+  type Reading,
+  renameDeclarations,
+  staleRenames,
+} from "./renames.ts";
 
-/** A difference that Nova is known to make against Proton, in every state and on every system. */
+/**
+ * A difference that the target, Nova, is known to make against Proton in
+ * 161.0, in every state and on every system.
+ */
 export interface Sentinel {
   readonly what: string;
   readonly key: string;
@@ -61,12 +75,25 @@ export interface RecordedReference {
 export interface InstrumentEvidence {
   /** The version the reference build is pinned to. */
   readonly version: string;
+  /** The reference build with Proton, in the idle window. */
   readonly proton: Capture;
   /** A second, independent capture of the same state as `proton`. */
   readonly protonAgain: Capture;
-  /** The same build and state with Nova on. */
-  readonly nova: Capture;
+  /**
+   * The target build as it runs, in the same state and window; nothing if it
+   * could not be captured. Its version and window are `checkTargetBuild`'s.
+   */
+  readonly target: Capture | undefined;
   readonly recorded: RecordedReference | undefined;
+}
+
+/**
+ * How Proton in the reference build and the target differ: a comparison
+ * across the builds with `known` left out and no moved URLs, since nothing
+ * here has located the icons.
+ */
+export function targetScope(proton: Capture, target: Capture, known: Known = KNOWN) {
+  return compareAcrossBuilds(proton, target, known, []);
 }
 
 export function elementKeys(capture: Capture): string[] {
@@ -75,10 +102,10 @@ export function elementKeys(capture: Capture): string[] {
 
 /** Returns what is wrong with the instrument; nothing if it can be relied on. */
 export function checkInstrument(evidence: InstrumentEvidence): string[] {
-  const { version, proton, protonAgain, nova, recorded } = evidence;
+  const { version, proton, protonAgain, target, recorded } = evidence;
   const problems: string[] = [];
 
-  for (const [name, capture] of Object.entries({ proton, protonAgain, nova })) {
+  for (const [name, capture] of Object.entries({ proton, protonAgain })) {
     if (capture.firefox.version !== version) {
       problems.push(`Expected Firefox ${version}; ${name} is ${capture.firefox.version}.`);
     }
@@ -91,20 +118,7 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
   }
 
   problems.push(...checkRepeatable(proton, protonAgain));
-
-  const scope = compareCaptures(proton, nova);
-  for (const sentinel of SENTINELS) {
-    const seen = scope.differences.find((d) => d.key === sentinel.key && d.name === sentinel.name);
-    const asKnown =
-      seen !== undefined &&
-      (sentinel.proton === undefined || seen.a === sentinel.proton) &&
-      (sentinel.nova === undefined || seen.b === sentinel.nova);
-    if (!asKnown) {
-      const expected = `${sentinel.proton ?? "one value"} to ${sentinel.nova ?? "another"}`;
-      const got = seen ? `${seen.a} to ${seen.b}` : "no difference";
-      problems.push(`Nova should change the ${sentinel.what} from ${expected}; measured ${got}.`);
-    }
-  }
+  problems.push(...checkSentinels(version, proton, target));
 
   if (recorded === undefined) {
     problems.push("Nothing is recorded about the reference build on this system.");
@@ -115,6 +129,71 @@ export function checkInstrument(evidence: InstrumentEvidence): string[] {
     );
   }
   return problems;
+}
+
+/**
+ * Requires that the target differs from Proton in each sentinel, as known
+ * where the sentinel names values, compared across the builds
+ * (`targetScope`). A target of the reference build's version would pass on
+ * 161 with Nova on, which is not what is measured, so it is refused.
+ */
+function checkSentinels(version: string, proton: Capture, target: Capture | undefined): string[] {
+  if (target === undefined) {
+    return ["The target was not captured, so its known differences were not looked for."];
+  }
+  const where = target.firefox.version;
+  if (where === version) {
+    return [`The target is of the reference build's version, ${version}.`];
+  }
+  const { comparison, unpaired } = targetScope(proton, target);
+  return SENTINELS.flatMap((sentinel) => {
+    if (unpaired.keys.has(sentinel.key)) {
+      return [
+        `${where} should change the ${sentinel.what}, but its key ${sentinel.key} may name another element in ${where} than in ${version}.`,
+      ];
+    }
+    const seen = comparison.differences.find(
+      (d) => d.key === sentinel.key && d.name === sentinel.name,
+    );
+    const asKnown =
+      seen !== undefined &&
+      (sentinel.proton === undefined || seen.a === sentinel.proton) &&
+      (sentinel.nova === undefined || seen.b === sentinel.nova);
+    if (asKnown) return [];
+    const expected = `${sentinel.proton ?? "one value"} to ${sentinel.nova ?? "another"}`;
+    const got = seen ? `${seen.a} to ${seen.b}` : "no difference";
+    return [`${where} should change the ${sentinel.what} from ${expected}; measured ${got}.`];
+  });
+}
+
+/**
+ * What to ask a browser of each build about the known changes for the
+ * target's `version`, with `renameProbe`.
+ */
+export function knownQuestions(version: string, known: Known = KNOWN): Declaration[] {
+  return renameDeclarations(inEffect(known.values, version));
+}
+
+/** What the reference build and the target made of `knownQuestions`, and what the run's comparisons across them left out. */
+export interface KnownEvidence {
+  /** The target's version. */
+  readonly version: string;
+  readonly reference: readonly Reading[];
+  readonly target: readonly Reading[];
+  readonly used: readonly Used[];
+}
+
+/**
+ * Returns in what the known changes for the target's version are not so:
+ * a rename that the builds do not bear out (`checkRenames`), and a row that
+ * no comparison of the run used (`staleRenames`). Nothing if they hold.
+ */
+export function checkKnown(evidence: KnownEvidence, known: Known = KNOWN): string[] {
+  const { version, reference, target, used } = evidence;
+  return [
+    ...checkRenames(inEffect(known.values, version), reference, target),
+    ...staleRenames(known, version, used),
+  ];
 }
 
 /**
@@ -129,8 +208,9 @@ export function checkRepeatable(first: Capture, second: Capture, design = "Proto
 /**
  * Returns what shows that a capture is not of the target build pinned, in a
  * window of the size Proton's capture of the reference build has; nothing if
- * it is. No lists are recorded for a target, so this and repeatability are
- * all that is asked of its captures here.
+ * it is. No lists are recorded for a target, so this, repeatability, and
+ * the sentinels in the idle window (`checkInstrument`) are all that is
+ * asked of its captures here.
  */
 export function checkTargetBuild(capture: Capture, pin: BuildPin, proton: Capture): string[] {
   const problems: string[] = [];

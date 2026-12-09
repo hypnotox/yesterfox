@@ -3,12 +3,14 @@ name: Reference
 # On each supported system, with the pinned Firefox reference build (161.0)
 # and the pinned target build (162.0):
 #
-# - Checks the measuring instrument: repeat captures must agree, Nova must
-#   differ from Proton in known places, and Proton's elements and properties
-#   must be exactly the recorded ones. Of the target it checks the version,
-#   the window size, and that every scene comes out the same each time.
-# - Generates the restore from the reference build's own stylesheets and
-#   checks what it does to that build.
+# - Checks the measuring instrument: repeat captures must agree, the target
+#   must differ from Proton in known places, and Proton's elements and
+#   properties must be exactly the recorded ones. Of the target it checks the
+#   version, the window size, and that every scene comes out the same each
+#   time.
+# - Generates the restore for the target from both builds' stylesheets and
+#   checks it: the target with it against Proton, and the reference build
+#   with it against itself.
 #
 # Each build is cached on its own, keyed on its version and hash, and saved
 # only once it is completely installed, so that a cancelled or failed job

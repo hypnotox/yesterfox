@@ -41,13 +41,6 @@ export interface NotRestored extends Claim {
   readonly values?: Pinned;
 }
 
-/** A Nova rule that only the target has changes the properties; goes with rule (j) of `assessTarget`. */
-export interface NovaNew extends Claim {
-  readonly kind: "novaNew";
-  readonly key: string;
-  readonly names: readonly string[];
-}
-
 /** Elements Proton has and the target has not, each root with everything inside it. */
 export interface Gone extends Claim {
   readonly kind: "gone";
@@ -66,7 +59,7 @@ export interface Added extends Claim {
   readonly restores?: readonly string[];
 }
 
-export type Accepted = NotRestored | NovaNew | Gone | Added;
+export type Accepted = NotRestored | Gone | Added;
 export type AcceptedKind = Accepted["kind"];
 
 /** What a check found: a difference, or for `gone` and `added` an element's key alone. */
@@ -104,7 +97,273 @@ export interface Use {
   readonly stale: readonly string[];
 }
 
-export const ACCEPTED: readonly Accepted[] = [];
+// What 162.0's restore leaves on Linux, from the reports of
+// `npm run verify:restore` on 2026-12-09 (out/restore/target-162.0/). The
+// Windows and macOS entries come only from those systems' Reference runs.
+const RUN_162_LINUX = "out/restore/target-162.0/ of npm run verify:restore on Linux, 2026-12-09";
+const SPLIT_VIEW = ["splitViewNotification"];
+const NOTIFICATION = "#tabpanel-1/box:1/vbox:1/notification-message:1";
+const NOTIFICATION_ICON = `${NOTIFICATION}>>/div:1/div:1`;
+const NOTIFICATION_ICON_WHAT =
+  "The icon of a notification bar sits at the top of the bar instead of beside its text.";
+const NOTIFICATION_ICON_REASON =
+  "162.0 places the box around the icon with a rule for the inside of the bar's shadow tree (`.icon-container` under `:host(.infobar)`, in its Nova block), and a user stylesheet cannot say 'inside this kind of element only'.";
+const NOTIFICATION_ICON_SOURCE = `chrome://global/content/elements/infobar.css:78-100 in 162.0; differences-splitViewNotification-*.json, ${RUN_162_LINUX}`;
+const NOTIFICATION_BUTTON_WHAT =
+  "The buttons of a notification bar are Firefox 162.0's new buttons, smaller than Proton's.";
+const NOTIFICATION_BUTTON_REASON =
+  "162.0 builds the bar's buttons as `moz-button`, whose inside is a shadow tree of its own, in place of Proton's `button`; the restore takes Nova's look off the new button, but cannot make it Proton's, so the box that holds it is 26 px high where Proton's is 38 px, and sits 6 px lower.";
+const NOTIFICATION_BUTTON_SPANS = [
+  `${NOTIFICATION}/span:1`,
+  `${NOTIFICATION}>>/div:1/div:2/span:1`,
+];
+
+/** A `notRestored` entry on Linux in split view, for 162.0, with its values pinned. */
+const pinnedInSplitView = (
+  key: string,
+  name: string,
+  proton: string,
+  restored: string,
+  what: string,
+  reason: string,
+  evidence: string,
+): Accepted => ({
+  kind: "notRestored",
+  key,
+  names: [name],
+  values: { proton, restored },
+  systems: ["linux"],
+  versions: ["162.0"],
+  scenes: SPLIT_VIEW,
+  what,
+  reason,
+  evidence,
+});
+
+export const ACCEPTED: readonly Accepted[] = [
+  // The notification bar's icon, by the rule inside its shadow tree; its
+  // box sits higher in the default and dark states than in compact.
+  pinnedInSplitView(
+    NOTIFICATION_ICON,
+    "align-self",
+    "auto",
+    "flex-start",
+    NOTIFICATION_ICON_WHAT,
+    NOTIFICATION_ICON_REASON,
+    NOTIFICATION_ICON_SOURCE,
+  ),
+  ...[NOTIFICATION_ICON, `${NOTIFICATION_ICON}/img:1`].flatMap((key) =>
+    [
+      ["116", "99"],
+      ["103", "86"],
+    ].map(([proton = "", restored = ""]) =>
+      pinnedInSplitView(
+        key,
+        "box.y",
+        proton,
+        restored,
+        NOTIFICATION_ICON_WHAT,
+        NOTIFICATION_ICON_REASON,
+        `${NOTIFICATION_ICON_SOURCE}: ${proton} px on Proton and ${restored} px with the restore in the ${proton === "103" ? "compact state" : "default and dark states"}`,
+      ),
+    ),
+  ),
+  // The notification bar's button, rebuilt: Proton's is gone, 162.0's is
+  // added, and the text beside it follows its height.
+  {
+    kind: "gone",
+    keys: [`${NOTIFICATION}/span:1/button:1`],
+    systems: ["linux"],
+    versions: ["162.0"],
+    scenes: SPLIT_VIEW,
+    what: NOTIFICATION_BUTTON_WHAT,
+    reason: NOTIFICATION_BUTTON_REASON,
+    evidence: `structure-splitViewNotification-*.json, ${RUN_162_LINUX}`,
+  },
+  {
+    kind: "added",
+    keys: [`${NOTIFICATION}/span:1/moz-button:1`],
+    // What the restore changes on the new button: it undoes Nova's rules for
+    // `moz-button`, which round it into a pill with a border and no fill.
+    restores: [
+      "width",
+      "background-color",
+      "border-top-color",
+      "border-right-color",
+      "border-bottom-color",
+      "border-left-color",
+      "border-top-left-radius",
+      "border-top-right-radius",
+      "border-bottom-right-radius",
+      "border-bottom-left-radius",
+      "padding-left",
+      "padding-right",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    scenes: SPLIT_VIEW,
+    what: NOTIFICATION_BUTTON_WHAT,
+    reason: NOTIFICATION_BUTTON_REASON,
+    evidence: `structure-splitViewNotification-*.json (restoredOnAdded: radius 24 px to 8 px, padding 12 px to 16 px, a fill instead of a border), ${RUN_162_LINUX}`,
+  },
+  ...NOTIFICATION_BUTTON_SPANS.flatMap((key) => [
+    pinnedInSplitView(
+      key,
+      "height",
+      "38px",
+      "26px",
+      NOTIFICATION_BUTTON_WHAT,
+      NOTIFICATION_BUTTON_REASON,
+      `differences-splitViewNotification-*.json, ${RUN_162_LINUX}`,
+    ),
+    pinnedInSplitView(
+      key,
+      "box.height",
+      "38",
+      "26",
+      NOTIFICATION_BUTTON_WHAT,
+      NOTIFICATION_BUTTON_REASON,
+      `differences-splitViewNotification-*.json, ${RUN_162_LINUX}`,
+    ),
+    ...[
+      ["105", "111"],
+      ["92", "98"],
+    ].map(([proton = "", restored = ""]) =>
+      pinnedInSplitView(
+        key,
+        "box.y",
+        proton,
+        restored,
+        NOTIFICATION_BUTTON_WHAT,
+        NOTIFICATION_BUTTON_REASON,
+        `differences-splitViewNotification-*.json: ${proton} px on Proton and ${restored} px with the restore in the ${proton === "92" ? "compact state" : "default and dark states"}, ${RUN_162_LINUX}`,
+      ),
+    ),
+  ]),
+  // The footer of each page in split view, renamed and rebuilt.
+  {
+    kind: "gone",
+    keys: [
+      "#tabpanel-1/box:1/stack:1/split-view-footer:1",
+      "#tabpanel-2/box:1/stack:1/split-view-footer:1",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    scenes: SPLIT_VIEW,
+    what: "In split view, the bar with a page's address at the foot of the page is Firefox 162.0's new one.",
+    reason:
+      "162.0 replaces Proton's `split-view-footer` with an `address-footer` element; the restore styles the new one but cannot bring back the old.",
+    evidence: `structure-splitViewNotification-*.json, ${RUN_162_LINUX}`,
+  },
+  {
+    kind: "added",
+    keys: [
+      "#tabpanel-1/box:1/stack:1/address-footer:1",
+      "#tabpanel-2/box:1/stack:1/address-footer:1",
+    ],
+    // Its corners, the colour of its warning icon, and where it sits, as
+    // the restore states them over Nova's.
+    restores: [
+      "border-top-left-radius",
+      "border-bottom-right-radius",
+      "stroke",
+      "top",
+      "bottom",
+      "left",
+      "right",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    scenes: SPLIT_VIEW,
+    what: "In split view, the bar with a page's address at the foot of the page is Firefox 162.0's new one.",
+    reason:
+      "162.0 replaces Proton's `split-view-footer` with an `address-footer` element; the restore styles the new one but cannot bring back the old.",
+    evidence: `structure-splitViewNotification-*.json (restoredOnAdded: corners 12 px to 8 px, the warning icon's colour, and a 1 px shift, which shows in top only in the compact state), ${RUN_162_LINUX}`,
+  },
+  // Closed panels whose elements 162.0 built anew.
+  {
+    kind: "gone",
+    keys: [
+      "#tab-group-properties-and-actions/div:1",
+      ...["blue", "purple", "cyan", "orange", "yellow", "pink", "green", "gray", "red"].map(
+        (colour) => `#tab-group-editor-swatch-${colour}`,
+      ),
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "The colour swatches of the tab group editor are Firefox 162.0's new ones.",
+    reason:
+      "162.0 builds the swatches anew, as a `moz-visual-picker`, only when the editor first opens, in place of Proton's radio buttons and their labels; a stylesheet cannot bring the old elements back.",
+    evidence: `structure-*.json in every scene and state, ${RUN_162_LINUX}; chrome://browser/content/tabbrowser/tabgroup-menu.mjs:752-797 in 162.0`,
+  },
+  {
+    kind: "added",
+    keys: ["#tab-group-editor-swatches-placeholder"],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "The colour swatches of the tab group editor are Firefox 162.0's new ones.",
+    reason:
+      "162.0 builds the swatches anew, as a `moz-visual-picker`, only when the editor first opens, in place of Proton's radio buttons and their labels; a stylesheet cannot bring the old elements back.",
+    evidence: `structure-*.json in every scene and state, ${RUN_162_LINUX}; chrome://browser/content/tabbrowser/tabgroup-menu.mjs:752-797 in 162.0`,
+  },
+  {
+    kind: "gone",
+    keys: [
+      "#downloadsPanel-blockedSubview-unblockButton/hbox:1",
+      "#downloadsPanel-blockedSubview-deleteButton/hbox:1",
+      "#downloadsPanel-privateBrowsing/moz-button-group:1/button:1",
+      "#downloadsPanel-privateBrowsing/moz-button-group:1/button:2",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox 162.0's new buttons.",
+    reason:
+      "162.0 builds these buttons as `moz-button`, whose inside is a shadow tree of its own, in place of Proton's `button`; a stylesheet cannot bring the old elements back.",
+    evidence: `structure-*.json in every scene and state, ${RUN_162_LINUX}; chrome://browser/content/browser.xhtml:3893-3924 in 162.0`,
+  },
+  {
+    kind: "added",
+    keys: [
+      "#downloadsPanel-blockedSubview-unblockButton>>#main-button",
+      "#downloadsPanel-blockedSubview-deleteButton>>#main-button",
+      "#downloadsPanel-privateBrowsing-deleteButton",
+      "#downloadsPanel-privateBrowsing-acceptButton",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox 162.0's new buttons.",
+    reason:
+      "162.0 builds these buttons as `moz-button`, whose inside is a shadow tree of its own, in place of Proton's `button`; a stylesheet cannot bring the old elements back.",
+    evidence: `structure-*.json in every scene and state, ${RUN_162_LINUX}; chrome://browser/content/browser.xhtml:3893-3924 in 162.0`,
+  },
+  {
+    kind: "added",
+    keys: [
+      "#menu_widgetsSidebar",
+      "#sidebar-history-context-delete-card",
+      "#sidebar-history-context-forget-card-site",
+    ],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "Menu items that Firefox 162.0 adds are there: one in the View menu's list of sidebars, and two in the context menu of the history sidebar.",
+    reason:
+      "They are new features of 162.0, not part of the look; a restore of the look leaves them, and the restore does not change them.",
+    evidence: `structure-*.json in every scene and state, ${RUN_162_LINUX}; chrome://browser/content/browser.xhtml:1111-1114 and chrome://browser/content/sidebar/browser-sidebar.js:285 in 162.0`,
+  },
+  // A file 162.0 redrew without a switch between the designs, which the
+  // restore leaves (rule (vi) of the icons).
+  {
+    kind: "notRestored",
+    key: "chrome://global/skin/icons/pdf.svg",
+    names: ["drawing"],
+    systems: ["linux"],
+    versions: ["162.0"],
+    what: "The icon of a PDF file is Firefox 162.0's new drawing.",
+    reason:
+      "162.0 redrew the file in place, with no drawing of Proton's left in it to show, and the restore draws icons only from what their files hold.",
+    evidence: `icons-target.json (drift), ${RUN_162_LINUX}; chrome://global/skin/icons/pdf.svg in 161.0 and 162.0`,
+  },
+];
 
 export function applies(entry: Accepted, where: Where): boolean {
   return (
@@ -139,7 +398,7 @@ function slotOf(entry: Accepted, found: Found): string | undefined {
   }
   if (entry.key !== found.key || found.name === undefined) return undefined;
   if (!entry.names.includes(found.name)) return undefined;
-  const pin = entry.kind === "notRestored" ? entry.values : undefined;
+  const pin = entry.values;
   if (pin && (found.a !== pin.proton || found.b !== pin.restored)) return undefined;
   return found.name;
 }
@@ -296,7 +555,7 @@ function refusalsOf(entry: Accepted): readonly string[] {
   }
   if (entry.names.length === 0 || repeats(entry.names))
     found.push("names no property, or one twice.");
-  const pinned = entry.kind === "notRestored" && entry.values !== undefined;
+  const pinned = entry.values !== undefined;
   if (pinned && entry.names.length > 1) {
     found.push(
       `pins values for ${entry.names.length} properties; an entry with pinned values names one.`,

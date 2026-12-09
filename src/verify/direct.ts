@@ -2,8 +2,7 @@
 // Proton: 161 with Nova off, against the target with the restore
 // (docs/decisions/later-targets.md). Four captures of one scene and state go
 // in: Proton and Proton with the restore, which must be the same (the
-// No-op), and the target without and with the restore. It replaces the
-// four-capture gate of target.ts, which compares with 161 with Nova.
+// No-op), and the target without and with the restore.
 
 import { BOX_NAMES, type Capture } from "../capture/model.ts";
 import {

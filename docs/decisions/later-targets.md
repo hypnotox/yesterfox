@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). Partly in effect: the generator derives the restore from 162.0's own stylesheets with 161's Proton stated over them, but the restore check still judges 162.0 from four captures that include 161 with Nova. Both are being rebuilt for 162.0, the first target ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
+Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). On Linux that passes with the accepted differences and the one exception below (2026-12-09); Windows and macOS are to be read from the Reference run ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
 
 ## Context
 
@@ -43,7 +43,7 @@ Kept from 2026-11-28:
 ## Consequences
 
 - Each target needs its own probe of its stylesheets and its own restore, on every system ([derived restore](derived-restore.md)).
-- Drift that the restore puts back stays at 161: a later fix by Mozilla on an element the restore touches is overridden too. The generator lists the drift it states again, and whoever settles a target reads that list for it.
+- Drift that the restore puts back stays at 161: a later fix by Mozilla on an element the restore touches is overridden too. The generator lists the drift it states again (`alignment.protonLost.baseDrift` in `derivation.json`), and whoever settles a target reads that list for it. For 162.0 on Linux it holds 208 declarations (read 2026-12-09): 40 tab tokens and 27 of the tour's highlight, the mini-window button's icon, the tokens of `#more-actions-manage-settings`, and 161's rules for elements that 162.0 rebuilt and that no longer match there, such as the split-view footer and the tab-group editor's swatches; besides those, 161's values come back on panels and views that 162.0 changed and no scene shows, such as customize mode, the report-broken-site and translations panels, the unified extensions panel, and the trust panel's toggle. None of these shows a problem in the checked scenes.
 - The fill and 161's declarations are important user declarations, so they also beat a script's inline style on the same element.
 - The accepted list grows with each target, mostly by elements gone or added in closed panels.
 - With no capture of 161 with Nova, a fault of the generator shows only mixed with drift between the builds.

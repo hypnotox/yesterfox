@@ -205,58 +205,15 @@ const FOLDER = "yesterfox-icons";
 
 /**
  * The URL that a file in a folder of this machine is drawn by, served as
- * `resource://<host>/`: by default the host of `captureFiles`.
+ * `resource://<host>/`: by default the host a `Folder` has when it names none.
  */
 export const urlInFolder = (name: string, host: string = FOLDER) => `resource://${host}/${name}`;
-
-/**
- * Starts Firefox in the given state and draws the files of a folder, by the
- * names in it, as `captureIcons` does; pixels of each.
- */
-export async function captureFiles(
-  binary: string,
-  platform: Platform,
-  config: BrowserConfig,
-  folder: string,
-  names: readonly string[],
-): Promise<readonly string[]> {
-  return withBrowser(binary, platform, config, async (client) => {
-    await client.executeScript(serveFolder, [FOLDER, folder]);
-    return draw(
-      client,
-      config,
-      names.map((name) => urlInFolder(name)),
-      names.map(() => true),
-    );
-  });
-}
-
-/**
- * Starts Firefox in the given state and draws what the given URLs give, as
- * `captureIcons` does; pixels of each. Fails if the browser is not in the
- * state asked for.
- */
-export async function captureUrls(
-  binary: string,
-  platform: Platform,
-  config: BrowserConfig,
-  urls: readonly string[],
-): Promise<readonly string[]> {
-  return withBrowser(binary, platform, config, (client) =>
-    draw(
-      client,
-      config,
-      urls,
-      urls.map(() => true),
-    ),
-  );
-}
 
 /** Files of a folder of this machine, served in the browser as `resource://<host>/`. */
 export interface Folder {
   readonly dir: string;
   readonly names: readonly string[];
-  /** The default is the host of `captureFiles`, whose URLs `urlInFolder` gives. */
+  /** The default is the one `urlInFolder` gives when it is named no host. */
   readonly host?: string;
 }
 
@@ -287,7 +244,7 @@ export interface IconAnswers {
 /**
  * Starts Firefox in the given state and answers what is asked about icons in
  * that one browser, so that a build is asked several things without a
- * browser for each: drawings as `captureUrls` and `captureFiles` make them,
+ * browser for each: drawings of URLs and of the files of folders,
  * whether image URLs load, the text of its SVG files, and where URLs lead.
  * Fails if the browser is not in the state asked for, or if two folders are
  * given one host.

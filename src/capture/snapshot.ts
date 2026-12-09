@@ -1,6 +1,6 @@
 // The part of a capture that runs inside Firefox, in the browser window.
 
-import type { Capture, CapturedElement, Condition } from "./model.ts";
+import type { Capture, CapturedElement } from "./model.ts";
 
 // Provided by Firefox to scripts that run in the browser UI.
 declare const Services: {
@@ -9,16 +9,13 @@ declare const Services: {
 };
 declare const InspectorUtils: {
   isInheritedProperty(document: Document, name: string): boolean;
-  getMatchingCSSRules(element: Element): CSSRule[];
 };
 
 /**
  * Snapshots the window repeatedly and returns once `repeats` consecutive
  * snapshots, `intervalMs` apart, are identical. Throws if that has not
- * happened within `budgetMs`. With `recordDeclared`, also records what the
- * rules that apply to each element declare, once, after the window has
- * settled. Runs inside Firefox: only its source is sent, so it must not use
- * anything else from this module.
+ * happened within `budgetMs`. Runs inside Firefox: only its source is sent,
+ * so it must not use anything else from this module.
  */
 export async function snapshotWhenStable(
   intervalMs: number,
@@ -27,12 +24,8 @@ export async function snapshotWhenStable(
   markerProperty: string,
   alsoRecord: string[],
   mark: string,
-  recordDeclared: boolean,
 ): Promise<Capture> {
-  type Snapshot = Omit<Capture, "settled" | "declared">;
-  // What the entries of the latest snapshot's `elements` are, in their order:
-  // an element, or for a pseudo-element the index of its element's entry.
-  let nodes: (Element | number)[] = [];
+  type Snapshot = Omit<Capture, "settled">;
   const snapshot = (): Snapshot => {
     const rootStyle = getComputedStyle(document.documentElement);
     const logicalAlias = /(^|-)(block|inline)(-|$)|^border-(start|end)-(start|end)-radius$/;
@@ -79,7 +72,9 @@ export async function snapshotWhenStable(
       return element.localName;
     };
 
-    nodes = [];
+    // What the entries of `elements` are, in their order: an element, or for
+    // a pseudo-element the index of its element's entry.
+    const nodes: (Element | number)[] = [];
     const elements: Omit<CapturedElement, "parent">[] = [];
     // `treeKey` prefixes every key of one tree; `parentKey` is the key of `parent`.
     const walk = (
@@ -219,67 +214,6 @@ export async function snapshotWhenStable(
     return changed;
   };
 
-  // What the rules that apply to each element set, by the conditions they
-  // stand under: Firefox lists the rules that apply, whose styles list the
-  // longhands they set.
-  const declaredOn = (
-    elements: readonly (Element | number)[],
-  ): NonNullable<Capture["declared"]> => {
-    const conditions: Condition[][] = [];
-    const conditionIndex = new Map<string, number>();
-    const names: string[] = [];
-    const nameIndex = new Map<string, number>();
-    const internIn = <T>(list: T[], index: Map<string, number>, value: T, text: string) => {
-      let at = index.get(text);
-      if (at === undefined) {
-        at = list.length;
-        list.push(value);
-        index.set(text, at);
-      }
-      return at;
-    };
-    const chainOf = (rule: CSSRule): Condition[] => {
-      const chain: Condition[] = [];
-      for (let at: CSSRule | null = rule; at; ) {
-        const parent: CSSRule | null = at.parentRule ?? at.parentStyleSheet?.ownerRule ?? null;
-        if (parent instanceof CSSImportRule) {
-          const supports = (parent as CSSImportRule & { supportsText: string | null }).supportsText;
-          if (supports) chain.unshift({ name: "supports", params: supports });
-          if (parent.media.mediaText)
-            chain.unshift({ name: "media", params: parent.media.mediaText });
-        } else if (parent && "conditionText" in parent) {
-          const name = parent.constructor.name.replace(/^CSS|Rule$/g, "").toLowerCase();
-          chain.unshift({ name, params: String(parent.conditionText) });
-        }
-        at = parent;
-      }
-      return chain;
-    };
-    const chains = new Map<CSSRule, number>();
-    const byElement = elements.map((element) => {
-      if (typeof element === "number") return [];
-      const set = new Map<number, Set<number>>();
-      for (const rule of InspectorUtils.getMatchingCSSRules(element)) {
-        const style = (rule as CSSRule & { style?: CSSStyleDeclaration }).style;
-        if (!style) continue;
-        let chain = chains.get(rule);
-        if (chain === undefined) {
-          const around = chainOf(rule);
-          chain = internIn(conditions, conditionIndex, around, JSON.stringify(around));
-          chains.set(rule, chain);
-        }
-        const indices = set.get(chain) ?? new Set<number>();
-        set.set(chain, indices);
-        for (let i = 0; i < style.length; i++) {
-          const name = style.item(i);
-          if (!name.startsWith("--")) indices.add(internIn(names, nameIndex, name, name));
-        }
-      }
-      return [...set].map(([chain, indices]) => [chain, [...indices]] as const);
-    });
-    return { conditions, names, elements: byElement };
-  };
-
   const start = Date.now();
   let previous: Snapshot | undefined;
   let previousText = "";
@@ -301,7 +235,6 @@ export async function snapshotWhenStable(
       return {
         ...capture,
         settled: { afterMs, snapshots: taken, snapshotMs, lastChange: lastChange.slice(0, 5) },
-        ...(recordDeclared ? { declared: declaredOn(nodes) } : {}),
       };
     }
     if (previous && identical === 1) {

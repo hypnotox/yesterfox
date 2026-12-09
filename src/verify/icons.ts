@@ -38,25 +38,6 @@ export const LACK_SOMETHING_FAINT: Readonly<Record<string, number>> = {
   "chrome://browser/skin/places/tag.svg": 830,
 };
 
-export interface IconEvidence {
-  readonly proton: readonly Icon[];
-  readonly nova: readonly Icon[];
-  /** Proton with the restore installed. */
-  readonly protonRestored: readonly Icon[];
-  /** Nova with the restore installed. */
-  readonly novaRestored: readonly Icon[];
-}
-
-export interface IconAssessment {
-  /** Names of what Nova draws differently. */
-  readonly scope: readonly string[];
-  /** Names of what Nova with the restore draws differently from Proton. */
-  readonly remaining: readonly string[];
-  /** Names of what does not look the same each time and is compared with nothing. */
-  readonly unsteady: readonly string[];
-  readonly problems: readonly string[];
-}
-
 /** What is recorded about a build's SVG files: their names, and which of them ask for the Nova pref. */
 export function listFiles(icons: readonly Icon[]): string[] {
   return icons
@@ -72,64 +53,6 @@ export function checkIconsRepeatable(proton: readonly Icon[], protonAgain: reado
     object(problems, "Two drawings of Proton differ", differing(proton, protonAgain));
   }
   return problems;
-}
-
-/**
- * Compares the drawings of everything that looks the same each time: Nova with the
- * restore and Proton with the restore must both draw it as Proton does.
- */
-export function assessIcons(evidence: IconEvidence): IconAssessment {
-  const { proton, nova, protonRestored, novaRestored } = evidence;
-  const unsteady = namesOf(proton, (icon) => icon.unsteady);
-  const problems = problemsOfLists(evidence);
-  if (problems.length > 0) return { scope: [], remaining: [], unsteady, problems };
-
-  for (const [browser, icons] of Object.entries(evidence) as [string, readonly Icon[]][]) {
-    object(
-      problems,
-      `Icons that could not be drawn (${browser})`,
-      namesOf(icons, (icon) => icon.drawing === ""),
-    );
-    // That these stay as they are says nothing if they cannot be seen.
-    object(
-      problems,
-      `Things of a site's own that do not show (${browser})`,
-      namesOf(icons, (icon) => icon.kind === "site" && icon.drawing === BLANK),
-    );
-  }
-
-  const scope = differing(proton, nova);
-  const remaining = offFromProton(evidence, novaRestored);
-  if (!proton.some((icon) => icon.kind === "file" && icon.asksNova)) {
-    problems.push("No SVG file of the build asks for the Nova pref.");
-  }
-  object(
-    problems,
-    "Icons that ask for the Nova pref and do not look the same each time, so that nothing can tell whether they are restored",
-    namesOf(proton, (icon) => icon.asksNova && icon.unsteady),
-  );
-  object(
-    problems,
-    "Icons that ask for the Nova pref and look the same with it, so their drawing may not be measured",
-    namesOf(
-      proton,
-      (icon) =>
-        icon.asksNova &&
-        !icon.unsteady &&
-        !scope.includes(icon.name) &&
-        !MAY_LOOK_ALIKE.includes(icon.name),
-    ),
-  );
-  // Nova changes icons by that pref alone, as far as is known. Something else
-  // that it changes is not understood, or is not what it is taken for.
-  object(
-    problems,
-    "Icons that look different with Nova and do not ask for its pref",
-    namesOf(proton, (icon) => !icon.asksNova && scope.includes(icon.name)),
-  );
-  object(problems, "The restore changes icons on Proton", offFromProton(evidence, protonRestored));
-  object(problems, "Icons that still differ from Proton on Nova with the restore", remaining);
-  return { scope, remaining, unsteady, problems };
 }
 
 /** The reference build's drawings with Proton showing, without the restore and with it. */
@@ -243,19 +166,6 @@ export function isOff(name: string, proton: string, nova: string, drawing: strin
 function isOffBy(name: string, proton: string, drawing: string, bound: number): boolean {
   const { most, area } = difference(proton, drawing);
   return most > bound || area > (LACK_SOMETHING_FAINT[name] ?? AREA);
-}
-
-/** Names of what a browser with the restore does not draw as Proton does. */
-function offFromProton(evidence: IconEvidence, restored: readonly Icon[]): string[] {
-  const [nova, theirs] = [evidence.nova, restored].map(
-    (icons) => new Map(icons.map((icon) => [icon.name, icon.drawing])),
-  ) as [Map<string, string>, Map<string, string>];
-  return namesOf(
-    evidence.proton,
-    (icon) =>
-      !icon.unsteady &&
-      isOff(icon.name, icon.drawing, nova.get(icon.name) ?? "", theirs.get(icon.name) ?? ""),
-  );
 }
 
 /** How far the restore moves everything drawn on Proton in the reference build, for a report. */

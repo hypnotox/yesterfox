@@ -16,13 +16,11 @@ const SETTLE_BUDGET_MS = (SCRIPT_TIMEOUT_MS * 3) / 4;
 /**
  * Starts Firefox in the given state and captures its main window, in the
  * scene asked for, once the UI has settled. Fails if the browser is not in
- * the state asked for (`checkState`), or if two
- * elements share a key. `alsoRecord` names custom properties to record along
- * with the standard ones, and `mark` is a selector for elements to mark,
- * with everything inside them. `recordDeclared` also records what the rules
- * that apply to each element declare (`declared`), for `novaDeclared`.
- * `screenshot` names a PNG file to write a picture of the window to, taken
- * once the window has settled, for a person to look at.
+ * the state asked for (`checkState`), or if two elements share a key.
+ * `alsoRecord` names custom properties to record along with the standard
+ * ones, and `mark` is a selector for elements to mark, with everything
+ * inside them. `screenshot` names a PNG file to write a picture of the
+ * window to, taken once the window has settled, for a person to look at.
  */
 export async function captureWindow(
   binary: string,
@@ -30,10 +28,7 @@ export async function captureWindow(
   config: BrowserConfig,
   alsoRecord: readonly string[] = [],
   mark = "",
-  {
-    recordDeclared = false,
-    screenshot,
-  }: { readonly recordDeclared?: boolean; readonly screenshot?: string } = {},
+  { screenshot }: { readonly screenshot?: string } = {},
 ): Promise<Capture> {
   const { capture, picture } = await withBrowser(binary, platform, config, async (client) => {
     const capture = await client.executeScript(snapshotWhenStable, [
@@ -43,7 +38,6 @@ export async function captureWindow(
       MARKER_PROPERTY,
       [...alsoRecord],
       mark,
-      recordDeclared,
     ]);
     if (screenshot === undefined) return { capture };
     // In the chrome context, a picture of the whole window as drawn.

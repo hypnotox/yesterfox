@@ -1,8 +1,6 @@
 // What a restore does to the reference build, which must be nothing (the
 // No-op), and what the checks of a restore share: the known differences of
 // each scene, the parts left to Nova, and how a problem is told.
-// `assessRestore`, the older check of 161 with Nova, stays until
-// `verify-restore.ts` judges with `assessDirect` instead.
 
 import { BOX_NAMES, type Capture } from "../capture/model.ts";
 import { inEffect } from "../compare/across.ts";
@@ -87,32 +85,6 @@ export const FOLLOWS_SURROUNDINGS: readonly string[] = [
   "transform-origin",
 ];
 
-// The four-capture check of 161 with Nova that `verify-restore.ts` still
-// runs; `assessNoOp` and `assessDirect` (direct.ts) replace it there.
-export interface RestoreEvidence {
-  readonly proton: Capture;
-  readonly nova: Capture;
-  /** Proton with the restore installed. */
-  readonly protonRestored: Capture;
-  /** Nova with the restore installed. */
-  readonly novaRestored: Capture;
-}
-
-export interface RestoreAssessment {
-  /** What Nova changes, in standard properties and boxes. */
-  readonly scope: readonly Difference[];
-  /** What Nova changes and the restore does not put back. */
-  readonly remaining: readonly Difference[];
-  /** What the restore changes although Nova had not. */
-  readonly sideEffects: readonly Difference[];
-  /** What must not be: nothing if the restore can be relied on as far as it goes. */
-  readonly problems: readonly string[];
-  /** Everything behind each problem that comes from comparing two captures; a problem names only the first few. */
-  readonly evidence: readonly Evidence[];
-  /** Each accepted difference that took a difference here, once, as `accepted` named it. */
-  readonly usedAccepted: readonly string[];
-}
-
 /** What two captures differ in, behind one problem. */
 export interface Evidence extends Comparison {
   readonly problem: string;
@@ -127,136 +99,6 @@ const COLOUR =
   /^(?:(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()]*\)|transparent|currentcolor)$/i;
 /** Whether a computed value is one colour. */
 export const isColour = (value: string) => COLOUR.test(value);
-
-/**
- * Requires that the restore changes nothing on Proton, that with it every
- * recorded token has Proton's value on every element, that it puts back the
- * `known` differences, that it puts back everything else Nova changes except
- * what `accepted` takes, and that it changes nothing Nova had not changed.
- * `accepted` is asked about each own difference that is not put back, and
- * names the accepted difference that takes it, or nothing (see `accepting`).
- *
- * Marked elements are those of the parts of the window that the restore
- * leaves to Nova. Nothing above is asked of them, and only there may the two
- * designs have different elements. With the restore they must have Nova's
- * tokens, as the rules they keep expect, and on Nova be as Nova has them
- * except for what follows from the restored surroundings: see
- * `FOLLOWS_SURROUNDINGS`.
- */
-export function assessRestore(
-  evidence: RestoreEvidence,
-  known: readonly Sentinel[] = RESTORED,
-  accepted: (difference: Difference) => string | undefined = () => undefined,
-): RestoreAssessment {
-  const { proton, nova, protonRestored, novaRestored } = evidence;
-  const { problems, evidence: behind, object } = objections();
-  const [PROTON, NOVA] = ["Proton", "Nova"];
-  const [PROTON_RESTORED, NOVA_RESTORED] = ["Proton with the restore", "Nova with the restore"];
-  const id = (d: Difference) => `${d.key}\n${d.name}`;
-  const leftToNova = new Set(
-    [proton, nova, protonRestored, novaRestored].flatMap((capture) =>
-      capture.elements.filter((element) => element.marked).map((element) => element.key),
-    ),
-  );
-  const elsewhere = (d: Difference) => !leftToNova.has(d.key);
-
-  const onProton = compareCaptures(proton, protonRestored);
-  const changed = onProton.differences.filter(elsewhere);
-  if (!isEmpty({ ...onProton, differences: changed })) {
-    object("The restore changes Proton itself", [PROTON, PROTON_RESTORED], {
-      ...onProton,
-      differences: changed,
-    });
-  }
-
-  // A stylesheet neither adds nor removes an element.
-  const onNova = compareCaptures(nova, novaRestored);
-  const otherThanNovas = { ...onNova, differences: [] };
-  if (!isEmpty(otherThanNovas)) {
-    object(
-      "Nova with the restore has other elements or properties than Nova",
-      [NOVA, NOVA_RESTORED],
-      otherThanNovas,
-    );
-  }
-  const after = compareCaptures(proton, novaRestored);
-  const otherThanProtons = {
-    ...after,
-    elementsOnlyInA: after.elementsOnlyInA.filter((key) => !leftToNova.has(key)),
-    elementsOnlyInB: after.elementsOnlyInB.filter((key) => !leftToNova.has(key)),
-    differences: [],
-  };
-  if (!isEmpty(otherThanProtons)) {
-    object(
-      "Nova with the restore has other elements or properties than Proton",
-      [PROTON, NOVA_RESTORED],
-      otherThanProtons,
-    );
-  }
-  const wrongTokens = after.differences.filter((d) => isTokenValue(d) && elsewhere(d));
-  if (wrongTokens.length > 0) {
-    object("With the restore, tokens still differ from Proton's", [PROTON, NOVA_RESTORED], {
-      differences: wrongTokens,
-    });
-  }
-  const inParts = onNova.differences.filter((d) => !elsewhere(d));
-  const notNovas = inParts.filter(isTokenValue);
-  if (notNovas.length > 0) {
-    object(
-      "In a part of the window that is left to Nova, tokens differ from Nova's",
-      [NOVA, NOVA_RESTORED],
-      { differences: notNovas },
-    );
-  }
-  const reached = reachedIntoParts(onNova, nova, leftToNova);
-  if (reached.length > 0) {
-    object("The restore changes a part of the window that is left to Nova", [NOVA, NOVA_RESTORED], {
-      differences: reached,
-    });
-  }
-
-  const scope = compareCaptures(proton, nova).differences.filter((d) => !isTokenValue(d));
-  const inScope = new Set(scope.map(id));
-  const afterStandard = after.differences.filter((d) => !isTokenValue(d) && elsewhere(d));
-  const remaining = afterStandard.filter((d) => inScope.has(id(d)));
-  const sideEffects = afterStandard.filter((d) => !inScope.has(id(d)));
-
-  const stillDiffers = new Set(afterStandard.map(id));
-  for (const sentinel of known) {
-    const known = `${sentinel.key}\n${sentinel.name}`;
-    if (!inScope.has(known)) {
-      problems.push(
-        `Nova does not change the ${sentinel.what} here, so nothing shows it being put back.`,
-      );
-    } else if (stillDiffers.has(known)) {
-      problems.push(`The restore no longer puts back the ${sentinel.what}.`);
-    }
-  }
-  if (sideEffects.length > 0) {
-    object("The restore changes what Nova had not", [PROTON, NOVA_RESTORED], {
-      differences: sideEffects,
-    });
-  }
-  const usedAccepted = new Set<string>();
-  const unexpected = ownDifferences({ ...after, differences: remaining }, proton).filter((d) => {
-    const use = accepted(d);
-    if (use !== undefined) usedAccepted.add(use);
-    return use === undefined;
-  });
-  if (unexpected.length > 0) {
-    object("The restore does not put back what Nova changes", [PROTON, NOVA_RESTORED], {
-      differences: unexpected,
-    });
-  }
-  return {
-    scope,
-    remaining,
-    sideEffects,
-    problems,
-    evidence: behind,
-    usedAccepted: [...usedAccepted],
-  };
-}
 
 /**
  * A difference between Proton and a capture with the restore that no user
@@ -276,7 +118,18 @@ export interface Unseen {
   readonly evidence: string;
 }
 
-export const UNSEEN: readonly Unseen[] = [];
+export const UNSEEN: readonly Unseen[] = [
+  {
+    key: "#sidebar-box",
+    name: "padding-left",
+    values: { proton: "0px", restored: "8px" },
+    versions: ["162.0"],
+    reason:
+      "161 sets the hidden box's padding by script only while the box is shown, and the restore's fill states 162.0's `#sidebar-container[hidden] ~ #sidebar-box { padding-inline-start: var(--space-small) }`, which the open box needs; only `display: none` tells the two apart, which a stylesheet's selector cannot see.",
+    evidence:
+      "chrome://browser/skin/sidebar.css:37-39 in 162.0; differences- and noop-*.json of npm run verify:restore on Linux, 2026-12-09, in every scene but the open sidebar",
+  },
+];
 
 /**
  * The row of `rows` that takes a difference between `proton` (`a`) and

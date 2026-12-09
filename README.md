@@ -9,8 +9,8 @@ Yesterfox is an independent project for Firefox. It is not affiliated with or en
 ## How it will work
 
 - The reference is Firefox 161 with Nova switched off, the last release where both designs can be compared with nothing else changed.
-- A generator derives the restore from that reference's own stylesheets: design tokens, and rules for what tokens do not cover. Proton's icons are drawn anew from the same Firefox.
-- A test harness drives headless Firefox, measures the browser UI, and checks that Nova plus the restore matches the reference.
+- A generator derives a restore for each newer Firefox from that Firefox's own stylesheets and the reference's: design tokens, and rules for what tokens do not cover. Proton's icons are drawn anew from the same Firefox.
+- A test harness drives headless Firefox, measures the browser UI, and checks that the newer Firefox plus its restore matches the reference.
 - The result is a `chrome/` folder for the Firefox profile, one per system, to be published at https://hypnotox.github.io/yesterfox/ with install instructions for Linux, Windows, and macOS.
 
 Some of Nova is behaviour rather than styling, and CSS cannot undo it. Yesterfox will publish what it cannot restore alongside the download.
@@ -26,7 +26,7 @@ npm ci
 npm run check              # lint, type check, tests, docs check
 npm run format             # apply formatting and safe lint fixes
 npm run verify:reference   # check the measuring instrument against Firefox 161.0
-npm run verify:restore     # generate the restore from Firefox 161.0, check it there and on 162.0
+npm run verify:restore     # generate the restore for Firefox 162.0, check it against 161.0
 npm run site -- --from <folder>  # build the site into out/site from a Reference run's artifacts
 ```
 

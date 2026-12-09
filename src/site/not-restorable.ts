@@ -57,9 +57,8 @@ function inline(markdown: string): Item {
 // then what it adds, so that a reader finds each kind together.
 const KIND_RANK: Readonly<Record<AcceptedKind, number>> = {
   notRestored: 0,
-  novaNew: 1,
-  gone: 2,
-  added: 3,
+  gone: 1,
+  added: 2,
 };
 
 /**

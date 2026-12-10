@@ -58,9 +58,7 @@ const PLATFORM_ARGS: Readonly<Record<Platform, readonly string[]>> = {
   darwin: ["-foreground"],
 };
 
-// DIAG (temporary): longer output with times, and Marionette trace logs.
-const DIAG = process.env.YESTERFOX_DIAG === "1";
-const OUTPUT_TAIL = DIAG ? 60_000 : 4000;
+const OUTPUT_TAIL = 4000;
 const KILL_WAIT_MS = 15_000;
 
 interface Instance {
@@ -105,11 +103,7 @@ function handleSignals(): void {
 export async function launchFirefox(options: LaunchOptions): Promise<RunningFirefox> {
   handleSignals();
   const profile = await mkdtemp(join(tmpdir(), "yesterfox-profile-"));
-  const prefs = {
-    ...options.prefs,
-    "marionette.port": 0,
-    ...(DIAG ? { "remote.log.level": "Trace" } : {}),
-  };
+  const prefs = { ...options.prefs, "marionette.port": 0 };
   const userJs = Object.entries(prefs)
     .map(([name, value]) => `user_pref(${JSON.stringify(name)}, ${JSON.stringify(value)});\n`)
     .join("");
@@ -131,10 +125,8 @@ export async function launchFirefox(options: LaunchOptions): Promise<RunningFire
   running.add(instance);
 
   let output = "";
-  const spawnedAt = Date.now();
   const keep = (chunk: Buffer) => {
-    const stamp = DIAG ? `<+${Date.now() - spawnedAt}> ` : "";
-    output = (output + stamp + chunk.toString("utf8")).slice(-OUTPUT_TAIL);
+    output = (output + chunk.toString("utf8")).slice(-OUTPUT_TAIL);
   };
   child.stdout.on("data", keep);
   child.stderr.on("data", keep);

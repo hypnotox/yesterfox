@@ -1,21 +1,25 @@
 ---
 type: Architecture Decision
 title: Output and distribution
-description: The restore ships as a chrome folder that users install by hand, offered per Firefox version on a static GitHub Pages site together with the list of what cannot be restored; read before building the site, the release, or the install instructions.
+description: The restore ships as a chrome folder that users install by hand, offered per Firefox version on a static GitHub Pages site together with the list of what cannot be restored, and visitors can choose its parts, which their browser assembles from checked files; read before building the site, the release, or the install instructions.
 decision_status: accepted
 status: draft
 ---
 
 # Decision: output and distribution
 
-Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30; the first target on 2026-12-09). In effect since the first release, v0.1.0 (2026-12-10), for the 162.0 release: the agent created the tag after telling the owner, as confirmed below, and the site at https://hypnotox.github.io/yesterfox/ and the GitHub release offer a zip per system ([roadmap](../roadmap.md)). The site offers only the versions a run's restore check judged the restore on. Downloads for other Firefox versions, such as the beta and Nightly, are still ahead.
+Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30; the first target on 2026-12-09; selectable parts on 2026-12-10). In effect since the first release, v0.1.0 (2026-12-10), for the 162.0 release: the agent created the tag after telling the owner, as confirmed below, and the site at https://hypnotox.github.io/yesterfox/ and the GitHub release offer a zip per system ([roadmap](../roadmap.md)). The site offers only the versions a run's restore check judged the restore on. Downloads for other Firefox versions, such as the beta and Nightly, are still ahead.
 
 ## Decision and rationale
 
 - **The output is a folder, not one file.** The download is a `chrome/` folder for the Firefox profile with two stylesheets, `userChrome.css` and `userContent.css`, because Firefox applies only the latter inside icons ([how the restore is derived](derived-restore.md)). No second pref is needed for them. It requires `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
 - **Installation stays manual.** Users install the folder by hand; there is no extension.
 - **Distribution is a static site on GitHub Pages,** with no backend. It offers the downloads with install instructions per operating system.
-- **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline and not in the user's browser.
+- **One download per supported Firefox version,** at least the current release, the current beta, and Nightly, built by the pipeline. It was also "not in the user's browser" until the owner's decision of 2026-12-10 below, which lets the visitor's browser assemble a download from files the pipeline built and checked.
+- **Users can select parts of the restore** (owner, 2026-12-10). The site shows checkboxes, and the visitor's browser assembles the zip from finished files that the pipeline built and checked; nothing is generated in the browser. This amends "not in the user's browser" above and the site's "no script" ([publication](../topics/publication.md)). The pipeline checks every choice it offers.
+  - **For now the parts are the look and the icons** (owner, 2026-12-10): "Proton look" is `userChrome.css`, everything but the icons, and "Proton icons" is `userContent.css`, Proton's icons. Both are ticked by default, and the site refuses a download with neither.
+  - **Why only two.** The owner first asked for a few areas, as six checkboxes with no colours checkbox. Exact parts per area failed the limits measured for them on restyling, start-up time, and size, so the owner chose to ship the icons separately now ([selectable parts](selectable-parts.md)).
+  - **Next:** a variant in which shared colours always apply and the checkboxes choose where Proton's shapes apply is being measured against the same limits before it is decided.
 - **The 162.0 release first.** The owner decided on 2026-12-09 that the first download is for the 162.0 release, ahead of Developer Edition and Nightly. The order it replaces, Developer Edition and Nightly first (agent's choice), rested on release users keeping the pref until 162, but 162.0 locks it on as well ([Firefox builds](../topics/firefox-builds.md)).
 - **A release is a tag.** Creating the tag triggers the build of the site, so every download comes from one commit. Creating a tag needs the owner's confirmation ([branches and merging](branching.md)). The owner confirmed on 2026-12-09 the tag, the release, and setting up the site once the 162.0 folder is ready, on the condition that the agent tells the owner before it creates the tag.
 - **One download per system.** Each system's runner generates and verifies its own restore, and the three differ, so a release offers a zip per Firefox version and system, each with the `chrome/` folder and the MPL-2.0 licence text (agent's choice, 2026-12-09). The site and a GitHub release of the tag offer the same zips; how they are built is in [publication](../topics/publication.md).

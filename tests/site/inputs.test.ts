@@ -1,14 +1,48 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Platform } from "../../src/firefox/pins.ts";
-import { HEADER, MARKER_PROPERTY } from "../../src/restore/restore.ts";
-import { checkRuns, type FoundRun, type FoundTarget, readRuns } from "../../src/site/inputs.ts";
+import { CHOICES, type ChoiceId } from "../../src/restore/choices.ts";
+import { assembleStylesheets, HEADER, MARKER_PROPERTY } from "../../src/restore/restore.ts";
+import {
+  checkRuns,
+  type FoundRun,
+  type FoundSheets,
+  type FoundTarget,
+  readRuns,
+} from "../../src/site/inputs.ts";
 
 const sheet = (marker?: string) =>
   Buffer.from(
     `${HEADER}\n:root {}\n${marker ? `:root { ${MARKER_PROPERTY}: ${marker} !important; }\n` : ""}`,
+  );
+const empty = assembleStylesheets({ chrome: [], content: [] });
+const emptyChrome = Buffer.from(empty.userChrome);
+const emptyContent = Buffer.from(empty.userContent);
+const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const folderOf = (id: ChoiceId) => CHOICES.find((choice) => choice.id === id)?.folder ?? "";
+
+/** Each choice's folder as the restore check writes it, with `marker` the whole restore's. */
+const choiceSheets = (marker: string): Record<ChoiceId, Required<FoundSheets>> => ({
+  both: { userChrome: sheet(marker), userContent: sheet() },
+  look: { userChrome: sheet(marker), userContent: emptyContent },
+  icons: { userChrome: emptyChrome, userContent: sheet() },
+});
+/** The judgement of each choice in a target's summary, for these sheets. */
+const judgedChoices = (sheets: Record<ChoiceId, Required<FoundSheets>>, marker: string) =>
+  Object.fromEntries(
+    CHOICES.map(({ id, folder }) => [
+      id,
+      {
+        folder,
+        marker: id === "icons" ? empty.marker : marker,
+        userChrome: { sha256: sha256(sheets[id].userChrome), bytes: 1 },
+        userContent: { sha256: sha256(sheets[id].userContent), bytes: 1 },
+        judged: { windows: 4, iconUrls: 225 },
+      },
+    ]),
   );
 
 const run = (platform: Platform, overrides: Partial<FoundRun> = {}): FoundRun => ({
@@ -25,12 +59,13 @@ const target = (
   summary: Record<string, unknown> = {},
   overrides: Partial<FoundTarget> = {},
 ): FoundTarget => {
-  const judgement = judged(platform, summary);
+  const marker = `yesterfox-${platform}-${String(summary.version ?? "162.0")}`;
+  const sheets = choiceSheets(marker);
+  const judgement = judged(platform, { choices: judgedChoices(sheets, marker), ...summary });
   return {
     folder: `target-${judgement.version}`,
     summary: judgement,
-    userChrome: sheet(judgement.restore),
-    userContent: sheet(),
+    choices: Object.fromEntries(CHOICES.map(({ id, folder }) => [folder, sheets[id]])),
     ...overrides,
   };
 };
@@ -39,10 +74,14 @@ const judged = (platform: Platform, overrides: Record<string, unknown> = {}) => 
   version: "162.0",
   buildId: "20261202184225",
   reference: "161.0",
-  restore: `yesterfox-${platform}-${String(overrides.version ?? "162.0")}`,
   problems: [],
   ...overrides,
 });
+/** A target whose folder of choice `id` holds these sheets in place of the right ones. */
+const withSheets = (platform: Platform, id: ChoiceId, sheets: FoundSheets) => {
+  const right = target(platform);
+  return { ...right, choices: { ...right.choices, [folderOf(id)]: sheets } };
+};
 const all = () => [run("darwin"), run("linux"), run("win32")];
 
 describe("checkRuns", () => {
@@ -53,8 +92,13 @@ describe("checkRuns", () => {
     ]);
     const [restores] = release.targets.map((each) => each.restores);
     expect(restores?.map(({ platform }) => platform)).toEqual(["linux", "win32", "darwin"]);
-    expect(restores?.[0]?.userChrome).toEqual(sheet("yesterfox-linux-162.0"));
-    expect(restores?.[0]?.userContent).toEqual(sheet());
+    expect(restores?.[0]).toEqual({
+      platform: "linux",
+      userChrome: sheet("yesterfox-linux-162.0"),
+      userContent: sheet(),
+      emptyUserChrome: emptyChrome,
+      emptyUserContent: emptyContent,
+    });
   });
 
   it("refuses a release without every system", () => {
@@ -134,8 +178,9 @@ describe("checkRuns", () => {
   });
 
   it("refuses a missing stylesheet", () => {
-    const { userContent: _, ...without } = target("linux");
-    const missing = run("linux", { targets: [without] });
+    const missing = run("linux", {
+      targets: [withSheets("linux", "both", { userChrome: sheet("yesterfox-linux-162.0") })],
+    });
     expect(() => checkRuns([missing, run("win32"), run("darwin")])).toThrow(
       /target-162\.0\/chrome\/userContent\.css/,
     );
@@ -143,18 +188,101 @@ describe("checkRuns", () => {
 
   it("refuses a stylesheet without the licence header", () => {
     const bare = run("linux", {
-      targets: [target("linux", {}, { userContent: Buffer.from(":root {}\n") })],
+      targets: [
+        withSheets("linux", "icons", {
+          userChrome: emptyChrome,
+          userContent: Buffer.from(":root {}\n"),
+        }),
+      ],
     });
     expect(() => checkRuns([bare, run("win32"), run("darwin")])).toThrow(/header/);
   });
 
-  it("refuses a userChrome.css that is not the restore the target's judgement names", () => {
-    const swapped = run("linux", {
-      targets: [target("linux", {}, { userChrome: sheet("yesterfox-win32-162.0") })],
+  it("refuses a stylesheet that is not the file the check judged", () => {
+    const tampered = run("linux", {
+      targets: [
+        withSheets("linux", "look", {
+          userChrome: Buffer.concat([sheet("yesterfox-linux-162.0"), Buffer.from(":root {}\n")]),
+          userContent: emptyContent,
+        }),
+      ],
     });
-    expect(() => checkRuns([swapped, run("win32"), run("darwin")])).toThrow(/marker/);
-    const unnamed = run("linux", { targets: [target("linux", { restore: undefined })] });
+    expect(() => checkRuns([tampered, run("win32"), run("darwin")])).toThrow(
+      /chrome-look\/userChrome\.css is not the file that was checked/,
+    );
+  });
+
+  it("refuses a userChrome.css that is not the restore the target's judgement names", () => {
+    const swapped = target("linux");
+    const summary = swapped.summary as { choices: Record<string, { marker: string }> };
+    const choices = {
+      ...summary.choices,
+      both: { ...summary.choices.both, marker: "yesterfox-x" },
+    };
+    const named = run("linux", { targets: [{ ...swapped, summary: { ...summary, choices } }] });
+    expect(() => checkRuns([named, run("win32"), run("darwin")])).toThrow(/marker yesterfox-x/);
+    const unnamed = run("linux", { targets: [target("linux", { choices: undefined })] });
     expect(() => checkRuns([unnamed, run("win32"), run("darwin")])).toThrow(/target-162\.0/);
+  });
+
+  it("refuses a run without every choice judged and measured", () => {
+    const marker = "yesterfox-linux-162.0";
+    const { icons: _, ...two } = judgedChoices(choiceSheets(marker), marker);
+    const missing = run("linux", { targets: [target("linux", { choices: two })] });
+    expect(() => checkRuns([missing, run("win32"), run("darwin")])).toThrow(/choice icons/);
+    const choices = judgedChoices(choiceSheets(marker), marker);
+    const unmeasured = {
+      ...choices,
+      look: { ...(choices.look as object), judged: { windows: 0, iconUrls: 225 } },
+    };
+    const none = run("linux", { targets: [target("linux", { choices: unmeasured })] });
+    expect(() => checkRuns([none, run("win32"), run("darwin")])).toThrow(/look was measured/);
+  });
+
+  it("refuses a choice of one part whose other stylesheet holds rules", () => {
+    // Checked and judged, but not the file without rules: the zip would carry
+    // a part that was not chosen.
+    for (const id of ["look", "icons"] as const) {
+      const marker = "yesterfox-linux-162.0";
+      const sheets = choiceSheets(marker);
+      const swapped =
+        id === "look"
+          ? { ...sheets, look: { ...sheets.look, userContent: sheet() } }
+          : { ...sheets, icons: { ...sheets.icons, userChrome: sheet(empty.marker) } };
+      const right = target("linux");
+      const judgement = { ...(right.summary as object), choices: judgedChoices(swapped, marker) };
+      const found = run("linux", {
+        targets: [
+          {
+            ...right,
+            summary: judgement,
+            choices: Object.fromEntries(CHOICES.map((c) => [c.folder, swapped[c.id]])),
+          },
+        ],
+      });
+      expect(() => checkRuns([found, run("win32"), run("darwin")])).toThrow(
+        new RegExp(`choice ${id} is not the stylesheet without rules`),
+      );
+    }
+  });
+
+  it("refuses a choice of one part whose own stylesheet is not the whole restore's", () => {
+    const marker = "yesterfox-linux-162.0";
+    const sheets = choiceSheets(marker);
+    const other = { ...sheets, icons: { ...sheets.icons, userContent: sheet("other") } };
+    const right = target("linux");
+    const found = run("linux", {
+      targets: [
+        {
+          ...right,
+          summary: { ...(right.summary as object), choices: judgedChoices(other, marker) },
+          choices: Object.fromEntries(CHOICES.map((c) => [c.folder, other[c.id]])),
+        },
+      ],
+    });
+    expect(() => checkRuns([found, run("win32"), run("darwin")])).toThrow(
+      /userContent\.css of the choice icons is not the whole restore's/,
+    );
   });
 
   it("refuses a summary that is not one", () => {
@@ -179,7 +307,8 @@ describe("readRuns", () => {
     await writeFile(join(artifact, "reference", "summary.json"), JSON.stringify(found.reference));
     await writeFile(join(artifact, "restore", "summary.json"), JSON.stringify(found.restore));
     await writeFile(join(targetDir, "summary.json"), JSON.stringify(judgedTarget.summary));
-    await writeFile(join(targetDir, "chrome", "userChrome.css"), judgedTarget.userChrome ?? "");
+    const whole = judgedTarget.choices.chrome?.userChrome ?? Buffer.alloc(0);
+    await writeFile(join(targetDir, "chrome", "userChrome.css"), whole);
     await mkdir(join(artifact, "restore", "target-163.0"));
     await mkdir(join(dir, "reference-windows-2025"));
 
@@ -193,9 +322,9 @@ describe("readRuns", () => {
       {
         folder: "target-162.0",
         summary: judgedTarget.summary,
-        userChrome: judgedTarget.userChrome,
+        choices: { chrome: { userChrome: whole } },
       },
-      { folder: "target-163.0" },
+      { folder: "target-163.0", choices: {} },
     ]);
     expect(runs[1]?.targets).toEqual([]);
     expect(() => checkRuns(runs.slice(1))).toThrow(/reference-windows-2025/);

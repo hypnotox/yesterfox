@@ -27,12 +27,38 @@ export interface Limitation {
   readonly systems: readonly Platform[];
 }
 
+/** A file of the site that the picker fetches, named by its content. */
+export interface PartFile {
+  /** Its path from the site's root, `parts/<sha256>.<extension>`. */
+  readonly href: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/** A file of an assembled zip: where the picker fetches it, and its name in the zip. */
+export interface ZipPart extends PartFile {
+  readonly name: string;
+}
+
+/** A zip that the picker assembles in the visitor's browser from checked files only. */
+export interface Assembled {
+  readonly file: string;
+  /** Of the zip, which the picker refuses to offer if it differs. */
+  readonly sha256: string;
+  readonly bytes: number;
+  /** In the order of the zip. */
+  readonly entries: readonly ZipPart[];
+}
+
 export interface Download {
   readonly platform: Platform;
-  /** The zip's file name, in `downloads/`. */
+  /** The zip's file name, in `downloads/`: the whole restore, which needs no script. */
   readonly file: string;
   readonly bytes: number;
   readonly sha256: string;
+  /** The zips with one part, which the picker assembles. */
+  readonly look: Assembled;
+  readonly icons: Assembled;
 }
 
 /** A Firefox version that the release offers a restore for. */

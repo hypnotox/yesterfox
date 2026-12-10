@@ -7,7 +7,7 @@
 
 import type { Capture } from "../capture/model.ts";
 import { compareAcrossBuilds, inEffect, type Known, type Used } from "../compare/across.ts";
-import { type Comparison, compareCaptures, isEmpty } from "../compare/compare.ts";
+import { compareCaptures, describeComparison, isEmpty } from "../compare/compare.ts";
 import type { BuildPin } from "../firefox/pins.ts";
 import {
   checkRenames,
@@ -202,7 +202,7 @@ export function checkKnown(evidence: KnownEvidence, known: Known = KNOWN): strin
  */
 export function checkRepeatable(first: Capture, second: Capture, design = "Proton"): string[] {
   const noise = compareCaptures(first, second);
-  return isEmpty(noise) ? [] : [`Two captures of ${design} differ: ${describe(noise)}`];
+  return isEmpty(noise) ? [] : [`Two captures of ${design} differ: ${describeComparison(noise)}`];
 }
 
 /**
@@ -247,24 +247,4 @@ export function listProblem(
     `Proton's ${what} are not the recorded ones: ${missing.length} missing, ` +
       `${added.length} new (${first.filter(Boolean).join("; ")}).`,
   ];
-}
-
-/** The first three of each kind of thing that the two captures differ in. */
-function describe(noise: Comparison): string {
-  const some = (what: string, all: readonly string[]) =>
-    all.length === 0
-      ? []
-      : [
-          `${what}${all.slice(0, 3).join("; ")}${all.length > 3 ? ` and ${all.length - 3} more` : ""}`,
-        ];
-  return `${[
-    ...some("elements only the first has: ", noise.elementsOnlyInA),
-    ...some("elements only the second has: ", noise.elementsOnlyInB),
-    ...some("properties only the first has: ", noise.propertiesOnlyInA),
-    ...some("properties only the second has: ", noise.propertiesOnlyInB),
-    ...some(
-      "",
-      noise.differences.map((d) => `${d.key} ${d.name}: ${d.a} / ${d.b}`),
-    ),
-  ].join(". ")}.`;
 }

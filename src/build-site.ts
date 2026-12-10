@@ -1,15 +1,20 @@
 // Builds the static site into out/site from the report artifacts of one
 // passing run of the Reference workflow, one folder per system:
 //
-//   npm run site -- --from <folder> [--tag <tag>] [--commit <sha>]
+//   npm run site -- --from <folder> [--tag <tag>] [--commit <sha>] [--serve [<port>]]
 //
 // `gh run download <run id> -D <folder>` writes such a folder. The site offers
 // each Firefox version that the run's restore check judged a restore on, with
-// that version's own restore for each system.
+// that version's own restore for each system: the zip of the whole restore in
+// downloads/, and in parts/ the checked files that the download picker
+// assembles the zips of one part from.
 // `--out` is deleted and rebuilt, so it must be a folder inside out/.
+// `--serve` then serves the site on 127.0.0.1, since the picker fetches its
+// files and a page opened from disk cannot.
 
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { createServer } from "node:http";
+import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pack } from "./site/downloads.ts";
 import { checkRuns, readRuns } from "./site/inputs.ts";
@@ -24,6 +29,7 @@ const { values } = parseArgs({
     tag: { type: "string", default: "preview" },
     commit: { type: "string" },
     out: { type: "string", default: join(root, "out", "site") },
+    serve: { type: "string" },
   },
 });
 if (!values.from) throw new Error("Give the folder of the run's artifacts with --from <folder>.");
@@ -59,11 +65,47 @@ const files = renderSite({
 
 await rm(out, { recursive: true, force: true });
 await mkdir(join(out, "downloads"), { recursive: true });
+await mkdir(join(out, "parts"), { recursive: true });
 for (const [name, text] of Object.entries(files)) await writeFile(join(out, name), text);
 const packed = versions.flatMap((version) => version.packed);
-for (const { download, archive } of packed) {
+for (const { download, archive, parts } of packed) {
   await writeFile(join(out, "downloads", download.file), archive);
+  // Named by their content, so a file that several zips share is written once.
+  for (const { path, data } of parts) await writeFile(join(out, path), data);
 }
 const offered = release.targets.map(({ version }) => `Firefox ${version}`).join(", ");
 console.log(`Built the site for ${offered} into ${out}:`);
 for (const { download } of packed) console.log(`  ${download.file}  ${download.sha256}`);
+
+if (values.serve !== undefined) {
+  const port = Number(values.serve || "8000");
+  const types: Readonly<Record<string, string>> = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".zip": "application/zip",
+  };
+  const server = createServer(async (request, response) => {
+    try {
+      // A malformed escape such as `%E0` throws here, and is not found.
+      const path = decodeURIComponent(new URL(request.url ?? "/", "http://site/").pathname);
+      const file = resolve(out, `.${path.endsWith("/") ? `${path}index.html` : path}`);
+      const inside = relative(out, file);
+      if (inside.startsWith("..") || isAbsolute(inside)) throw new Error("outside the site");
+      const data = await readFile(file);
+      response.writeHead(200, {
+        "content-type": types[extname(file)] ?? "application/octet-stream",
+      });
+      response.end(data);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  // With port 0 the system chooses one, so name the one it chose.
+  server.listen(port, "127.0.0.1", () => {
+    const address = server.address();
+    const chosen = typeof address === "object" && address ? address.port : port;
+    console.log(`Serving the site at http://127.0.0.1:${chosen}/`);
+  });
+}

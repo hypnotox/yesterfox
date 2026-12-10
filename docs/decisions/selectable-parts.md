@@ -47,7 +47,7 @@ The whole restore keeps its full check, unchanged. Each choice of one part is ju
 
 - The look's `userChrome.css` is the whole restore's byte for byte. The icons' `userChrome.css` holds only marker rules.
 - `userContent.css` reaches the main window only through the drawings of images and their intrinsic sizes. The icon rules never touch the root `svg` element's size. The drawings are judged by the icon batches, and the sizes by the window captures.
-- The other states change only what `userChrome.css` does, which is the whole restore's.
+- The other states differ only in what `userChrome.css` does, which is the whole restore's or nothing, and in nothing the icons see: the document that an icon is knows nothing of the window's density, and asks for the colour scheme only for what is not drawn ([restore check](../topics/restore-check.md#icons-and-image-urls)).
 - For the same reasons the No-op on 161, the load check of `userChrome.css`, and the check that every image URL loads carry over from the whole restore. Each covers the same files.
 
 **What it costs:** 10 more browsers, 86 in all.

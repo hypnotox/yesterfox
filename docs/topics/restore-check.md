@@ -166,6 +166,20 @@ On a Linux desktop (2026-12-10) the parts passed every rule, with the 15 problem
 - The base alone gives 68.5 % of the values the whole restore changes in the idle window, layout aside: 39.9 % of colours and 86.3 % of other values. On 161.0 it changed nothing.
 - L2 1.70 (`colours+tabs+window+sidebar+menus`), L3 0.95, L4 1.14 times the whole restore; the largest part is `window` at 1.09 MB and the worst join 3.91 MB.
 
+On the hosted runners, in Reference run 48671368487 (55bee2b, 2026-12-11), the restore check passed with no problem on every system:
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| Subjects; placed, found nowhere, dead | 3,721; 2,791, 930, 209 | 3,729; 2,798, 931, 209 | 3,705; 2,774, 931, 209 |
+| Elements R7 read per scene, none outside its area | 2,310 to 2,570 | 2,320 to 2,580 | 2,392 to 2,652 |
+| Layout excused with the sidebar open, sidebar alone and window alone | 12 and 10 elements | 12 and 10 | 12 and 10 |
+| The page beside an unticked sidebar, with the window alone | 10 px further left | 7 px | 4.25 px |
+| Share of the base alone: all, colours, other values | 68.5, 39.9, 86.3 % | 99.2, 99.9, 88.3 % | 99.2, 99.9, 88.3 % |
+| L2, L3, L4 of the worst all-but-one | 1.74, 0.94, 1.21 | 1.83, 1.00, 1.18 | 1.49, 0.93, 1.09 |
+| Largest part (window) and worst join | 1.09 and 3.91 MB | 1.09 and 3.90 MB | 1.07 and 3.87 MB |
+
+R5 held in every scene, R3 needed no exemption, 702 or 703 elements of closed popups are in no area, and the base alone changed nothing on 161.0. On Windows and macOS the base alone gives nearly every value, since there the tokens also change Nova's default text colour, which most elements inherit ([selectable parts](../decisions/selectable-parts.md)). macOS's rounds varied most: L2 per round from 1.04 to 1.68. Windows' L2 of 1.83 is the highest so far, 0.17 below the limit.
+
 Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
 
 - **The tabs' part without containment:** R7 in all four scenes (45,859 to 47,101 matches outside the area), R3 in every combination with tabs and some other area unticked (4 cells of the tab-group editor), and the layout excused with the sidebar open withdrawn, since R7 fails there.

@@ -10,7 +10,7 @@ status: draft
 
 The owner decided on 2026-12-10 that visitors can choose parts of the restore, and that their browser assembles the download from finished files the pipeline checked ([distribution](distribution.md)). Later that day the owner chose which parts: a shared Proton base and five areas of Proton shapes, beside Proton icons. That choice and its checks are the owner's.
 
-How the area parts are built and checked is the agent's design, recorded here on 2026-12-10 and pending until the pipeline builds and checks it on all three systems; the owner has not confirmed it. Until then the site offers the two parts built first, "Proton look" and "Proton icons", described under [Built now](#built-now-the-look-and-the-icons).
+How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed it. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11); it is pending until that reaches `main`. Until then the site offers the two parts built first, "Proton look" and "Proton icons", described under [Built now](#built-now-the-look-and-the-icons).
 
 ## The owner's decision (2026-12-10)
 
@@ -97,6 +97,7 @@ The target is that L2 and L3 of the worst all-but-one stay at most 1.8 times the
 - **macOS is noisy:** its per-round L2 ranged from 1.05 to 2.05 within one attempt, and the whole restore's restyle took 24.9 ms in one attempt and 42.9 ms in the other.
 - **No owner question arose.** Neither the routing of unlocated subjects nor the inherited text values on the root were needed: the rules for ticked and unticked areas passed in the idle window on all three systems, with no cell on `font`, `color`, or the address bar's font size.
 - **No widening for customization** (the agent's, by the rule fixed in the plan: take it only if its L2 on Linux is at most 1.8 and within 0.05 of P2s). Keeping every subject found in a customization target in every area that has one grows the tabs' part from 1,478 to 1,662 subjects, the window's from 1,631 to 1,956, and the menus' from 2,109 to 2,643, and the two largest all-but-one to 4.39 and 4.38 MB. Timed in the same seven rounds on a Linux desktop (2026-12-10), L2 was 1.92 and 1.96 widened against 1.75 and 1.80 without, so it is not taken. A widget moved into another area may therefore keep Nova's shapes there under a partial selection, which the site says.
+- **As built, on all three systems** (Reference run 48671368487, 2026-12-11), the worst all-but-one measured L2 1.74, 1.83, and 1.49 on Linux, Windows, and macOS, L3 0.94, 1.00, and 0.93, and L4 1.21, 1.18, and 1.09. Windows' L2 is above the 1.8 that chose P2s, where the run that chose it measured 1.58, but more than 0.1 below the limit, so the parts may be merged; if a later run brings any system within 0.1 of the limit, the owner chooses as above.
 - **What the pipeline builds** on Linux 162.0: 2,791 of 3,721 subjects placed, 930 found nowhere, 209 of them dead; the areas keep 1,120 (sidebar) to 2,109 (menus) subjects, and no part has a gated block.
 
 ### The checks
@@ -141,7 +142,7 @@ The parts are not merged while any system's L2 or L3 is within 0.1 of its limit;
 
 ### CI time
 
-The part checks add an estimated 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
+The part checks were estimated to add 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. Measured in Reference run 48671368487, the jobs took 17.0 minutes on Linux, 15.0 on Windows, and 28.1 on macOS, with 153 browsers each ([automation](../topics/automation.md)). If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
 
 ## Built now: the look and the icons
 

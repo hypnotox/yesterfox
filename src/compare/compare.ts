@@ -70,6 +70,26 @@ export function isEmpty(comparison: Comparison): boolean {
   return Object.values(comparison).every((list) => list.length === 0);
 }
 
+/** The first three of each kind of thing that the two captures differ in. */
+export function describeComparison(noise: Comparison): string {
+  const some = (what: string, all: readonly string[]) =>
+    all.length === 0
+      ? []
+      : [
+          `${what}${all.slice(0, 3).join("; ")}${all.length > 3 ? ` and ${all.length - 3} more` : ""}`,
+        ];
+  return `${[
+    ...some("elements only the first has: ", noise.elementsOnlyInA),
+    ...some("elements only the second has: ", noise.elementsOnlyInB),
+    ...some("properties only the first has: ", noise.propertiesOnlyInA),
+    ...some("properties only the second has: ", noise.propertiesOnlyInB),
+    ...some(
+      "",
+      noise.differences.map((d) => `${d.key} ${d.name}: ${d.a} / ${d.b}`),
+    ),
+  ].join(". ")}.`;
+}
+
 /**
  * Leaves out differences that merely follow from another one, so that one
  * changed colour on the root does not count once for every element below it:

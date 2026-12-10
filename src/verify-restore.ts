@@ -6,6 +6,7 @@
 // same (docs/decisions/later-targets.md). Everything about the target goes
 // to target-<version>/, whose summary says whether it passed.
 
+import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,7 +29,8 @@ import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./fire
 import { deriveRestore, probeBuild, probeTarget } from "./generate/derive.ts";
 import { deriveIconRestore, nameOf, withTargetUrls } from "./generate/icons.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
-import { writeRestore } from "./restore/restore.ts";
+import { CHOICES, type ChoiceId, sheetsOf } from "./restore/choices.ts";
+import { type Restore, writeRestore } from "./restore/restore.ts";
 import {
   ACCEPTED,
   type AcceptedKind,
@@ -38,6 +40,7 @@ import {
   usage,
 } from "./verify/accepted.ts";
 import { aliasesByBytes, aliasesThatLoad, checkAliases } from "./verify/aliases.ts";
+import { leftAlone, sameWindow, type WholeWindow, type WindowReport } from "./verify/choices.ts";
 import { assessDirect } from "./verify/direct.ts";
 import {
   assessIconNoOp,
@@ -79,7 +82,21 @@ const probe = {
 await writeFile(join(targetDir, "probe.json"), JSON.stringify(probe));
 const targetIcons = probe.target.icons;
 const derived = deriveRestore(probe);
-const restore = await writeRestore(join(targetDir, "chrome"), derived.sheets);
+// Every choice of parts that the site offers, each in its own folder, which
+// is what the check installs and what the site ships. `chrome/` is the whole
+// restore, which the scenes judge in full.
+const restores = Object.fromEntries(
+  await Promise.all(
+    CHOICES.map(
+      async (choice) =>
+        [
+          choice.id,
+          await writeRestore(join(targetDir, choice.folder), sheetsOf(choice, derived.sheets)),
+        ] as const,
+    ),
+  ),
+) as Record<ChoiceId, Restore>;
+const restore = restores.both;
 await writeFile(join(targetDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties, icons: redraws } = derived.report;
 
@@ -95,8 +112,8 @@ const summary: Record<string, unknown> = {
   version: targetVersion,
   buildId: undefined,
   reference: pin.version,
-  restore: restore.marker,
-  stylesheetBytes: Buffer.byteLength(written),
+  // Filled in once every choice is judged.
+  choices: undefined,
   tokensPutBack: tokens.restored,
   tokensOnlyNovaHas: tokens.novaOnly.length,
   tokenRulesNotCarriedOver: tokens.unsupported.length,
@@ -260,29 +277,35 @@ problems.push(
     restored: strippedInTarget.folders[0] ?? [],
   }).map((problem) => `icons without Proton's drawings in ${targetVersion}: ${problem}`),
 );
-const targetCheck = checkTargetIcons({
+// What the target's icons are judged by, apart from the drawings with a restore.
+const targetIconEvidence = {
   located: targetIcons,
   restoreUrls: urlsNamedIn(writtenContent),
   baseline: bySource(standInInTarget),
   target: targetDrawn,
-  restored: targetRestoredDrawn,
   proton: new Map(protonIcons.map((icon) => [icon.name, icon.drawing])),
   standIn: bySource(askedReference.folders[0] ?? []),
-});
+};
+const targetCheck = checkTargetIcons({ ...targetIconEvidence, restored: targetRestoredDrawn });
 problems.push(...targetCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`));
 // On the target, every kind of accepted difference is asked about, so each
 // is held to the stale rule; the drawing of a drifted file is one.
 const usedAccepted = new Set<string>();
 const targetKinds: readonly AcceptedKind[] = ["notRestored", "gone", "added"];
+const driftEvidence = {
+  version: targetVersion,
+  drifted,
+  proton: new Map(drifted.map((file, index) => [file.url, driftDrawn[index] ?? ""])),
+};
+// The icons are drawn in no scene: only an entry for every scene applies.
+const acceptedForIcons = accepting(
+  ACCEPTED,
+  { platform, version: targetVersion, scene: "" },
+  "notRestored",
+);
 const driftCheck = checkPlainDrift(
-  {
-    version: targetVersion,
-    drifted,
-    proton: new Map(drifted.map((file, index) => [file.url, driftDrawn[index] ?? ""])),
-    restored: targetRestoredDrawn,
-  },
-  // The icons are drawn in no scene: only an entry for every scene applies.
-  accepting(ACCEPTED, { platform, version: targetVersion, scene: "" }, "notRestored"),
+  { ...driftEvidence, restored: targetRestoredDrawn },
+  acceptedForIcons,
 );
 for (const use of driftCheck.used) usedAccepted.add(use);
 problems.push(...driftCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`));
@@ -301,6 +324,49 @@ problems.push(
   ),
 );
 const movedUrls = aliasesThatLoad(generatorAliases, inTargetRestored.loading);
+
+// The choices of one part. The look alone must leave every icon as the
+// target draws it, and the icons alone must pass what the whole restore's
+// icons pass in the target, drawn with them alone.
+const [inTargetLook, inTargetIcons] = await allEnded([
+  askAboutIcons(
+    targetBinary,
+    platform,
+    { ...novaOn, restore: restores.look },
+    { urls: targetUrls },
+  ),
+  askAboutIcons(
+    targetBinary,
+    platform,
+    { ...novaOn, restore: restores.icons },
+    { urls: targetUrls },
+  ),
+]);
+const lookIcons = leftAlone({
+  urls: targetUrls,
+  target: inTarget.urls,
+  restored: inTargetLook.urls,
+  unsteady: new Set(
+    [...targetFiles, ...targetIcons.added, ...drifted]
+      .filter((file) => file.unsteady)
+      .map((file) => file.url),
+  ),
+});
+problems.push(
+  ...lookIcons.problems.map((problem) => `look only, icons in ${targetVersion}: ${problem}`),
+);
+const iconsAloneDrawn = byUrl(inTargetIcons.urls);
+const iconsAlone = checkTargetIcons({ ...targetIconEvidence, restored: iconsAloneDrawn });
+const iconsAloneDrift = checkPlainDrift(
+  { ...driftEvidence, restored: iconsAloneDrawn },
+  acceptedForIcons,
+);
+for (const use of iconsAloneDrift.used) usedAccepted.add(use);
+problems.push(
+  ...[...iconsAlone.problems, ...iconsAloneDrift.problems].map(
+    (problem) => `icons only, icons in ${targetVersion}: ${problem}`,
+  ),
+);
 
 const iconSources = withTargetUrls(probe.icons, targetIcons);
 const namedBefore = new Map(probe.icons.map((source) => [source.url, source]));
@@ -352,6 +418,19 @@ const isOf = (capture: Capture, version: string, what: string) => {
     throw new Error(`${what} is Firefox ${capture.firefox.version}, not the pinned ${version}.`);
   }
 };
+// Each capture of the target must be of one build.
+const isTarget = (capture: Capture) => {
+  isOf(capture, targetVersion, "The target");
+  targetBuildId ??= capture.firefox.buildId;
+  if (capture.firefox.buildId !== targetBuildId) {
+    throw new Error(
+      `Two captures of ${targetVersion} name other builds: ${targetBuildId} and ${capture.firefox.buildId}.`,
+    );
+  }
+};
+// The target's window in each scene's default state, without the whole
+// restore and with it, which the choices of one part are judged against.
+const wholeWindows = new Map<string, WholeWindow>();
 const settledSlowest = (captures: readonly Capture[]) =>
   captures
     .map((each) => each.settled)
@@ -385,15 +464,9 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
     const [proton, protonRestored, target, targetRestored] = four;
     isOf(proton, pin.version, "The reference build");
     isOf(protonRestored, pin.version, "The reference build");
-    for (const each of [target, targetRestored]) {
-      isOf(each, targetVersion, "The target");
-      targetBuildId ??= each.firefox.buildId;
-      if (each.firefox.buildId !== targetBuildId) {
-        throw new Error(
-          `Two captures of ${targetVersion} name other builds: ${targetBuildId} and ${each.firefox.buildId}.`,
-        );
-      }
-    }
+    isTarget(target);
+    isTarget(targetRestored);
+    if (stateName === "default") wholeWindows.set(sceneName, { target, restored: targetRestored });
     const where = `${sceneName}, ${stateName}`;
     // Once per job, the output of a browser that passed, to compare with that
     // of one that failed: of the first capture after the icons, where four
@@ -452,6 +525,96 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
 }
 if (targetBuildId === undefined) throw new Error(`No scene captured ${targetVersion}.`);
 summary.buildId = targetBuildId;
+
+// The choices of one part, in each scene's default state, two scenes at a
+// time: the look alone must give the window of the whole restore, and the
+// icons alone the window of the target. What the icons sheet does to the
+// window shows only in drawings, judged above, and in the sizes of images,
+// which these captures hold; the other states differ only in the look,
+// which is the whole restore's sheet byte for byte.
+const windowChoices: Record<string, { look: WindowReport; icons: WindowReport }> = {};
+const sceneNames = Object.keys(SCENES);
+const defaultState = STATES.default;
+if (!defaultState) throw new Error("No default state to judge the choices in.");
+for (let first = 0; first < sceneNames.length; first += 2) {
+  const batch = sceneNames.slice(first, first + 2);
+  const captureChoice = (sceneName: string, choice: Restore) => {
+    const scene = SCENES[sceneName];
+    return captureWindow(
+      targetBinary,
+      platform,
+      { ...defaultState, nova: true, ...(scene ? { scene } : {}), restore: choice },
+      derived.tokens,
+      BUILT_DIFFERENTLY.join(", "),
+    );
+  };
+  const captured = await allEnded(
+    batch.flatMap((sceneName) => [
+      captureChoice(sceneName, restores.look),
+      captureChoice(sceneName, restores.icons),
+    ]),
+  );
+  for (const [index, sceneName] of batch.entries()) {
+    const whole = wholeWindows.get(sceneName);
+    const [look, icons] = [captured[2 * index], captured[2 * index + 1]];
+    if (!whole || !look || !icons) throw new Error(`No default state captured in ${sceneName}.`);
+    isTarget(look);
+    isTarget(icons);
+    const lookWindow = sameWindow(whole.restored, look, whole);
+    const iconsWindow = sameWindow(whole.target, icons, whole);
+    problems.push(
+      ...lookWindow.problems.map((problem) => `look only, ${sceneName}, default: ${problem}`),
+      ...iconsWindow.problems.map((problem) => `icons only, ${sceneName}, default: ${problem}`),
+    );
+    windowChoices[sceneName] = { look: lookWindow.report, icons: iconsWindow.report };
+  }
+}
+await writeFile(
+  join(targetDir, "choices.json"),
+  JSON.stringify(
+    {
+      icons: {
+        look: lookIcons.report,
+        icons: { problems: iconsAlone.problems, drift: iconsAloneDrift.report },
+      },
+      windows: windowChoices,
+    },
+    null,
+    1,
+  ),
+);
+// Each choice as the site ships it, and how much of it was judged.
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const sheet = async (file: string) => {
+  const text = await readFile(file, "utf8");
+  return { sha256: sha256(text), bytes: Buffer.byteLength(text) };
+};
+const stateCount = sceneNames.reduce(
+  (count, sceneName) => count + Object.keys(statesIn(sceneName)).length,
+  0,
+);
+const judged: Record<ChoiceId, { windows: number; iconUrls: number }> = {
+  both: { windows: stateCount, iconUrls: targetUrls.length },
+  look: { windows: Object.keys(windowChoices).length, iconUrls: lookIcons.report.urls },
+  icons: { windows: Object.keys(windowChoices).length, iconUrls: targetUrls.length },
+};
+summary.choices = Object.fromEntries(
+  await Promise.all(
+    CHOICES.map(async ({ id, folder }) => {
+      const { dir, marker } = restores[id];
+      return [
+        id,
+        {
+          folder,
+          marker,
+          userChrome: await sheet(join(dir, "userChrome.css")),
+          userContent: await sheet(join(dir, "userContent.css")),
+          judged: judged[id],
+        },
+      ] as const;
+    }),
+  ),
+);
 
 // The stale rules: an accepted difference, an exception no user sees, and a
 // rename that took nothing in any scene or state no longer say what is true.

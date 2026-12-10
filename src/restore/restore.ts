@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PARTS, type PartId } from "./choices.ts";
 
 /** The custom property that the restore sets on the root element, so that its presence can be measured. */
 export const MARKER_PROPERTY = "--yesterfox-restore";
@@ -30,9 +31,9 @@ export interface Restore {
   readonly dir: string;
   /**
    * The value of `MARKER_PROPERTY` in a browser that has loaded exactly this
-   * `userChrome.css`. It names the text of `userContent.css` too, so it tells
-   * which folder was installed; whether Firefox applies that second sheet only
-   * shows in what it does.
+   * `userChrome.css`. It names that sheet alone, so that a download that ships
+   * only one of the two sheets never names the other: `userContent.css` is
+   * known by its SHA-256 and shows in what it does.
    */
   readonly marker: string;
 }
@@ -58,17 +59,18 @@ export const LAYERS_REVERSED = "-layer-order-reversed";
 /**
  * Joins the parts into the texts of the two stylesheets. Layers of earlier
  * parts have lower priority than those of later ones. The marker rules come
- * last in `userChrome.css` and name the exact text of both.
+ * last in `userChrome.css` and name its exact text. A sheet without parts
+ * holds no rules, only a note of which part was not chosen; `userChrome.css`
+ * keeps its marker even so.
  */
 export function assembleStylesheets(sheets: RestoreSheets): {
   userChrome: string;
   userContent: string;
   marker: string;
 } {
-  const chrome = joinParts(sheets.chrome, [MARKER_LOW, MARKER_HIGH]);
-  const content = joinParts(sheets.content, []);
-  const hash = createHash("sha256").update(chrome).update("\0").update(content);
-  const marker = `yesterfox-${hash.digest("hex").slice(0, 12)}`;
+  const chrome = joinParts(sheets.chrome, [MARKER_LOW, MARKER_HIGH], "look");
+  const content = joinParts(sheets.content, [], "icons");
+  const marker = `yesterfox-${createHash("sha256").update(chrome).digest("hex").slice(0, 12)}`;
   const markerRule = (layer: string, value: string) =>
     `@layer ${layer} {\n  :root {\n    ${MARKER_PROPERTY}: ${value} !important;\n  }\n}\n`;
   return {
@@ -78,8 +80,16 @@ export function assembleStylesheets(sheets: RestoreSheets): {
   };
 }
 
-/** Joins the parts of one stylesheet, with `topLayers` above the layers they use. */
-function joinParts(parts: readonly RestorePart[], topLayers: readonly string[]): string {
+/**
+ * Joins the parts of one stylesheet, with `topLayers` above the layers they
+ * use. `holds` is the part of the restore the sheet holds, which an empty
+ * sheet names as not chosen.
+ */
+function joinParts(
+  parts: readonly RestorePart[],
+  topLayers: readonly string[],
+  holds: PartId,
+): string {
   const layers = parts.flatMap((part) => part.layers).concat(topLayers);
   if (new Set(layers).size !== layers.length) {
     throw new Error("Two parts of the restore use the same cascade layer.");
@@ -99,7 +109,11 @@ function joinParts(parts: readonly RestorePart[], topLayers: readonly string[]):
   }
   const declared = [...namespaces].map(([prefix, url]) => `@namespace ${prefix} url("${url}");\n`);
   const order = layers.length > 0 ? `@layer ${layers.join(", ")};\n\n` : "";
-  const body = `${declared.join("")}${order}${parts.map((part) => part.css).join("\n\n")}\n`;
+  const rules =
+    parts.length > 0
+      ? parts.map((each) => each.css).join("\n\n")
+      : `/* No rules: "${PARTS[holds].label}" was not chosen. */`;
+  const body = `${declared.join("")}${order}${rules}\n`;
   // The restore undoes Nova whenever it is installed. A rule that asked the
   // pref would do nothing on the reference build with Nova off, and so pass
   // the check that the restore leaves Proton alone without being checked.

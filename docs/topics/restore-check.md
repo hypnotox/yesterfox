@@ -9,6 +9,7 @@ paths:
   - 'src/verify/accepted.ts'
   - 'src/verify/direct.ts'
   - 'src/verify/aliases.ts'
+  - 'src/verify/choices.ts'
   - 'src/verify-restore.ts'
   - 'tests/verify/restore.test.ts'
   - 'tests/verify/loaded.test.ts'
@@ -16,11 +17,12 @@ paths:
   - 'tests/verify/accepted.test.ts'
   - 'tests/verify/direct.test.ts'
   - 'tests/verify/aliases.test.ts'
+  - 'tests/verify/choices.test.ts'
 ---
 
 # Restore check
 
-`npm run verify:restore` (`src/verify-restore.ts`) generates the restore for the target, 162.0, on this system, from both builds' stylesheets ([restore generation](restore-generation.md)), and judges it as the owner decided on 2026-12-09 ([later targets](../decisions/later-targets.md)): in 162.0, directly against Proton, which is 161.0 with Nova off, and in 161.0 by the No-op, which requires that the restore leaves Proton as it is. Nothing captures 161 with Nova. It writes the restore to `out/restore/target-162.0/chrome/`, and everything it finds about the target to that folder, whose `summary.json` is what offers the version on the site ([publication](publication.md)). It takes about four minutes and 76 browsers on a Linux desktop (2026-12-09). The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
+`npm run verify:restore` (`src/verify-restore.ts`) generates the restore for the target, 162.0, on this system, from both builds' stylesheets ([restore generation](restore-generation.md)), and judges it as the owner decided on 2026-12-09 ([later targets](../decisions/later-targets.md)): in 162.0, directly against Proton, which is 161.0 with Nova off, and in 161.0 by the No-op, which requires that the restore leaves Proton as it is. Nothing captures 161 with Nova. It writes the restore to `out/restore/target-162.0/chrome/`, each choice of one part beside it ([below](#choices-of-one-part)), and everything it finds about the target to that folder, whose `summary.json` is what offers the version on the site ([publication](publication.md)). It takes about four and a quarter minutes and 86 browsers on a Linux desktop (2026-12-10; [automation](automation.md)). The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
 
 ## What is enforced
 
@@ -102,6 +104,33 @@ Without 161's Nova drawings, this part of the check sees less than before:
 - 162.0's files that do not ask for the pref and that are not located for an icon of 161 are no longer checked as left unchanged by the restore in 162.0.
 - The 9 files that do not ask for the pref and moved byte for byte are in no table of aliases, so the comparison of captures cannot read their new URLs as 161's ones.
 
+## Choices of one part
+
+The site offers the look alone and the icons alone beside the whole restore ([selectable parts](../decisions/selectable-parts.md)). `verify-restore.ts` writes each choice with `writeRestore`, from `CHOICES` in `src/restore/choices.ts`: the whole restore to `chrome/`, the look to `chrome-look/`, whose `userContent.css` holds no rules, and the icons to `chrome-icons/`, whose `userChrome.css` holds no rules. These folders are what the check installs and what the site ships. Each choice is judged in the target only, by `src/verify/choices.ts`, and its problems block a release like any other:
+
+- **The look alone, icons** (`leftAlone`), in a batch of two icon browsers after the target's icons: at each target URL that the icon check draws, the look alone draws exactly what the target draws without a restore. A URL the target draws blank or not at all fails, since nothing would be measured, and so does an empty list. A file that is not drawn the same each time is only reported.
+- **The icons alone, icons**, in the same batch: rules (i) to (v) and (vi) of the [icon check](#icons-and-image-urls), with the icons alone in place of the whole restore. An accepted entry used there counts as used, as `pdf.svg`'s does.
+- **The window** (`sameWindow`), in the default state of each scene, two scenes to a batch of four after the scenes, against the captures of that state: the look alone must give exactly the target with the whole restore, and the icons alone exactly the target without one. Exactly means the same elements, recorded properties, values, and boxes, and the same window size. It also fails where the whole restore changes nothing in that scene, so that two captures showing nothing cannot pass.
+
+Problems start with `look only` or `icons only`. Why the default states and the target suffice is in [selectable parts](../decisions/selectable-parts.md#the-check). Briefly, the look's `userChrome.css` is the whole restore's, and `userContent.css` reaches the window only through drawings and image sizes. So the other states, the No-op on 161, the load check, and the image URLs carry over from the whole restore. A capture of a choice proves its `userChrome.css` by the marker. The look and the whole restore share it, so their `userContent.css` is told apart only by the icon batch.
+
+On a Linux desktop (2026-12-10) every choice passed:
+
+- the look alone and the icons alone each gave 0 differences in all four scenes, while the whole restore made 598,475 to 632,722 raw differences there;
+- the look alone drew all 226 target URLs as 162.0 does without a restore;
+- the icons alone passed the icon rules, with `pdf.svg` taken by its entry.
+
+Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
+
+- **The generator writes the whole `userContent.css` into `chrome-look/`:** the look alone fails its icons at 217 of the 226 URLs; its marker is unchanged, so only the drawings show it.
+- **`#nav-bar { margin-top: 3px !important }` added to the `userChrome.css` without rules of `chrome-icons/`:** the icons alone fail the window in all four scenes, 130 to 340 differences each.
+- **`chrome-look/userChrome.css` assembled from the token part alone:** the look alone fails the window in all four scenes, 619 to 871 differences each.
+- **One icon's rules dropped from `chrome-icons/userContent.css`:** the icons alone fail (ii) on that icon, `category-extensions.svg`.
+- **What the target draws given as blank:** the look alone fails as "nothing was measured" at all 226 URLs.
+- **The look's icon browser started without its restore:** the capture's marker check stops the run.
+
+The site refuses the first three as well, by the checks of its inputs ([publication](publication.md)). Unit tests (`tests/verify/choices.test.ts`) fail for each of 6 changes that weaken these rules: no check that the whole restore changes the window, the window size ignored, only values compared, a blank or missing drawing of the target taken as measured, an empty list passed, and every differing file taken as unsteady.
+
 ## Proving a rule
 
 When adding or changing a rule of the check, prove that it fails: break the generator, and separately break what is measured, for the icons by cutting the list of what is drawn and by making drawings blank. Each must fail `verify:restore` or `verify:reference`; a cut list fails only the latter. A check of the icons once passed both ways. Choose what is measured by every way a thing is reached (for an icon: URL scheme, another URL of the same file, process, document), not only by listing files, and from another source than the generator's: the icon check drew files by the URL that the generator wrote rules for, and passed while four icons that Firefox asks for by another stayed Nova's. Emptying a list of exceptions is neither: `BUILT_DIFFERENTLY` is read by the generator and the check alike, and emptying it once seemed to show that a scene catches broken result rows, when it only removed the mark with the part. And a rule about colours is not proven on Linux, where Nova leaves the inherited colours alone; read the other systems' `problems-*.json` after the first push, all of it, before changing the rule again.
@@ -134,8 +163,10 @@ In `out/restore/`: `summary.json`, the run's (the system, the reference build, e
 In `out/restore/target-162.0/`, everything about the target:
 
 - `chrome/`, the restore itself, `derivation.json` (what the generator did, could not do, and how the builds line up; [restore generation](restore-generation.md)), and `probe.json`, both builds' probes, from which the generator reproduces the restore;
-- `summary.json`: the system, version, build ID, reference build, the restore's marker, the stylesheet's size, what the generator did, the icons, for each scene and state how many elements the target changes against Proton, how many still differ with the restore, how many tokens do, how many roots are gone and added, and the slowest window to settle, and every problem. This is what offers the version on the site ([publication](publication.md));
+- `summary.json`: the system, version, build ID, reference build, every choice (`choices`: its folder, its marker, each stylesheet's SHA-256 and size, and how many windows and icon URLs judged it), what the generator did, the icons, for each scene and state how many elements the target changes against Proton, how many still differ with the restore, how many tokens do, how many roots are gone and added, and the slowest window to settle, and every problem. This is what offers the version on the site ([publication](publication.md));
 - for each scene and state: `differences-` (the own differences of (d) and (t) with their labels and the entry or unseen row that took each, and the tokens Proton lacks), `structure-` (the gone and added elements with their roots and the entry that took each, the elements of kinds never drawn, and `restoredOnAdded`, the evidence for `added` entries), `noop-` (what the restore changes on Proton, with the unseen rows used), and `problems-<scene>-<state>.json` (for each problem from comparing two captures, which two, every element and property only one has, and the differing values as `a` in the first and `b` in the second; only when there is one). A problem names the first three of each kind of thing;
+- `choices.json`: for the choices of one part, the look's icon judgement (how many URLs, which differ, which measured nothing, which are unsteady), the icons' icon problems and drift, and for each scene how each choice's window compares with the one expected, with the first differences and how much the whole restore changes there;
+- `chrome-look/` and `chrome-icons/`: the choices of one part as the site ships them;
 - `icons-target.json`: how many icons were found by path and which by bytes, the URLs the target added, what is off, for every target URL how far the target and the restore in it are from Proton's drawing, for every icon how far its stand-in is from 161's Proton, for every file new in the target how far the restore moves it, the drifted files of (vi), the load of every image URL the restore states, and both tables of moved URLs with where each leads;
 - `accepted-used.json` (for every accepted difference whether the run could have matched it, which of its properties, roots, and restored properties it matched, and which are stale; and the unseen rows used) and `renames-used.json` (the renames, pairings, and moved URLs that the comparisons used);
 - `shots/`: a picture of each scene in the default state and with Alpenglow, from each of the four browsers, for a person to look at.

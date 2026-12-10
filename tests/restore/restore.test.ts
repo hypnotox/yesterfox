@@ -64,7 +64,7 @@ describe("assembleStylesheets", () => {
     );
   });
 
-  it("writes the content sheet apart, and names its text in the marker too", () => {
+  it("writes the content sheet apart, and names only userChrome.css in the marker", () => {
     const icons = { layers: [], namespaces: { svg: "http://example.org/svg" }, css: "svg|g { }" };
     const { userChrome, userContent, marker } = assembleStylesheets({
       chrome: [tokens],
@@ -77,8 +77,29 @@ describe("assembleStylesheets", () => {
       '@namespace svg url("http://example.org/svg")',
       "svg|g { }",
     ]);
+    // A download without the icons ships another userContent.css under the
+    // same userChrome.css, and its marker must not name a file it lacks.
     const other = { ...icons, css: "svg|path { }" };
-    expect(assembleStylesheets({ chrome: [tokens], content: [other] }).marker).not.toBe(marker);
+    expect(assembleStylesheets({ chrome: [tokens], content: [other] }).marker).toBe(marker);
+    expect(assembleStylesheets({ chrome: [tokens], content: [] }).marker).toBe(marker);
+  });
+
+  it("writes a sheet without parts with no rules, naming the part not chosen", () => {
+    const empty = assembleStylesheets({ chrome: [], content: [] });
+    const rulesOf = (css: string) =>
+      postcss
+        .parse(css)
+        .nodes.filter((node) => node.type !== "comment")
+        .map(String);
+    expect(rulesOf(empty.userContent)).toEqual([]);
+    expect(empty.userContent).toContain('"Proton icons" was not chosen');
+    expect(empty.userChrome).toContain('"Proton look" was not chosen');
+    // userChrome.css keeps its marker and with it the canary of layer order.
+    const markers = declarationsOf(empty.userChrome).filter((d) => d.prop === MARKER_PROPERTY);
+    expect(markers.map((d) => d.value)).toEqual([empty.marker + LAYERS_REVERSED, empty.marker]);
+    expect(
+      rulesOf(empty.userChrome).filter((rule) => !rule.startsWith("@layer yesterfox-marker")),
+    ).toEqual([]);
   });
 
   it("refuses rules that depend on the Nova pref in the content sheet as well", () => {

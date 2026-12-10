@@ -48,9 +48,10 @@ export function sheetsOf(choice: Choice, sheets: RestoreSheets): RestoreSheets {
 }
 
 /**
- * What a visitor can tick under the restore in parts (option 2 of
- * docs/decisions/selectable-parts.md), in the order the site shows them and
- * a selection's key names them. The labels are the owner's (2026-12-10).
+ * What a visitor can tick under the restore in parts (the design of the
+ * area parts in docs/decisions/selectable-parts.md), in the order the site
+ * shows them and a selection's key names them. The labels are the owner's
+ * (2026-12-10).
  * `colours` is the restore's token part, which every area needs; each area
  * is the property part held to one area of the window (`AREAS` in
  * `src/generate/areas.ts`); `icons` is `userContent.css`.

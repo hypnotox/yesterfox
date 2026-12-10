@@ -176,6 +176,9 @@ type Declares = Pick<RestorePart, "namespaces" | "layers">;
 /** The layer that names each element's area, lowest of all. */
 export const AREA_LAYER = "yesterfox-area";
 
+/** The head's own layers, which a body may use only for its marker. */
+const HEAD_LAYERS: readonly string[] = [AREA_LAYER, MARKER_LOW, MARKER_HIGH];
+
 /**
  * The custom property that the head sets on each area's roots to the area's
  * id (`areaRules` in `src/generate/areas.ts`), so that every element
@@ -293,7 +296,8 @@ export interface PartFiles {
  *   layers last, sets only its own properties, and ends with its marker;
  * - a body holds only `@-moz-document` and `@layer` blocks, with no
  *   `@namespace`, `@import`, `@charset` or layer statement anywhere, uses
- *   only layers that the head declares, and ends with its own marker;
+ *   only layers that the head declares, the area and marker layers only for
+ *   its marker, and ends with its own marker;
  * - an area's body declares no custom property but its marker, and the
  *   colours' rules are `tokens`.
  */
@@ -374,6 +378,12 @@ function checkBody(
       problem(
         `uses the layer ${layerName(rule) || "(anonymous)"}, which the head does not declare.`,
       );
+    } else if (
+      rule.name === "layer" &&
+      HEAD_LAYERS.includes(layerName(rule)) &&
+      rule !== root.last
+    ) {
+      problem(`uses the layer ${layerName(rule)} outside its marker, which only the head may.`);
     }
   });
   if (id === "colours") return;
@@ -385,7 +395,7 @@ function checkBody(
 }
 
 function checkFile(text: string, problem: (what: string) => void): void {
-  if (text.startsWith("﻿")) problem("starts with a byte order mark.");
+  if (text.startsWith("\uFEFF")) problem("starts with a byte order mark.");
   if (!text.endsWith("\n")) problem("does not end with a newline.");
   if (text.includes(NOVA_PREF)) problem("mentions the Nova pref.");
 }

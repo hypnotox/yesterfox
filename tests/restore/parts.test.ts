@@ -198,6 +198,15 @@ describe("checkPartFiles", () => {
     ]);
   });
 
+  it("refuses the area and marker layers in a body, apart from its own marker", () => {
+    for (const layer of [AREA_LAYER, "yesterfox-marker-low", "yesterfox-marker-high"]) {
+      const rule = `@layer ${layer} {\n.a { color: red; }\n}`;
+      expect(check(withBody("menus", partBody("menus", rule).text))).toEqual([
+        `menus.userChrome.css uses the layer ${layer} outside its marker, which only the head may.`,
+      ]);
+    }
+  });
+
   it("allows an area its own marker and refuses any other custom property", () => {
     expect(
       check(
@@ -233,7 +242,7 @@ describe("checkPartFiles", () => {
     expect(check(withBody("urlbar", files.bodies.urlbar.trimEnd()))).toContainEqual(
       "urlbar.userChrome.css does not end with a newline.",
     );
-    expect(check(withBody("urlbar", `﻿${files.bodies.urlbar}`))).toContainEqual(
+    expect(check(withBody("urlbar", `\uFEFF${files.bodies.urlbar}`))).toContainEqual(
       "urlbar.userChrome.css starts with a byte order mark.",
     );
     const nova = `@-moz-document url("x") {\n@media -moz-pref("browser.nova.enabled") {\n}\n}`;

@@ -159,6 +159,41 @@ export function choiceOf(look: boolean, icons: boolean): "both" | "look" | "icon
   return "none";
 }
 
+/** What a download link and its row show: the file's name, SHA-256 and size, and where the link points. */
+export interface LinkState {
+  readonly file: string;
+  readonly sha256: string;
+  readonly size: string;
+  readonly href: string;
+  /** Whether the link has the `download` attribute. */
+  readonly download: boolean;
+  readonly disabled: boolean;
+}
+
+/**
+ * What a download link shows for the choice. Only with both parts ticked does
+ * it point to the zip of the whole restore; otherwise it points nowhere, so
+ * that following it without a click, by a middle click, "Save Link As" or
+ * dragging it, cannot fetch a zip other than the one the row names.
+ */
+export function linkState(
+  choice: "both" | "look" | "icons" | "none",
+  whole: { file: string; sha256: string; size: string; href: string },
+  zips: { look: Assembled; icons: Assembled } | undefined,
+): LinkState {
+  if (choice === "both") return { ...whole, download: true, disabled: false };
+  const zip = choice === "none" ? undefined : zips?.[choice];
+  if (!zip) return { ...whole, href: "#", download: false, disabled: true };
+  return {
+    file: zip.file,
+    sha256: zip.sha256,
+    size: `${Math.round(zip.bytes / 1024)} KB`,
+    href: "#",
+    download: false,
+    disabled: false,
+  };
+}
+
 /** What the page tells the picker: for each version and system, the zips with one part. */
 export interface PickerManifest {
   readonly downloads: readonly {
@@ -179,7 +214,6 @@ export function start(): void {
   const data = document.getElementById("yesterfox-manifest");
   if (!data) return;
   const manifest = JSON.parse(data.textContent ?? "") as PickerManifest;
-  const kilobytes = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
   const fetchBytes = async (href: string) => {
     const response = await fetch(href);
     if (!response.ok) throw new Error(`${href} could not be loaded (${response.status})`);
@@ -204,6 +238,7 @@ export function start(): void {
         file: link.textContent ?? "",
         sha256: hash?.textContent ?? "",
         size: size?.textContent ?? "",
+        href: link.getAttribute("href") ?? "",
       };
       return { link, hash, size, entry, whole };
     });
@@ -211,11 +246,13 @@ export function start(): void {
     const show = () => {
       const choice = chosen();
       for (const { link, hash, size, entry, whole } of rows) {
-        const zip = choice === "look" || choice === "icons" ? entry?.[choice] : undefined;
-        link.textContent = zip ? zip.file : whole.file;
-        if (hash) hash.textContent = zip ? zip.sha256 : whole.sha256;
-        if (size) size.textContent = zip ? kilobytes(zip.bytes) : whole.size;
-        link.setAttribute("aria-disabled", String(choice === "none"));
+        const state = linkState(choice, whole, entry);
+        link.textContent = state.file;
+        link.setAttribute("href", state.href);
+        link.toggleAttribute("download", state.download);
+        link.setAttribute("aria-disabled", String(state.disabled));
+        if (hash) hash.textContent = state.sha256;
+        if (size) size.textContent = state.size;
       }
       status.textContent =
         choice === "none"
@@ -265,6 +302,15 @@ const SCRIPT_HEADER = `// Yesterfox's download picker. SPDX-License-Identifier: 
 
 /** The text of `picker.js`: the functions above, which start once the page has loaded. */
 export function pickerScript(): string {
-  const functions = [zipContainer, crc32, storedZip, sha256Hex, assemble, choiceOf, start];
+  const functions = [
+    zipContainer,
+    crc32,
+    storedZip,
+    sha256Hex,
+    assemble,
+    choiceOf,
+    linkState,
+    start,
+  ];
   return `${SCRIPT_HEADER}"use strict";\n\n${functions.map(String).join("\n\n")}\n\nstart();\n`;
 }

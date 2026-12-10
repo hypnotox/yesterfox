@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -142,6 +142,33 @@ describe("npm run site", () => {
         }
       }
     } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
+  it("serves the site, answering a malformed address as not found", async () => {
+    dir = await mkdtemp(join(tmpdir(), "yesterfox-runs-"));
+    const out = join(root, "out", `test-site-${process.pid}`);
+    await writeRun(dir, ["162.0"]);
+    // Port 0 lets the system choose one, which the server names.
+    const server = spawn(process.execPath, [script, "--from", dir, "--out", out, "--serve", "0"]);
+    try {
+      const site = await new Promise<string>((found, failed) => {
+        let said = "";
+        server.stdout.on("data", (chunk: Buffer) => {
+          said += chunk.toString();
+          const url = /Serving the site at (http:\/\/127\.0\.0\.1:\d+\/)/.exec(said)?.[1];
+          if (url) found(url);
+        });
+        server.on("exit", (code) => failed(new Error(`the server ended with ${code}`)));
+      });
+      expect((await fetch(`${site}%E0`)).status).toBe(404);
+      expect((await fetch(`${site}..%2F..%2Fpackage.json`)).status).toBe(404);
+      const page = await fetch(site);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("yesterfox-manifest");
+    } finally {
+      server.kill();
       await rm(out, { recursive: true, force: true });
     }
   });

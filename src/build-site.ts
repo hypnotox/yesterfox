@@ -86,11 +86,12 @@ if (values.serve !== undefined) {
     ".txt": "text/plain; charset=utf-8",
     ".zip": "application/zip",
   };
-  createServer(async (request, response) => {
-    const path = decodeURIComponent(new URL(request.url ?? "/", "http://site/").pathname);
-    const file = resolve(out, `.${path.endsWith("/") ? `${path}index.html` : path}`);
-    const inside = relative(out, file);
+  const server = createServer(async (request, response) => {
     try {
+      // A malformed escape such as `%E0` throws here, and is not found.
+      const path = decodeURIComponent(new URL(request.url ?? "/", "http://site/").pathname);
+      const file = resolve(out, `.${path.endsWith("/") ? `${path}index.html` : path}`);
+      const inside = relative(out, file);
       if (inside.startsWith("..") || isAbsolute(inside)) throw new Error("outside the site");
       const data = await readFile(file);
       response.writeHead(200, {
@@ -100,5 +101,11 @@ if (values.serve !== undefined) {
     } catch {
       response.writeHead(404).end();
     }
-  }).listen(port, "127.0.0.1", () => console.log(`Serving the site at http://127.0.0.1:${port}/`));
+  });
+  // With port 0 the system chooses one, so name the one it chose.
+  server.listen(port, "127.0.0.1", () => {
+    const address = server.address();
+    const chosen = typeof address === "object" && address ? address.port : port;
+    console.log(`Serving the site at http://127.0.0.1:${chosen}/`);
+  });
 }

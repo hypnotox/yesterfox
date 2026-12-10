@@ -65,6 +65,29 @@ export function compareCaptures(a: Capture, b: Capture): Comparison {
   };
 }
 
+/**
+ * The capture without the custom properties that only Yesterfox sets, such
+ * as `--yesterfox-area`, so that a restore in parts compares with the whole
+ * restore on what both set. The markers are in `state` and stay.
+ */
+export function withoutOwn(capture: Capture): Capture {
+  const kept = capture.properties.flatMap((name, index) =>
+    name.startsWith(OWN_PREFIX) ? [] : [index],
+  );
+  if (kept.length === capture.properties.length) return capture;
+  return {
+    ...capture,
+    properties: kept.map((index) => capture.properties[index] as string),
+    inherited: kept.map((index) => capture.inherited[index] as boolean),
+    elements: capture.elements.map((element) => ({
+      ...element,
+      style: kept.map((index) => element.style[index] as number),
+    })),
+  };
+}
+
+const OWN_PREFIX = "--yesterfox-";
+
 /** Whether the two captures recorded the same elements and properties with the same values. */
 export function isEmpty(comparison: Comparison): boolean {
   return Object.values(comparison).every((list) => list.length === 0);

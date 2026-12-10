@@ -3,7 +3,8 @@
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PARTS, type PartId } from "./choices.ts";
+import postcss, { type AtRule, type ChildNode } from "postcss";
+import { CHROME_PARTS, type ChromePartId, PARTS, type PartId } from "./choices.ts";
 
 /** The custom property that the restore sets on the root element, so that its presence can be measured. */
 export const MARKER_PROPERTY = "--yesterfox-restore";
@@ -36,6 +37,19 @@ export interface Restore {
    * known by its SHA-256 and shows in what it does.
    */
   readonly marker: string;
+  /**
+   * For a `userChrome.css` joined from parts, which sets no `MARKER_PROPERTY`,
+   * every marker it sets with its value (`joinSelection`); `marker` then only
+   * names the restore in records. A browser that has loaded it must report
+   * these and leave every other name of `MARKER_NAMES` empty.
+   */
+  readonly markers?: Readonly<Record<string, string>>;
+}
+
+/** The markers a browser with `restore` installed reports, by name; every other name of `MARKER_NAMES` is empty. */
+export function expectedMarkers(restore: Restore | undefined): Readonly<Record<string, string>> {
+  if (!restore) return {};
+  return restore.markers ?? { [MARKER_PROPERTY]: restore.marker };
 }
 
 /** What both stylesheets start with: what made them, and their licence. */
@@ -56,6 +70,12 @@ const MARKER_LOW = "yesterfox-marker-low";
 const MARKER_HIGH = "yesterfox-marker-high";
 export const LAYERS_REVERSED = "-layer-order-reversed";
 
+const markerOf = (text: string) =>
+  `yesterfox-${createHash("sha256").update(text).digest("hex").slice(0, 12)}`;
+
+const markerRule = (layer: string, property: string, value: string) =>
+  `@layer ${layer} {\n  :root {\n    ${property}: ${value} !important;\n  }\n}\n`;
+
 /**
  * Joins the parts into the texts of the two stylesheets. Layers of earlier
  * parts have lower priority than those of later ones. The marker rules come
@@ -70,11 +90,9 @@ export function assembleStylesheets(sheets: RestoreSheets): {
 } {
   const chrome = joinParts(sheets.chrome, [MARKER_LOW, MARKER_HIGH], "look");
   const content = joinParts(sheets.content, [], "icons");
-  const marker = `yesterfox-${createHash("sha256").update(chrome).digest("hex").slice(0, 12)}`;
-  const markerRule = (layer: string, value: string) =>
-    `@layer ${layer} {\n  :root {\n    ${MARKER_PROPERTY}: ${value} !important;\n  }\n}\n`;
+  const marker = markerOf(chrome);
   return {
-    userChrome: `${HEADER}\n${chrome}\n${markerRule(MARKER_LOW, marker + LAYERS_REVERSED)}${markerRule(MARKER_HIGH, marker)}`,
+    userChrome: `${HEADER}\n${chrome}\n${markerRule(MARKER_LOW, MARKER_PROPERTY, marker + LAYERS_REVERSED)}${markerRule(MARKER_HIGH, MARKER_PROPERTY, marker)}`,
     userContent: `${HEADER}\n${content}`,
     marker,
   };
@@ -91,6 +109,18 @@ function joinParts(
   holds: PartId,
 ): string {
   const layers = parts.flatMap((part) => part.layers).concat(topLayers);
+  const rules =
+    parts.length > 0
+      ? parts.map((each) => each.css).join("\n\n")
+      : `/* No rules: "${PARTS[holds].label}" was not chosen. */`;
+  return refuseNovaPref(`${declare(parts, layers)}${rules}\n`);
+}
+
+/**
+ * The namespace prefixes that `parts` use and the order of `layers`, which
+ * open a stylesheet; the order is left out if there are no layers.
+ */
+function declare(parts: readonly Declares[], layers: readonly string[]): string {
   if (new Set(layers).size !== layers.length) {
     throw new Error("Two parts of the restore use the same cascade layer.");
   }
@@ -109,18 +139,19 @@ function joinParts(
   }
   const declared = [...namespaces].map(([prefix, url]) => `@namespace ${prefix} url("${url}");\n`);
   const order = layers.length > 0 ? `@layer ${layers.join(", ")};\n\n` : "";
-  const rules =
-    parts.length > 0
-      ? parts.map((each) => each.css).join("\n\n")
-      : `/* No rules: "${PARTS[holds].label}" was not chosen. */`;
-  const body = `${declared.join("")}${order}${rules}\n`;
-  // The restore undoes Nova whenever it is installed. A rule that asked the
-  // pref would do nothing on the reference build with Nova off, and so pass
-  // the check that the restore leaves Proton alone without being checked.
-  if (body.includes("browser.nova.enabled")) {
+  return `${declared.join("")}${order}`;
+}
+
+const NOVA_PREF = "browser.nova.enabled";
+
+// The restore undoes Nova whenever it is installed. A rule that asked the
+// pref would do nothing on the reference build with Nova off, and so pass
+// the check that the restore leaves Proton alone without being checked.
+function refuseNovaPref(text: string): string {
+  if (text.includes(NOVA_PREF)) {
     throw new Error("The restore must not contain rules that depend on the Nova pref.");
   }
-  return body;
+  return text;
 }
 
 /** Writes the restore's `chrome` folder to `dir`, replacing what is there. */
@@ -131,4 +162,255 @@ export async function writeRestore(dir: string, sheets: RestoreSheets): Promise<
   await writeFile(join(dir, "userChrome.css"), userChrome);
   await writeFile(join(dir, "userContent.css"), userContent);
   return { dir, marker };
+}
+
+// The restore in parts (docs/decisions/selectable-parts.md): a head that
+// holds everything a part may not, and one body per part of `userChrome.css`
+// that holds only `@-moz-document` and `@layer` blocks, so that any choice of
+// bodies joined after the head is a valid stylesheet in the whole restore's
+// layer order.
+
+/** What a part of the restore declares for the head to declare in its stead. */
+type Declares = Pick<RestorePart, "namespaces" | "layers">;
+
+/** The layer that names each element's area, lowest of all. */
+export const AREA_LAYER = "yesterfox-area";
+
+/**
+ * The custom property that the head sets on each area's roots to the area's
+ * id (`areaRules` in `src/generate/areas.ts`), so that every element
+ * inherits the id of the innermost root it is in.
+ */
+export const AREA_PROPERTY = "--yesterfox-area";
+
+/** The marker of the head, declared in both marker layers like the whole restore's. */
+export const HEAD_MARKER = "--yesterfox-head";
+
+/** The marker of a part's body, declared in the higher marker layer only. */
+export function partMarker(id: ChromePartId): string {
+  return `--yesterfox-part-${id}`;
+}
+
+/** Every marker a capture reads: the whole restore's, the head's, and each part's. */
+export const MARKER_NAMES: readonly string[] = [
+  MARKER_PROPERTY,
+  HEAD_MARKER,
+  ...CHROME_PARTS.map(partMarker),
+];
+
+/** The name of the file of a part of `userChrome.css`, or of the head. */
+export function partFile(id: ChromePartId | "head"): string {
+  return `${id}.userChrome.css`;
+}
+
+/** A file of the restore in parts, with the value of its marker. */
+export interface PartFile {
+  readonly text: string;
+  readonly marker: string;
+}
+
+/**
+ * The head of the restore in parts: the licence header, the namespace
+ * prefixes and layers of `parts`, the whole restore's `userChrome.css`
+ * parts, in the whole restore's order with the area layer below them, the
+ * area layer holding `areaRules`, and the head's marker, which names its
+ * text and reads as expected only while Firefox lets a later layer win
+ * among important declarations.
+ */
+export function assembleHead(parts: readonly Declares[], areaRules: string): PartFile {
+  const layers = [AREA_LAYER, ...parts.flatMap((part) => part.layers), MARKER_LOW, MARKER_HIGH];
+  const rules = `${HEADER}\n${declare(parts, layers)}@layer ${AREA_LAYER} {\n${areaRules}}\n`;
+  const marker = markerOf(rules);
+  return {
+    text: refuseNovaPref(
+      `${rules}${markerRule(MARKER_LOW, HEAD_MARKER, marker + LAYERS_REVERSED)}${markerRule(MARKER_HIGH, HEAD_MARKER, marker)}`,
+    ),
+    marker,
+  };
+}
+
+/** The body of part `id`: its rules, then its marker, which names them. */
+export function partBody(id: ChromePartId, css: string): PartFile {
+  const body = bodyOf(id, css);
+  return { ...body, text: refuseNovaPref(body.text) };
+}
+
+function bodyOf(id: ChromePartId, css: string): PartFile {
+  const marker = markerOf(css);
+  return { text: `${css}\n${markerRule(MARKER_HIGH, partMarker(id), marker)}`, marker };
+}
+
+/** A `userChrome.css` joined from the head and some bodies. */
+export interface JoinedSelection {
+  readonly text: string;
+  /** The first and last line of the head and of each body joined, counted from 1. */
+  readonly ranges: Readonly<Partial<Record<ChromePartId | "head", readonly [number, number]>>>;
+  /** Every marker the joined sheet sets, by name, as `Restore.markers` holds them. */
+  readonly markers: Readonly<Record<string, string>>;
+}
+
+/**
+ * Joins the head and the bodies given, in the order of `CHROME_PARTS`, as
+ * the site does for a choice of parts. Every area needs the colours, and
+ * a selection of no part is no sheet of parts.
+ */
+export function joinSelection(
+  head: PartFile,
+  bodies: Readonly<Partial<Record<ChromePartId, PartFile>>>,
+): JoinedSelection {
+  const ids = CHROME_PARTS.filter((id) => bodies[id] !== undefined);
+  if (ids.length === 0) throw new Error("A selection of parts needs at least one part.");
+  if (!ids.includes("colours")) throw new Error(`The parts ${ids.join(", ")} need the colours.`);
+  const lines = (text: string) => text.split("\n").length - 1;
+  const ranges: Partial<Record<ChromePartId | "head", readonly [number, number]>> = {
+    head: [1, lines(head.text)],
+  };
+  const markers: Record<string, string> = { [HEAD_MARKER]: head.marker };
+  let text = head.text;
+  for (const id of ids) {
+    const body = bodies[id] as PartFile;
+    const first = lines(text) + 1;
+    text += body.text;
+    ranges[id] = [first, lines(text)];
+    markers[partMarker(id)] = body.marker;
+  }
+  return { text, ranges, markers };
+}
+
+/** The files of the restore in parts, as written beside the whole restore. */
+export interface PartFiles {
+  readonly head: string;
+  readonly bodies: Readonly<Record<ChromePartId, string>>;
+}
+
+/**
+ * Lists what is wrong with the files of the restore in parts, where `tokens`
+ * is the whole restore's token part, which the colours must be:
+ *
+ * - every file ends with a newline, has no byte order mark, and does not
+ *   mention the Nova pref;
+ * - the head has one layer statement, the area layer first and the marker
+ *   layers last, sets only its own properties, and ends with its marker;
+ * - a body holds only `@-moz-document` and `@layer` blocks, with no
+ *   `@namespace`, `@import`, `@charset` or layer statement anywhere, uses
+ *   only layers that the head declares, and ends with its own marker;
+ * - an area's body declares no custom property but its marker, and the
+ *   colours' rules are `tokens`.
+ */
+export function checkPartFiles(files: PartFiles, tokens: string): string[] {
+  const problems: string[] = [];
+  const headLayers = checkHead(files.head, (what) => problems.push(`${partFile("head")} ${what}`));
+  for (const id of CHROME_PARTS) {
+    checkBody(id, files.bodies[id], headLayers, tokens, (what) =>
+      problems.push(`${partFile(id)} ${what}`),
+    );
+  }
+  return problems;
+}
+
+/** Checks the head, and returns the layers it declares. */
+function checkHead(text: string, problem: (what: string) => void): ReadonlySet<string> {
+  checkFile(text, problem);
+  const root = parse(text, problem);
+  if (!root) return new Set();
+  const statements = root.nodes.filter(
+    (node): node is AtRule => node.type === "atrule" && node.name === "layer" && !node.nodes,
+  );
+  const layers = statements[0]?.params.split(",").map((name) => name.trim()) ?? [];
+  if (
+    statements.length !== 1 ||
+    layers[0] !== AREA_LAYER ||
+    layers.at(-2) !== MARKER_LOW ||
+    layers.at(-1) !== MARKER_HIGH
+  ) {
+    problem(
+      `does not declare the order of its layers once, with ${AREA_LAYER} first and ${MARKER_LOW}, ${MARKER_HIGH} last.`,
+    );
+  }
+  root.walkDecls((decl) => {
+    if (decl.prop.startsWith("--") && decl.prop !== AREA_PROPERTY && decl.prop !== HEAD_MARKER) {
+      problem(`declares the custom property ${decl.prop}.`);
+    }
+  });
+  const at = text.lastIndexOf(`@layer ${MARKER_LOW} {`);
+  const rules = text.slice(0, Math.max(at, 0));
+  const marker = markerOf(rules);
+  const ending = `${markerRule(MARKER_LOW, HEAD_MARKER, marker + LAYERS_REVERSED)}${markerRule(MARKER_HIGH, HEAD_MARKER, marker)}`;
+  if (at < 0 || text !== rules + ending) problem("does not end with its marker.");
+  return new Set(layers);
+}
+
+function checkBody(
+  id: ChromePartId,
+  text: string,
+  headLayers: ReadonlySet<string>,
+  tokens: string,
+  problem: (what: string) => void,
+): void {
+  checkFile(text, problem);
+  const at = text.lastIndexOf(`@layer ${MARKER_HIGH} {`);
+  const css = text.slice(0, Math.max(at - 1, 0));
+  if (at < 1 || text !== bodyOf(id, css).text) {
+    problem(`does not end with its marker, ${partMarker(id)}.`);
+  }
+  if (id === "colours" && css !== tokens) {
+    problem("does not hold the whole restore's token part.");
+  }
+  const root = parse(text, problem);
+  if (!root) return;
+  for (const node of root.nodes) {
+    const isBlock =
+      node.type === "atrule" && ["-moz-document", "layer"].includes(node.name) && node.nodes;
+    if (node.type !== "comment" && !isBlock) {
+      problem(`holds ${describe(node)}, where only @-moz-document and @layer blocks may stand.`);
+    }
+  }
+  root.walkAtRules((rule) => {
+    if (["namespace", "import", "charset"].includes(rule.name)) {
+      problem(`holds @${rule.name}, which only the head may.`);
+    } else if (rule.name === "layer" && !rule.nodes) {
+      problem(`holds the layer statement ${describe(rule)}, which only the head may.`);
+    } else if (rule.name === "layer" && !headLayers.has(layerName(rule))) {
+      problem(
+        `uses the layer ${layerName(rule) || "(anonymous)"}, which the head does not declare.`,
+      );
+    }
+  });
+  if (id === "colours") return;
+  root.walkDecls((decl) => {
+    if (decl.prop.startsWith("--") && decl.prop !== partMarker(id)) {
+      problem(`declares the custom property ${decl.prop}.`);
+    }
+  });
+}
+
+function checkFile(text: string, problem: (what: string) => void): void {
+  if (text.startsWith("﻿")) problem("starts with a byte order mark.");
+  if (!text.endsWith("\n")) problem("does not end with a newline.");
+  if (text.includes(NOVA_PREF)) problem("mentions the Nova pref.");
+}
+
+function parse(text: string, problem: (what: string) => void): postcss.Root | undefined {
+  try {
+    return postcss.parse(text);
+  } catch (error) {
+    problem(`does not parse: ${(error as Error).message}`);
+    return undefined;
+  }
+}
+
+/** The full name of a layer block: the names of the layer blocks it is inside, then its own. */
+function layerName(rule: AtRule): string {
+  const names = [rule.params.trim()];
+  for (let parent = rule.parent; parent && parent.type !== "root"; parent = parent.parent) {
+    if (parent.type === "atrule" && (parent as AtRule).name === "layer") {
+      names.unshift((parent as AtRule).params.trim());
+    }
+  }
+  return names.join(".");
+}
+
+function describe(node: ChildNode): string {
+  const text = node.type === "atrule" ? `@${node.name} ${node.params}` : node.toString();
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
 }

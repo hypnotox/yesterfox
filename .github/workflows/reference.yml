@@ -75,13 +75,24 @@ jobs:
         with:
           path: ${{ steps.pins.outputs.target_dir }}
           key: ${{ steps.pins.outputs.target_key }}
+      # The browsers' temporary profiles go to the runner's own temporary
+      # folder: on Windows that is on D:, a local disk, and not on C:, whose
+      # throughput is capped and which other work saturates for minutes,
+      # starving a browser's startup there (automation topic). Node takes
+      # TEMP on Windows; TMPDIR, where set, comes first elsewhere.
       - name: Verify the reference build
         id: instrument
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run verify:reference
       - name: Generate and verify the restore
         # Also after a failed instrument check, whose report alone would not
         # say what this system's restore looks like. The job fails regardless.
         if: ${{ !cancelled() && steps.instrument.outcome != 'skipped' }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: npm run verify:restore
       # installBuild writes installed.sha256 only once a build is unpacked.
       - name: Save the reference build

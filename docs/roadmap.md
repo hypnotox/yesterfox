@@ -6,7 +6,7 @@ description: What is built, what comes next and in which order, and the open que
 
 # Roadmap
 
-The restore for Firefox 162.0, the first target, is ready and passes the checks on Linux, Windows, and macOS. It is not published until the first release, the next item below. Its pins hold the values the hosted runners measured, so the restore check is expected to fail on them on a desktop ([restore check](topics/restore-check.md#accepted-differences)). Update this file when a step is finished or a question is answered; move what was learned into the topic or decision that owns it, and keep only what is still ahead here.
+The restore for Firefox 162.0, the first target, is ready and passes the checks on Linux, Windows, and macOS. It is not published until the first release, the next item below. Its pins hold the values the hosted runners measured, so the restore check is expected to fail on them on a desktop whose fonts differ from the runner's ([restore check](topics/restore-check.md#accepted-differences)). Update this file when a step is finished or a question is answered; move what was learned into the topic or decision that owns it, and keep only what is still ahead here.
 
 ## Built
 

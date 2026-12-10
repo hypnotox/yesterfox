@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CHOICES, PARTS, sheetsOf } from "../../src/restore/choices.ts";
+import {
+  AREA_IDS,
+  CHOICES,
+  CHROME_PARTS,
+  PARTS,
+  SELECTABLE,
+  sheetsOf,
+} from "../../src/restore/choices.ts";
 
 const sheets = {
   chrome: [{ layers: ["a"], css: "@layer a { :root { --a: 1px; } }" }],
@@ -27,5 +34,24 @@ describe("sheetsOf", () => {
     expect(both).toEqual(sheets);
     expect(look).toEqual({ chrome: sheets.chrome, content: [] });
     expect(icons).toEqual({ chrome: [], content: sheets.content });
+  });
+});
+
+describe("SELECTABLE", () => {
+  it("offers the parts in the site's order, with the owner's labels", () => {
+    expect(SELECTABLE.map(({ id, label, sheet }) => [id, label, sheet])).toEqual([
+      ["colours", "Proton base", "chrome"],
+      ["tabs", "Tabs", "chrome"],
+      ["window", "Toolbars and window", "chrome"],
+      ["urlbar", "Address bar", "chrome"],
+      ["sidebar", "Sidebar", "chrome"],
+      ["menus", "Menus and panels", "chrome"],
+      ["icons", "Proton icons", "content"],
+    ]);
+  });
+
+  it("lists the parts of userChrome.css and the areas among them in that order", () => {
+    expect(CHROME_PARTS).toEqual(["colours", "tabs", "window", "urlbar", "sidebar", "menus"]);
+    expect(AREA_IDS).toEqual(["tabs", "window", "urlbar", "sidebar", "menus"]);
   });
 });

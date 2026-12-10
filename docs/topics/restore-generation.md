@@ -163,6 +163,13 @@ Three files, `pdf.svg` in 162 and 163 and `search-indicator-badge-add.svg` and `
 
 A stylesheet without parts holds no rules: the header and a comment naming the part not chosen, "Proton look" for `userChrome.css` and "Proton icons" for `userContent.css` (`PARTS` in `src/restore/choices.ts`). `userChrome.css` keeps its `@layer` statement and both marker layers even then, so the canary stays. `sheetsOf` there gives each choice of parts its sheets, the whole restore's for a part chosen and none for the other.
 
+The restore in parts, a shared Proton base and five areas (the design of the area parts in [selectable parts](../decisions/selectable-parts.md)), is built from these pieces in `restore.ts`, which the pipeline does not write yet:
+
+- **`assembleHead`:** the header, the namespace prefixes and the layer order of the whole restore's `userChrome.css` with the area layer `yesterfox-area` first, the area layer itself, and the head's marker `--yesterfox-head` in both marker layers. The area layer holds `areaRules` from `src/generate/areas.ts`, which set `--yesterfox-area` to the area's id on each root of the areas in `AREAS`; nothing inside `.urlbarView` is a root. `areaScope` there gives the selector that holds a part to its area: an area ends at the root of another area inside it, and every part leaves `.urlbarView` out.
+- **`partBody`:** one part's rules, followed by its marker `--yesterfox-part-<id>` in the higher marker layer only. The part ids, labels and order are `SELECTABLE` in `src/restore/choices.ts`.
+- **`joinSelection`:** the head and the chosen bodies in the order colours, tabs, window, urlbar, sidebar, menus, with the line range of each and the markers the joined sheet sets. An area without the colours, and no part at all, are refused.
+- **`checkPartFiles`:** the static rules for the files. A body holds only `@-moz-document` and `@layer` blocks, with no `@namespace`, `@import`, `@charset` or layer statement and no layer that the head does not declare, and the area and marker layers only for its marker. Each file ends with its own marker, which names its rules, and with a newline, has no byte order mark, and does not mention the Nova pref. An area's body declares no other custom property, and the colours' rules are the whole restore's token part.
+
 `derivation.json` in the check's reports lists what each part could not carry over, left alone, substituted, filled, or left out of reach, and how the builds line up (`alignment`).
 
 ## Known approximations and gaps

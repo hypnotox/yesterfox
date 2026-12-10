@@ -5,6 +5,7 @@ import {
   isEmpty,
   ownDifferences,
   unpairedAcrossBuilds,
+  withoutOwn,
 } from "../../src/compare/compare.ts";
 import { makeCapture } from "../helpers/capture.ts";
 
@@ -290,5 +291,36 @@ describe("unpairedAcrossBuilds", () => {
     );
     expect(unpaired.keys).toEqual(new Set());
     expect(unpaired.retagged).toEqual(["#stop-reload"]);
+  });
+});
+
+describe("withoutOwn", () => {
+  const tab = { color: "red", "--tab-height": "36px" };
+
+  it("leaves out Yesterfox's own custom properties, so that they make no difference", () => {
+    const labelled = makeCapture(
+      {
+        ":root": { style: { ...tab, "--yesterfox-area": "window" } },
+        "#tab": { parent: ":root", style: { ...tab, "--yesterfox-area": "tabs" } },
+      },
+      { inherited: ["color", "--tab-height", "--yesterfox-area"] },
+    );
+    const plain = makeCapture(
+      { ":root": { style: tab }, "#tab": { parent: ":root", style: tab } },
+      { inherited: ["color", "--tab-height"] },
+    );
+    expect(isEmpty(compareCaptures(labelled, plain))).toBe(false);
+    expect(isEmpty(compareCaptures(withoutOwn(labelled), plain))).toBe(true);
+    expect(isEmpty(compareCaptures(plain, withoutOwn(labelled)))).toBe(true);
+    expect(withoutOwn(labelled).inherited).toEqual(plain.inherited);
+  });
+
+  it("keeps every other property, so that a difference there still shows", () => {
+    const a = makeCapture({ "#tab": { style: { ...tab, "--yesterfox-area": "tabs" } } });
+    const b = makeCapture({ "#tab": { style: { ...tab, "--tab-height": "32px" } } });
+    expect(compareCaptures(withoutOwn(a), b).differences).toEqual([
+      { key: "#tab", name: "--tab-height", a: "36px", b: "32px" },
+    ]);
+    expect(withoutOwn(b)).toBe(b);
   });
 });

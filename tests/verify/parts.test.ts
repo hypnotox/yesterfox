@@ -16,7 +16,7 @@ import {
   partsOwn,
 } from "../../src/verify/parts.ts";
 import { makeCapture } from "../helpers/capture.ts";
-import { partsState, partsWindow } from "../helpers/parts.ts";
+import { PROPERTIES, partsState, partsWindow } from "../helpers/parts.ts";
 
 const state = partsState();
 const holds: ExcuseGate = { allJoinedHolds: true, containmentHolds: true };
@@ -28,10 +28,8 @@ const judge = (
 ) => assessCombination(state, ticked, partsWindow({ ticked }, changes, extra), gate);
 
 /** Every choice of areas, none included. */
-const everyMix: AreaId[][] = AREA_IDS.reduce<AreaId[][]>(
-  (mixes, id) => [...mixes, ...mixes.map((mix) => [...mix, id])],
-  [[]],
-);
+const everyMix: AreaId[][] = [[]];
+for (const id of AREA_IDS) everyMix.push(...everyMix.map((mix) => [...mix, id]));
 
 describe("LAYOUT_NAMES", () => {
   it("names only the box and properties that every system's capture records", () => {
@@ -251,7 +249,31 @@ describe("assessCombination", () => {
         },
       );
       expect(assessCombination(state, ["tabs"], capture, holds).problems).toContainEqual(
-        expect.stringMatching(/^R4: the capture recorded other properties/),
+        expect.stringMatching(/^R4: the combination recorded other properties/),
+      );
+    });
+
+    it("fails where the base alone or the target recorded other properties, which a comparison passes over", () => {
+      const without = (name: string) => ({
+        properties: PROPERTIES.filter((recorded) => recorded !== name),
+      });
+      const colours = partsWindow({ ticked: [] }, {}, {}, without("padding-top"));
+      const target = partsWindow("target", {}, {}, without("color"));
+      const capture = partsWindow(
+        { ticked: ["tabs"] },
+        { "#urlbar-container": { "padding-top": "4px" } },
+      );
+      const { problems } = assessCombination(
+        { ...state, colours, target },
+        ["tabs"],
+        capture,
+        holds,
+      );
+      expect(problems).toContainEqual(
+        expect.stringMatching(/^R4: the base alone recorded other properties/),
+      );
+      expect(problems).toContainEqual(
+        expect.stringMatching(/^R4: the target recorded other properties/),
       );
     });
   });
@@ -288,6 +310,27 @@ describe("partsOwn", () => {
     ]);
     expect(partsOwn([{ ...state, whole }, state]).problems).toEqual([]);
   });
+
+  it("leaves out layout, which a ticked area may be excused, both from what a part changes and from its properties", () => {
+    const whole = partsWindow("whole", { "#sidebar-box": { "padding-top": "3px", width: "90px" } });
+    const { problems, report } = partsOwn([{ ...state, whole }]);
+    expect(problems).toEqual([expect.stringMatching(/^R6: the sidebar part changes nothing/)]);
+    expect(report.owned.sidebar).toEqual({ cells: 0, top: [] });
+  });
+
+  it("fails where a state's captures recorded other properties", () => {
+    const colours = partsWindow(
+      { ticked: [] },
+      {},
+      {},
+      {
+        properties: PROPERTIES.filter((name) => name !== "padding-top"),
+      },
+    );
+    expect(partsOwn([{ ...state, colours }]).problems).toContainEqual(
+      expect.stringMatching(/^R4: the base alone recorded other properties/),
+    );
+  });
 });
 
 describe("coloursShare", () => {
@@ -318,6 +361,20 @@ describe("coloursShare", () => {
       ),
     });
     expect(() => coloursShare({ ...state, target })).toThrow(/no colour/);
+  });
+
+  it("refuses a state whose captures recorded other properties", () => {
+    const colours = partsWindow(
+      { ticked: [] },
+      {},
+      {},
+      {
+        properties: PROPERTIES.filter((name) => name !== "color"),
+      },
+    );
+    expect(() => coloursShare({ ...state, colours })).toThrow(
+      /base alone recorded other properties/,
+    );
   });
 });
 

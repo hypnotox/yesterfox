@@ -22,7 +22,11 @@ export interface MatchedRules {
   readonly keys: readonly string[];
   /** For each element that rules of the sheet match, by key, the lines they start on, counted from 1. */
   readonly lines: Readonly<Record<string, readonly number[]>>;
-  /** Keys of elements for which Firefox gave no rules, as for one without a computed style. */
+  /**
+   * Keys of elements whose rules could not be read, since Firefox refused to
+   * list them. An element without a computed style, as in a closed popup, is
+   * not among them: Firefox lists no rules for it, so it shows no match.
+   */
   readonly unread: readonly string[];
 }
 
@@ -137,7 +141,7 @@ export async function askJoined(client: MarionetteClient): Promise<JoinedAnswers
 export interface ContainmentReport {
   /** Elements and pseudo-elements looked at. */
   readonly elements: number;
-  /** Those that Firefox gave no rules for. */
+  /** Those whose rules could not be read. */
   readonly unread: number;
   /** For each part, and the head, how many times one of its rules matches an element. */
   readonly matches: Readonly<Partial<Record<ChromePartId | "head", number>>>;
@@ -152,7 +156,7 @@ export interface ContainmentReport {
  * of that area, as the element reports it in that capture. The base and the
  * head may match any element. `ranges` are the lines of each part in the
  * joined sheet (`joinSelection`). Fails where the rules looked at are not
- * the capture's elements, Firefox gave no rules for an element, a matched
+ * the capture's elements, the rules of an element could not be read, a matched
  * rule lies on no part's line, or no rule of an area matched at all, which
  * would measure nothing.
  */
@@ -207,7 +211,7 @@ export function assessContainment(
   const problems: string[] = [];
   if (matched.unread.length > 0) {
     problems.push(
-      `R7: Firefox gave no rules for elements (${matched.unread.length}): ${matched.unread.slice(0, 3).join("; ")}.`,
+      `R7: the rules of elements could not be read (${matched.unread.length}): ${matched.unread.slice(0, 3).join("; ")}.`,
     );
   }
   if (nowhere.length > 0) {

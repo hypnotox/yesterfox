@@ -76,9 +76,11 @@ describe("assessContainment", () => {
     expect(problems).toEqual([expect.stringMatching(/^R7: no rule of an area matched/)]);
   });
 
-  it("fails where Firefox gave no rules for an element", () => {
+  it("fails where the rules of an element could not be read", () => {
     const { problems } = assessContainment(capture, matched(contained, ["#nav-bar"]), ranges);
-    expect(problems).toEqual([expect.stringMatching(/^R7: Firefox gave no rules .*#nav-bar/)]);
+    expect(problems).toEqual([
+      expect.stringMatching(/^R7: the rules of elements could not be read .*#nav-bar/),
+    ]);
   });
 
   it("fails where the elements read are not those captured", () => {

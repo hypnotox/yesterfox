@@ -86,7 +86,8 @@ export interface ColoursReport {
  * R1: every custom property of every element of `capture` is the whole
  * restore's, in every area, whether ticked or not, and also in parts of the
  * window left to Nova. The whole restore must change some of them in this
- * state (R6), or the comparison would measure nothing.
+ * state (R6), or the comparison would measure nothing. Also R4's check that
+ * `capture` and every capture of the state record the same properties.
  */
 export function assessColours(
   state: StateEvidence,
@@ -94,7 +95,7 @@ export function assessColours(
 ): { problems: string[]; report: ColoursReport } {
   const tokens = compared(state.target, state.whole).differences.filter(isCustom);
   const differ = compared(state.whole, capture).differences.filter(isCustom);
-  const problems: string[] = [];
+  const problems = sameRecorded(state, capture);
   if (tokens.length === 0) {
     problems.push(
       "R6: the whole restore changes no custom property in this state, so comparing the base with it measures nothing.",
@@ -181,9 +182,10 @@ export interface CombinationReport {
  *   inherited property whose value is that of the element it inherits from,
  *   where that value passed;
  * - R4: the elements of the ticked areas are the whole restore's, those of
- *   the others the base alone's; the same properties are recorded; the
- *   window is the whole restore's size; and every element that differs
- *   between the target, the whole restore and the combination is in an area.
+ *   the others the base alone's; every capture records the same
+ *   properties, as `assessColours` checks; the window is the whole
+ *   restore's size; and every element that differs between the target, the
+ *   whole restore and the combination is in an area.
  *
  * An element's area is the one it reports in the combination's own capture.
  * The whole restore's elements are given theirs by all parts joined.
@@ -353,10 +355,6 @@ function judgeElements(
     "the base alone",
   );
 
-  const recorded = own(capture).properties.join("\n");
-  if (recorded !== own(state.whole).properties.join("\n")) {
-    problems.push("the capture recorded other properties than the whole restore's.");
-  }
   const size = (of: Capture) => `${of.state.width} by ${of.state.height}`;
   if (size(capture) !== size(state.whole)) {
     problems.push(`the window is ${size(capture)}; the whole restore's is ${size(state.whole)}.`);
@@ -391,7 +389,7 @@ export interface PartsOwnReport {
       AreaId,
       {
         readonly cells: number;
-        /** The properties it changes most often, most first, custom properties aside. */
+        /** The properties it changes most often, most first. */
         readonly top: readonly { readonly name: string; readonly cells: number }[];
       }
     >
@@ -401,21 +399,25 @@ export interface PartsOwnReport {
 /**
  * R6: each area's part changes something that the base alone does not: in
  * at least one of `states`, a value on an element of the area differs
- * between the base alone and the whole restore. An element's area is the
- * one it reports with all parts joined, or with the base alone where a
+ * between the base alone and the whole restore, other than a custom
+ * property's or a layout value, which R2 may excuse. An element's area is
+ * the one it reports with all parts joined, or with the base alone where a
  * state has no capture of all parts joined. Also names the properties each
- * area changes most, which the site's description of the area must match.
+ * area changes most, which the site's description of the area must match,
+ * and fails a state whose captures record different properties (R4).
  */
 export function partsOwn(states: readonly StateEvidence[]): {
   problems: string[];
   report: PartsOwnReport;
 } {
   const cells = new Map<AreaId, Map<string, number>>(AREA_IDS.map((id) => [id, new Map()]));
+  const problems: string[] = [];
   for (const state of states) {
+    problems.push(...sameRecorded(state));
     const labels = areaLabels(state.joined ?? state.colours);
     for (const d of compared(state.colours, state.whole).differences) {
       const byName = cells.get(labels.get(d.key) as AreaId);
-      if (!byName || isCustom(d)) continue;
+      if (!byName || isCustom(d) || LAYOUT_NAMES.has(d.name)) continue;
       byName.set(d.name, (byName.get(d.name) ?? 0) + 1);
     }
   }
@@ -429,9 +431,12 @@ export function partsOwn(states: readonly StateEvidence[]): {
         .map(([name, count]) => ({ name, cells: count })),
     };
   }
-  const problems = AREA_IDS.filter((id) => owned[id].cells === 0).map(
-    (id) => `R6: the ${id} part changes nothing that the base alone does not, in any state judged.`,
-  );
+  for (const id of AREA_IDS) {
+    if (owned[id].cells > 0) continue;
+    problems.push(
+      `R6: the ${id} part changes nothing that the base alone does not, layout aside, in any state judged.`,
+    );
+  }
   return { problems, report: { owned } };
 }
 
@@ -450,9 +455,12 @@ export interface ColoursShare {
 /**
  * How much of what the whole restore changes in a state the base alone
  * already brings. Throws if the whole restore changes no colour or no other
- * value there, which leaves a share without meaning.
+ * value there, or the state's captures record different properties, either
+ * of which leaves a share without meaning.
  */
 export function coloursShare(state: StateEvidence): ColoursShare {
+  const recorded = sameRecorded(state);
+  if (recorded.length > 0) throw new Error(recorded.join(" "));
   const id = (d: Difference) => `${d.key}\n${d.name}`;
   const changed = compared(state.target, state.whole).differences.filter(
     (d) => !isCustom(d) && !LAYOUT_NAMES.has(d.name),
@@ -478,6 +486,24 @@ function isColour(d: Difference): boolean {
   return (
     d.name === "color" || d.name.endsWith("-color") || d.name === "fill" || d.name === "stroke"
   );
+}
+
+/**
+ * R4: `capture`, if given, and every capture of `state` record the whole
+ * restore's properties, Yesterfox's own aside. A comparison passes over a
+ * property that only one side records, so a rule would not judge it.
+ */
+function sameRecorded(state: StateEvidence, capture?: Capture): string[] {
+  const expected = own(state.whole).properties.join("\n");
+  const captures: [string, Capture | undefined][] = [
+    ["target", state.target],
+    ["base alone", state.colours],
+    ["capture of all parts joined", state.joined],
+    ["combination", capture],
+  ];
+  return captures
+    .filter(([, of]) => of && own(of).properties.join("\n") !== expected)
+    .map(([what]) => `R4: the ${what} recorded other properties than the whole restore.`);
 }
 
 function isCustom(d: Difference): boolean {

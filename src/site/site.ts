@@ -1,17 +1,28 @@
-// The site's pages: plain HTML and CSS, with no script and no images.
-// Everything that comes from data is escaped where it is written.
+// The site's pages: HTML and CSS with no images, and one script, the
+// download picker, which only shows the choice of parts and assembles the
+// zips of one part; without it, every download link gives the whole
+// restore. Everything that comes from data is escaped where it is written.
 
 import type { Platform } from "../firefox/pins.ts";
+import { PARTS } from "../restore/choices.ts";
 import { LICENCE_FILE } from "./downloads.ts";
 import type { Download, FirefoxVersion, Item, Limitation, Site } from "./model.ts";
 import { PLATFORMS, SYSTEMS } from "./model.ts";
+import { type PickerManifest, pickerScript } from "./picker.ts";
 
 export const REPOSITORY = "https://github.com/hypnotox/yesterfox";
 const PREF = "toolkit.legacyUserProfileCustomizations.stylesheets";
 
+/**
+ * What the page allows: its own style sheet, script, and files, and nothing
+ * else. The picker fetches only the site's own part files.
+ */
+export const CONTENT_SECURITY_POLICY =
+  "default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
 /** The site's files by name, relative to its root. */
 export function renderSite(site: Site): Readonly<Record<string, string>> {
-  return { "index.html": page(site), "style.css": STYLE };
+  return { "index.html": page(site), "style.css": STYLE, "picker.js": pickerScript() };
 }
 
 export function escapeHtml(text: string): string {
@@ -29,7 +40,10 @@ function page(site: Site): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yesterfox: the previous Firefox look on current Firefox</title>
 <meta name="description" content="A pair of stylesheets for your Firefox profile that bring back the Proton look on ${html(versions.join(" and "))}.">
+<meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}">
 <link rel="stylesheet" href="style.css">
+<script src="picker.js" defer></script>
+<script type="application/json" id="yesterfox-manifest">${manifest(site)}</script>
 </head>
 <body>
 <header>
@@ -55,19 +69,48 @@ ${footer(site)}
 `;
 }
 
+/**
+ * The zips of one part, for the picker, as JSON that cannot end the element
+ * it stands in.
+ */
+function manifest(site: Site): string {
+  const data: PickerManifest = {
+    downloads: site.versions.flatMap(({ version, downloads }) =>
+      downloads.map(({ platform, look, icons }) => ({
+        version,
+        system: SYSTEMS[platform].slug,
+        look,
+        icons,
+      })),
+    ),
+  };
+  return JSON.stringify(data).replace(/</g, "\\u003c");
+}
+
 function versionDownloads(version: FirefoxVersion): string {
-  return `<h3>For Firefox ${html(version.version)}</h3>
+  const v = html(version.version);
+  return `<h3>For Firefox ${v}</h3>
+<fieldset class="parts" data-version="${v}" hidden>
+<legend>Choose what to download</legend>
+<ul>
+<li><label><input type="checkbox" name="look" checked> <strong>${html(PARTS.look.label)}</strong></label>: the tabs, toolbars, address bar, sidebar, menus, and panels in Proton's shapes and colours, the stylesheet <code>userChrome.css</code>.</li>
+<li><label><input type="checkbox" name="icons" checked> <strong>${html(PARTS.icons.label)}</strong></label>: Proton's drawings in the icon files of Firefox ${v}, the stylesheet <code>userContent.css</code>.</li>
+</ul>
+<p class="note">Each part is checked alone as well as with the other. A part you leave out stays as Firefox ${v} has it. Without the icons, the icon files show Nova's drawings. Without the look, everything else stays Nova's, including which icon file a button shows where Nova names another file than Proton. The list of what Yesterfox cannot bring back, below, is about both parts together. Each zip holds both stylesheets: the one of a part you leave out has no rules, so that it replaces an older one.</p>
+<p class="status" role="status" aria-live="polite"></p>
+</fieldset>
 <table class="downloads">
 <thead><tr><th scope="col">System</th><th scope="col">Download</th><th scope="col">Size</th></tr></thead>
 <tbody>
-${version.downloads.map(downloadRow).join("\n")}
+${version.downloads.map((download) => downloadRow(version.version, download)).join("\n")}
 </tbody>
 </table>
 <p class="note">Checked on Firefox ${html(version.version)} (build ${html(version.buildId)}) only. On any other version, including updates such as ${html(version.version)}.1, parts of the window may look wrong until a download for it is published here.</p>`;
 }
 
-function downloadRow(download: Download): string {
-  return `<tr><th scope="row">${SYSTEMS[download.platform].label}</th><td><a href="downloads/${html(download.file)}" download>${html(download.file)}</a><div class="hash">SHA-256 <code>${html(download.sha256)}</code></div></td><td>${kilobytes(download.bytes)}</td></tr>`;
+function downloadRow(version: string, download: Download): string {
+  const system = SYSTEMS[download.platform];
+  return `<tr><th scope="row">${system.label}</th><td><a class="download" href="downloads/${html(download.file)}" download data-version="${html(version)}" data-system="${system.slug}">${html(download.file)}</a><div class="hash">SHA-256 <code>${html(download.sha256)}</code></div></td><td class="size">${kilobytes(download.bytes)}</td></tr>`;
 }
 
 const kilobytes = (bytes: number) => `${Math.round(bytes / 1024)}&nbsp;KB`;
@@ -201,6 +244,15 @@ th, td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: top; border-
 thead th { border-top: none; font-size: 0.875rem; color: var(--muted); font-weight: 600; }
 tbody th { white-space: nowrap; }
 .downloads td:nth-child(3) { white-space: nowrap; }
+.parts { margin: 0 0 1rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.parts legend { padding: 0 0.25rem; font-weight: 600; }
+.parts ul { margin: 0.25rem 0 0.5rem; padding-left: 0; list-style: none; }
+.parts li { margin-bottom: 0.25rem; }
+.parts input { margin: 0 0.4rem 0 0; accent-color: var(--accent); }
+.parts .note { margin: 0.5rem 0 0; }
+.status { margin: 0.5rem 0 0; font-weight: 600; }
+.status:empty { display: none; }
+.downloads a[aria-disabled="true"] { color: var(--muted); pointer-events: none; text-decoration: line-through; }
 .hash { margin-top: 0.25rem; font-size: 0.75rem; color: var(--muted); }
 .hash code { background: none; padding: 0; }
 .downloads a { font-weight: 600; overflow-wrap: anywhere; }

@@ -4,13 +4,15 @@
 //
 // A Firefox version is offered only where the restore check judged its
 // restore on it: `restore/target-<version>/summary.json`, with its `version`,
-// `buildId`, the `restore` marker, and no problems, beside the restore it
-// judged in `restore/target-<version>/chrome/`.
+// `buildId`, every choice of parts it judged, and no problems, beside each
+// choice's folder as it judged it, `chrome/` for the whole restore.
 
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Platform } from "../firefox/pins.ts";
-import { HEADER, MARKER_PROPERTY } from "../restore/restore.ts";
+import { CHOICES, type Choice, type ChoiceId } from "../restore/choices.ts";
+import { assembleStylesheets, HEADER, MARKER_PROPERTY } from "../restore/restore.ts";
 import { PLATFORMS } from "./model.ts";
 
 const TARGET_FOLDER = "target-";
@@ -32,15 +34,26 @@ export interface FoundTarget {
   readonly folder: string;
   /** `summary.json`, parsed. */
   readonly summary?: unknown;
+  /** The stylesheets of each choice's folder that exists, by the folder's name. */
+  readonly choices: Readonly<Record<string, FoundSheets>>;
+}
+
+export interface FoundSheets {
   readonly userChrome?: Buffer;
   readonly userContent?: Buffer;
 }
 
-/** One system's checked restore. */
+/**
+ * One system's checked restore, as the files its choices are made of: each
+ * part's stylesheet, which the whole restore holds, and each stylesheet
+ * without rules, which a choice without that part holds.
+ */
 export interface SystemRestore {
   readonly platform: Platform;
   readonly userChrome: Buffer;
   readonly userContent: Buffer;
+  readonly emptyUserChrome: Buffer;
+  readonly emptyUserContent: Buffer;
 }
 
 /** A Firefox build that the restore check judged its restore on and passed, with that restore on every system. */
@@ -70,14 +83,17 @@ export async function readRuns(from: string): Promise<readonly FoundRun[]> {
         targetFolders.map(async (folder) => {
           const at = join(dir, "restore", folder);
           const summary = await readOptional(join(at, "summary.json"));
-          const userChrome = await readOptional(join(at, "chrome", "userChrome.css"));
-          const userContent = await readOptional(join(at, "chrome", "userContent.css"));
-          return {
-            folder,
-            ...(summary ? { summary: parse(summary) } : {}),
-            ...(userChrome ? { userChrome } : {}),
-            ...(userContent ? { userContent } : {}),
-          };
+          const choices: Record<string, FoundSheets> = {};
+          for (const { folder: choice } of CHOICES) {
+            const userChrome = await readOptional(join(at, choice, "userChrome.css"));
+            const userContent = await readOptional(join(at, choice, "userContent.css"));
+            if (!userChrome && !userContent) continue;
+            choices[choice] = {
+              ...(userChrome ? { userChrome } : {}),
+              ...(userContent ? { userContent } : {}),
+            };
+          }
+          return { folder, ...(summary ? { summary: parse(summary) } : {}), choices };
         }),
       );
       return {
@@ -124,8 +140,8 @@ export function checkRuns(runs: readonly FoundRun[]): Release {
       restores: PLATFORMS.map((platform) => {
         const judgedThere = checked.find((run) => run.platform === platform)?.targets[index];
         if (!judgedThere) throw new Error(`No restore for ${version} on ${platform}.`);
-        const { userChrome, userContent } = judgedThere;
-        return { platform, userChrome, userContent };
+        const { restore } = judgedThere;
+        return { platform, ...restore };
       }),
     })),
   };
@@ -134,8 +150,7 @@ export function checkRuns(runs: readonly FoundRun[]): Release {
 interface CheckedTarget {
   readonly version: string;
   readonly buildId: string;
-  readonly userChrome: Buffer;
-  readonly userContent: Buffer;
+  readonly restore: Omit<SystemRestore, "platform">;
 }
 
 interface CheckedRun {
@@ -182,16 +197,17 @@ function checkRun(run: FoundRun): CheckedRun {
 }
 
 function checkTarget(
-  { folder, summary, userChrome, userContent }: FoundTarget,
+  { folder, summary, choices }: FoundTarget,
   ran: { readonly platform: Platform; readonly reference: string },
   fail: (what: string) => Error,
 ): CheckedTarget {
   const judged = record(summary);
+  const judgedChoices = record(judged?.choices);
   if (
     !judged ||
     typeof judged.version !== "string" ||
     typeof judged.buildId !== "string" ||
-    typeof judged.restore !== "string" ||
+    !judgedChoices ||
     !Array.isArray(judged.problems)
   ) {
     throw fail(`restore/${folder}/summary.json is missing or not the restore check's judgement.`);
@@ -205,21 +221,94 @@ function checkTarget(
   if (judged.problems.length > 0) {
     throw fail(`on ${judged.version}, the restore check found ${judged.problems.length} problems.`);
   }
-  const chrome = `restore/${folder}/chrome`;
-  const checkedChrome = checkSheet(userChrome, `${chrome}/userChrome.css`, fail);
-  const checkedContent = checkSheet(userContent, `${chrome}/userContent.css`, fail);
-  // The marker names the text of both stylesheets.
-  if (!checkedChrome.includes(`${MARKER_PROPERTY}: ${judged.restore} !important`)) {
-    throw fail(
-      `${chrome}/userChrome.css does not set the marker ${judged.restore} that was checked.`,
-    );
-  }
+  const sheets = Object.fromEntries(
+    CHOICES.map((choice) => [
+      choice.id,
+      checkChoice(
+        choice,
+        judgedChoices[choice.id],
+        choices[choice.folder],
+        `restore/${folder}`,
+        fail,
+      ),
+    ]),
+  ) as Record<ChoiceId, { userChrome: Buffer; userContent: Buffer }>;
+  // A choice of one part ships that part's stylesheet as the whole restore
+  // has it, and the other without rules.
+  const empty = assembleStylesheets({ chrome: [], content: [] });
+  const same = (
+    choice: ChoiceId,
+    sheet: "userChrome" | "userContent",
+    as: Buffer,
+    what: string,
+  ) => {
+    if (!sheets[choice][sheet].equals(as)) {
+      throw fail(`restore/${folder}: the ${sheet}.css of the choice ${choice} is not ${what}.`);
+    }
+  };
+  same("look", "userChrome", sheets.both.userChrome, "the whole restore's");
+  same("icons", "userContent", sheets.both.userContent, "the whole restore's");
+  same("look", "userContent", Buffer.from(empty.userContent), "the stylesheet without rules");
+  same("icons", "userChrome", Buffer.from(empty.userChrome), "the stylesheet without rules");
   return {
     version: judged.version,
     buildId: judged.buildId,
-    userChrome: checkedChrome,
-    userContent: checkedContent,
+    restore: {
+      userChrome: sheets.both.userChrome,
+      userContent: sheets.both.userContent,
+      emptyUserChrome: sheets.icons.userChrome,
+      emptyUserContent: sheets.look.userContent,
+    },
   };
+}
+
+/** Checks one choice's folder against its judgement: what was judged, and the files it judged. */
+function checkChoice(
+  { id, folder }: Choice,
+  judgement: unknown,
+  found: FoundSheets | undefined,
+  at: string,
+  fail: (what: string) => Error,
+): { userChrome: Buffer; userContent: Buffer } {
+  const judged = record(judgement);
+  const judgedSheets = {
+    userChrome: record(judged?.userChrome)?.sha256,
+    userContent: record(judged?.userContent)?.sha256,
+  };
+  const measured = record(judged?.judged);
+  if (
+    !judged ||
+    judged.folder !== folder ||
+    typeof judged.marker !== "string" ||
+    typeof judgedSheets.userChrome !== "string" ||
+    typeof judgedSheets.userContent !== "string"
+  ) {
+    throw fail(`${at}/summary.json does not judge the choice ${id} in ${folder}/.`);
+  }
+  if (
+    !measured ||
+    !(typeof measured.windows === "number" && measured.windows > 0) ||
+    !(typeof measured.iconUrls === "number" && measured.iconUrls > 0)
+  ) {
+    throw fail(`${at}/summary.json does not say that the choice ${id} was measured.`);
+  }
+  const userChrome = checkSheet(found?.userChrome, `${at}/${folder}/userChrome.css`, fail);
+  const userContent = checkSheet(found?.userContent, `${at}/${folder}/userContent.css`, fail);
+  for (const [sheet, data] of [
+    ["userChrome", userChrome],
+    ["userContent", userContent],
+  ] as const) {
+    if (createHash("sha256").update(data).digest("hex") !== judgedSheets[sheet]) {
+      throw fail(`${at}/${folder}/${sheet}.css is not the file that was checked.`);
+    }
+  }
+  // The marker names the text of userChrome.css alone.
+  if (!userChrome.includes(`${MARKER_PROPERTY}: ${judged.marker} !important`)) {
+    throw fail(
+      `${at}/${folder}/userChrome.css does not set the marker ${judged.marker} that was checked.`,
+    );
+  }
+  return { userChrome, userContent };
 }
 
 function checkSheet(sheet: Buffer | undefined, file: string, fail: (what: string) => Error) {

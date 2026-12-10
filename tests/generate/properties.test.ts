@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { derivePropertyRestore } from "../../src/generate/properties.ts";
-import { nestedDeclarationsOf, occurrencesOf } from "../helpers/sheets.ts";
+import { buildsOf, nestedDeclarationsOf, type SheetSpec } from "../helpers/sheets.ts";
 
 const NOVA = '-moz-pref("browser.nova.enabled")';
 const CANCEL = "yesterfox-properties-cancel";
 const DOCUMENT = "yesterfox-properties-document-unlayered";
+const FILL = "yesterfox-fill-properties-document-unlayered";
 const IN_DOCUMENT = ":where(:root, :root *)";
 
 const sides = (name: string) => ["top", "right", "bottom", "left"].map((side) => `${name}-${side}`);
@@ -19,20 +20,33 @@ const LONGHANDS: Record<string, string[]> = {
   outline: ["outline-color", "outline-style", "outline-width"],
 };
 
-const derive = (
-  spec: Parameters<typeof occurrencesOf>[0],
+interface Probed {
+  elementKinds?: string[];
+  unprobedHosts?: string[];
+  builtDifferently?: string[];
+  longhandsDiffering?: string[];
+}
+
+/** Derives for a target from the reference build, by default the same build. */
+const deriveFor = (
+  reference: SheetSpec,
+  target: SheetSpec,
   reservedColors: string[] = [],
-  probed: { elementKinds?: string[]; unprobedHosts?: string[]; builtDifferently?: string[] } = {},
+  probed: Probed = {},
 ) =>
-  derivePropertyRestore(occurrencesOf(spec), {
+  derivePropertyRestore(buildsOf(reference, target, { longhands: LONGHANDS }), {
     documentUrl: "chrome://test/content/window.xhtml",
     elementKinds: [],
     unprobedHosts: [],
     builtDifferently: [],
     longhands: LONGHANDS,
     reservedColors,
+    longhandsDiffering: [],
     ...probed,
   });
+/** Derives with a build lined up with itself: what holds only with Nova is undone. */
+const derive = (spec: SheetSpec, reservedColors: string[] = [], probed: Probed = {}) =>
+  deriveFor(spec, spec, reservedColors, probed);
 const fromDocument = (css: string, reservedColors: string[] = []) =>
   derive({ document: ["browser.css"], texts: { "browser.css": css } }, reservedColors);
 /** The declarations as `layer | conditions | selector { declaration }`, without the elements they are among. */
@@ -167,7 +181,7 @@ describe("derivePropertyRestore", () => {
       `${DOCUMENT} | .cell& { color: red !important }`,
       `${DOCUMENT} | .row& { display: flex !important }`,
     ]);
-    expect(report.alike).toBe(1);
+    expect(report.cancelling).toBe(2);
     const alone = derive({
       document: ["browser.css"],
       texts: {
@@ -492,5 +506,137 @@ describe("derivePropertyRestore", () => {
     expect(() =>
       fromDocument(`@media not ${NOVA} { .tab { width: env(titlebar-area-width); } }`),
     ).toThrow(/cannot be stated/);
+  });
+
+  it("states what the target itself declares on an element it undoes beneath Proton's replay, so that Proton wins", () => {
+    const sidebar = {
+      document: ["sidebar.css"],
+      texts: {
+        "sidebar.css": `
+          #box { padding-left: 0px; }
+          @media not ${NOVA} { #panel { padding-left: 2px; } }
+          @media ${NOVA} { #box, #panel { padding-inline-start: 0; } }`,
+      },
+    };
+    const { css, layers, report } = deriveFor(sidebar, {
+      document: ["sidebar.css"],
+      texts: {
+        "sidebar.css": `
+          #hidden ~ #box { padding-inline-start: 8px; }
+          #box { padding-left: 0px; }
+          #panel { padding-inline-start: 4px; }
+          #other { padding-inline-start: 6px; }
+          @media ${NOVA} { #box, #panel { padding-inline-start: 0; } }`,
+      },
+    });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | #box& { padding-inline-start: revert !important }`,
+      `${CANCEL} | #panel& { padding-inline-start: revert !important }`,
+      `${FILL} | #hidden ~ #box& { padding-inline-start: 8px !important }`,
+      `${FILL} | #panel& { padding-inline-start: 4px !important }`,
+      `${DOCUMENT} | #box& { padding-left: 0px !important }`,
+      `${DOCUMENT} | #panel& { padding-left: 2px !important }`,
+    ]);
+    // Among a user stylesheet's important declarations a later layer wins.
+    expect(layers).toEqual([CANCEL, FILL, DOCUMENT]);
+    expect(report.filled.map((each) => each.selector)).toEqual(["#hidden ~ #box", "#panel"]);
+  });
+
+  it("fills only elements whose declarations are undone, not those Proton's own rules are for", () => {
+    const { css, report } = deriveFor(
+      {
+        document: ["a.css"],
+        texts: { "a.css": `.a { color: red; } @media not ${NOVA} { .b { color: blue; } }` },
+      },
+      { document: ["a.css"], texts: { "a.css": ".a { color: green; } .b { color: olive; }" } },
+    );
+    // Proton's changed and lost declarations are stated over the target's;
+    // nothing is undone, so nothing is filled.
+    expect(lines(css)).toEqual([
+      `${DOCUMENT} | .a& { color: red !important }`,
+      `${DOCUMENT} | .b& { color: blue !important }`,
+    ]);
+    expect(report).toMatchObject({ cancelling: 0, filled: [] });
+  });
+
+  it("keeps the elements of a fill it cannot state out, and states a changed Proton declaration it can", () => {
+    const { css, report } = deriveFor(
+      { document: ["a.css"], texts: { "a.css": `@media ${NOVA} { #bar { width: 0; } }` } },
+      {
+        document: ["a.css"],
+        texts: {
+          "a.css": `#bar { width: env(-moz-gtk-csd-titlebar-radius); }
+            @media ${NOVA} { #bar { width: 0; } }`,
+        },
+      },
+    );
+    expect(nestedDeclarationsOf(css).map((d) => `${d.among} | ${d.selector}`)).toEqual([
+      `${IN_DOCUMENT}:where(:not(#bar)) | #bar&`,
+    ]);
+    expect(report.leftAlone.map((each) => each.declaration)).toEqual([
+      "width: env(-moz-gtk-csd-titlebar-radius)",
+    ]);
+    // Proton's own declaration that changed in the target is no reason to refuse.
+    const drift = deriveFor(
+      {
+        document: ["a.css"],
+        texts: { "a.css": `#bar { width: env(-moz-gtk-csd-titlebar-radius); }` },
+      },
+      { document: ["a.css"], texts: { "a.css": `#bar { width: 1px; }` } },
+    );
+    expect(drift.report.leftAlone.map((each) => each.selector)).toEqual(["#bar"]);
+    expect(lines(drift.css)).toEqual([]);
+  });
+
+  it("writes nothing for kinds of element the target's window did not hold, and lists it", () => {
+    const sheet = {
+      document: ["a.css"],
+      texts: {
+        "a.css": `footer-gone { color: red; } .any { color: blue; }
+          @media ${NOVA} { footer-gone { color: green; } footer-gone, .any { color: green; } }`,
+      },
+    };
+    const { css, report } = derive(sheet, [], { elementKinds: ["hbox", "footer-new"] });
+    expect(lines(css)).toEqual([
+      `${CANCEL} | .any& { color: revert !important }`,
+      `${DOCUMENT} | .any& { color: blue !important }`,
+    ]);
+    // A rule with a selector in reach is written for that selector alone.
+    expect(report.outOfReach.map((each) => `${each.selector} ${each.declaration}`)).toEqual([
+      "footer-gone color: green",
+      "footer-gone color: red",
+    ]);
+  });
+
+  it("refuses to state a property whose longhands differ between the builds", () => {
+    const sheet = {
+      document: ["a.css"],
+      texts: { "a.css": `.a { padding: 1px; } @media ${NOVA} { .a { padding: 0; } }` },
+    };
+    expect(() => derive(sheet, [], { longhandsDiffering: ["padding"] })).toThrow(
+      /longhands of padding differ/,
+    );
+    // One that is not stated is no reason to refuse.
+    expect(derive(sheet, [], { longhandsDiffering: ["margin"] }).report.cancelling).toBe(1);
+  });
+
+  it("reads what a token may hold in both builds", () => {
+    const rule = `#a { background-color: var(--t); } @media ${NOVA} { #a { background-color: blue; } }`;
+    const reference = {
+      document: ["a.css"],
+      texts: { "a.css": `:root { --t: -moz-headerbar; } ${rule}` },
+    };
+    const target = {
+      document: ["a.css"],
+      texts: {
+        "a.css": `:root { --t: color-mix(in srgb, -moz-headerbar 50%, white); } ${rule}`,
+      },
+    };
+    const reserved = ["-moz-headerbar"];
+    expect(deriveFor(reference, reference, reserved).report.queried).toHaveLength(1);
+    // In the target the token holds the colour inside a function, which a query cannot stand in for.
+    const { report } = deriveFor(reference, target, reserved);
+    expect(report.queried).toEqual([]);
+    expect(report.leftAlone.map((each) => each.selector)).toEqual(["#a"]);
   });
 });

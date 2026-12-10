@@ -1,7 +1,17 @@
 import postcss from "postcss";
 import { describe, expect, it } from "vitest";
-import type { IconNode } from "../../src/capture/icons.ts";
-import { deriveIconRestore, type IconSource, outlineOf } from "../../src/generate/icons.ts";
+import type { IconNode, SvgFile } from "../../src/capture/icons.ts";
+import {
+  deriveIconRestore,
+  type IconSource,
+  type LocatedIcon,
+  locate,
+  outlineOf,
+  type ProbedIcon,
+  type TargetIcons,
+  urlAliases,
+  withTargetUrls,
+} from "../../src/generate/icons.ts";
 
 type Attributes = Record<string, string>;
 const node = (tag: string, attributes: Attributes = {}, ...children: IconNode[]): IconNode => ({
@@ -169,5 +179,154 @@ describe("outlineOf", () => {
     expect(outlineOf(path("m1.5.5-1 2"))).toBe("M1.5 .5l-1 2");
     expect(outlineOf(path("m1 2h3"))).toBe("M1 2h3");
     expect(outlineOf(path("m1,2,3,4z"))).toBe("M1 2l3,4z");
+  });
+});
+
+describe("locate", () => {
+  const GRE = "resource://gre/";
+  const file = (path: string, sha256: string, more: Partial<SvgFile> = {}): SvgFile => ({
+    archive: GRE,
+    path,
+    url: `${GRE}${path}`,
+    sha256,
+    asksNova: false,
+    unsteady: false,
+    ...more,
+  });
+  const probed = ({ archive, path, url, sha256 }: SvgFile): ProbedIcon => ({
+    url,
+    otherUrls: [],
+    root: node("svg"),
+    archive,
+    path,
+    sha256,
+  });
+  const stays = file("chrome/a.svg", "a", { asksNova: true });
+  const moves = file("chrome/media/b.svg", "b", { asksNova: true });
+  const reference = [stays, moves, file("chrome/c.svg", "c")];
+
+  it("finds a file at its place, even with other bytes, and one that moved by its bytes", () => {
+    const target = [
+      file("chrome/a.svg", "a stripped"),
+      file("contentaccessible/media/b.svg", "b", { asksNova: true }),
+      file("chrome/c.svg", "c"),
+    ];
+    const found = locate([probed(stays), probed(moves)], reference, target);
+    expect(found.located.map(({ url, by, file }) => [url, by, file.path])).toEqual([
+      [stays.url, "path", "chrome/a.svg"],
+      [moves.url, "text", "contentaccessible/media/b.svg"],
+    ]);
+    expect(found.notLocated).toEqual([]);
+    expect(found.asksNova).toEqual([`${GRE}contentaccessible/media/b.svg`]);
+    expect(found.added).toEqual([]);
+  });
+
+  it("does not find a file that neither its place nor its bytes tell, or several files tell", () => {
+    const none = locate([probed(moves)], reference, [file("chrome/media/x.svg", "x")]);
+    expect(none.located).toEqual([]);
+    expect(none.notLocated).toEqual([
+      { url: moves.url, why: `no file at ${GRE}chrome/media/b.svg and none with its bytes` },
+    ]);
+    const several = locate([probed(moves)], reference, [
+      file("one/b.svg", "b"),
+      file("two/b.svg", "b"),
+    ]);
+    expect(several.located).toEqual([]);
+    expect(several.notLocated[0]?.why).toMatch(/2 with its bytes: .*one\/b\.svg, .*two\/b\.svg/);
+  });
+
+  it("lists the target's files that the reference build has neither at their place nor with their bytes", () => {
+    const target = [
+      file("chrome/a.svg", "a"),
+      file("chrome/new.svg", "new", { unsteady: true }),
+      file("elsewhere/c.svg", "c"),
+      file("chrome/c.svg", "changed"),
+    ];
+    const { added } = locate([], reference, target);
+    expect(added).toEqual([{ url: `${GRE}chrome/new.svg`, unsteady: true }]);
+  });
+});
+
+describe("withTargetUrls", () => {
+  const source: IconSource = {
+    url: "chrome://global/skin/media/audio.svg",
+    otherUrls: ["chrome://global/skin/media/audio-alias.svg"],
+    root: node("svg"),
+  };
+  const target = (more: Partial<TargetIcons> = {}): TargetIcons => ({
+    version: "162.0",
+    located: [
+      {
+        url: source.url,
+        by: "text",
+        urls: [
+          "resource://gre/contentaccessible/media/audio.svg",
+          "resource://content-accessible/media/audio.svg",
+          "chrome://global/skin/media/audio-alias.svg",
+        ],
+      },
+    ],
+    notLocated: [],
+    asksNova: [],
+    added: [],
+    ...more,
+  });
+
+  it("names the URLs of both builds once each", () => {
+    expect(withTargetUrls([source], target())).toEqual([
+      {
+        ...source,
+        otherUrls: [
+          "chrome://global/skin/media/audio-alias.svg",
+          "resource://gre/contentaccessible/media/audio.svg",
+          "resource://content-accessible/media/audio.svg",
+        ],
+      },
+    ]);
+  });
+
+  it("refuses an icon that the target was not found to have", () => {
+    const lost = target({ located: [], notLocated: [{ url: source.url, why: "gone" }] });
+    expect(() => withTargetUrls([source], lost)).toThrow(/audio\.svg \(gone\)/);
+    expect(() => withTargetUrls([source], target({ located: [] }))).toThrow(/not looked for/);
+  });
+});
+
+describe("urlAliases", () => {
+  const MEDIA = "chrome://global/skin/media/";
+  const GRE = "resource://gre/contentaccessible/media/";
+  const ACCESSIBLE = "resource://content-accessible/media/";
+  const moved = (name: string): LocatedIcon => ({
+    url: `${MEDIA}${name}`,
+    by: "text",
+    urls: [`${GRE}${name}`, `${ACCESSIBLE}${name}`],
+  });
+  const stayed: LocatedIcon = {
+    url: "chrome://browser/skin/a.svg",
+    by: "path",
+    urls: ["chrome://browser/skin/a.svg", "chrome://browser/skin/b.svg"],
+  };
+  const sheets = {
+    "chrome://browser/skin/browser.css": `.mute { list-style-image: url("${ACCESSIBLE}audio.svg"); }
+      .b { list-style-image: url(chrome://browser/skin/b.svg); }`,
+    "resource://content-accessible/media.css": ".pause { background: url( 'media/pause.svg' ); }",
+  };
+
+  it("gives a moved icon the URL the target's stylesheets name it by, or else its archive's", () => {
+    const aliases = urlAliases([moved("audio.svg"), moved("play.svg")], sheets);
+    expect([...aliases]).toEqual([
+      [`${MEDIA}audio.svg`, `${ACCESSIBLE}audio.svg`],
+      [`${MEDIA}play.svg`, `${GRE}play.svg`],
+    ]);
+  });
+
+  it("reads a relative URL against its sheet", () => {
+    const aliases = urlAliases([moved("pause.svg")], sheets);
+    expect(aliases.get(`${MEDIA}pause.svg`)).toBe(`${ACCESSIBLE}pause.svg`);
+  });
+
+  it("gives none to an icon that stayed at its place, or whose URL the target still has by its own URL", () => {
+    const same: LocatedIcon = { url: `${MEDIA}x.svg`, by: "text", urls: [`${MEDIA}x.svg`] };
+    expect([...urlAliases([stayed, same], sheets)]).toEqual([]);
   });
 });

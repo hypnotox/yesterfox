@@ -1,4 +1,5 @@
 import postcss from "postcss";
+import { type Builds, readBuilds } from "../../src/generate/align.ts";
 import {
   type SheetOccurrence,
   type SheetProbe,
@@ -7,14 +8,17 @@ import {
 
 const BASE = "chrome://test/skin/";
 
-/** Lays out sheets given by short name, as a probe of a browser would report them. */
-export function occurrencesOf(spec: {
+/** Sheets given by short name, as a probe of a browser would report them. */
+export interface SheetSpec {
   document?: string[];
   shadow?: Record<string, string[]>;
   texts: Record<string, string>;
-}): SheetOccurrence[] {
+}
+
+/** A probe of a browser that loads the given sheets, with what the engine says given too. */
+export function probeOf(spec: SheetSpec, facts: Partial<SheetProbe> = {}): SheetProbe {
   const url = (name: string) => `${BASE}${name}`;
-  const probe: SheetProbe = {
+  return {
     documentUrl: "chrome://test/content/window.xhtml",
     document: (spec.document ?? []).map(url),
     shadow: Object.fromEntries(
@@ -25,8 +29,36 @@ export function occurrencesOf(spec: {
     unprobedHosts: [],
     longhands: {},
     reservedColors: [],
+    ...facts,
   };
-  return sheetOccurrences(probe);
+}
+
+/** Lays out sheets given by short name, as a probe of a browser would report them. */
+export function occurrencesOf(spec: SheetSpec): SheetOccurrence[] {
+  return sheetOccurrences(probeOf(spec));
+}
+
+/**
+ * Reads a reference build and a target that load the given sheets, each
+ * knowing the given longhands, and lines them up. Without a target the
+ * reference build is lined up with itself, which keeps what holds only with
+ * Nova as the target's to undo and what holds only with Proton as Proton's
+ * to state again.
+ */
+export function buildsOf(
+  reference: SheetSpec,
+  target: SheetSpec = reference,
+  options: {
+    longhands?: SheetProbe["longhands"];
+    urlAliases?: ReadonlyMap<string, string>;
+  } = {},
+): Builds {
+  const facts = { longhands: options.longhands ?? {} };
+  return readBuilds(
+    probeOf(reference, facts),
+    probeOf(target, facts),
+    options.urlAliases ?? new Map(),
+  );
 }
 
 export const nameOf = (occurrence: SheetOccurrence) => occurrence.url.slice(BASE.length);

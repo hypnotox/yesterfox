@@ -1,24 +1,30 @@
 // Derives the part of the restore that puts standard properties back to what
-// Proton's rules give them, from Firefox 161's own stylesheets.
+// Proton's rules in Firefox 161 give them, on a target build.
 //
 // A rule that holds only with Nova cannot be switched off from a user
 // stylesheet, and what its elements had without it is whatever the rest of
-// Firefox's rules say. So each such declaration is undone with `revert`,
-// which leaves the element what Firefox's built-in sheets give it, and above
-// that every declaration Proton makes of the same property is stated again,
-// for those elements only and in Proton's order. Elements that only Proton
-// has a rule for get the same replay.
+// Firefox's rules say. So each declaration of the target's that is Nova's is
+// undone with `revert`, which leaves the element what Firefox's built-in
+// sheets give it, and above that every declaration Proton makes of the same
+// property is stated again, for those elements only and in Proton's order.
+// Elements for which Proton has a declaration that the target lacks get the
+// same replay. Between the two, what the target itself declares either way on
+// the elements it undoes is stated again too, as `revert` took it as well:
+// the fill. Proton's replay is above it, so Proton wins wherever it declares
+// the property on the element.
 //
 // `revert` also undoes rules that were never read, and an important
 // declaration of a user stylesheet beats what scripts set on an element. So
-// nothing else is touched: not what both designs declare alike, not kinds of
-// element that were absent when the sheets were probed, and not elements
-// for which one of Proton's rules cannot be stated here.
+// nothing else is touched: not what both builds declare alike, not kinds of
+// element that were absent when the target's sheets were probed, and not
+// elements for which one of the rules to state cannot be stated here.
 
+import type { Builds, Standing } from "./align.ts";
 import {
   type Declared,
+  type Described,
+  describe,
   type Line,
-  readDeclarations,
   reduceWrappers,
   replayLayers,
   tokensIn,
@@ -27,6 +33,7 @@ import {
 } from "./declarations.ts";
 import {
   isCompound,
+  isOutOfReach,
   mayCoincide,
   type Reach,
   reachable,
@@ -42,32 +49,40 @@ export interface PropertyRestore {
   readonly layers: readonly string[];
   readonly css: string;
   readonly report: {
-    /** Declarations in the stylesheet that undo one of Nova's, counted once for each selector. */
+    /** Declarations in the stylesheet that undo one of the target's, counted once for each selector. */
     readonly cancelling: number;
     /** Declarations in the stylesheet that state one of Proton's again, counted likewise. */
     readonly replayed: number;
-    /** Declarations that Nova and Proton make alike in sheets of their own, and that are left be. */
-    readonly alike: number;
-    /** Declarations that depend on the pref and could not be carried over. */
+    /**
+     * Declarations that the target makes either way and that are stated
+     * again beneath Proton's, on elements whose declarations are undone.
+     */
+    readonly filled: readonly Described[];
+    /** Declarations to undo or state again that could not be carried over. */
     readonly unsupported: readonly { url: string; selector: string; reason: string }[];
     /**
-     * Declarations of Proton's that a user stylesheet cannot state. Their
-     * elements keep Nova's rules for these properties.
+     * Declarations of Proton's, or of the fill, that a user stylesheet cannot
+     * state. Their elements keep the target's rules for these properties.
      */
-    readonly leftAlone: readonly { url: string; selector: string; declaration: string }[];
+    readonly leftAlone: readonly Described[];
     /** Declarations in which a construct that user stylesheets lack was replaced. */
-    readonly substituted: readonly { url: string; selector: string; declaration: string }[];
+    readonly substituted: readonly Described[];
     /**
      * Declarations that take a token which may hold a reserved colour, and
      * are stated once more for each such colour, under a query for it.
      */
-    readonly queried: readonly { url: string; selector: string; declaration: string }[];
+    readonly queried: readonly Described[];
     /**
      * Selectors for the elements that are kept out of a group of properties
      * so that those queries are right: elements that declare the token
      * themselves, and the root element where a queried rule could be about it.
      */
     readonly keptOutForQueries: readonly string[];
+    /**
+     * Declarations that would have been undone or stated again, but only for
+     * kinds of element that the target's window did not hold; not written.
+     */
+    readonly outOfReach: readonly Described[];
   };
 }
 
@@ -83,47 +98,59 @@ interface Stated extends Declared {
    * all the same: a shadow tree's host, and what is slotted into it.
    */
   readonly reached: readonly Pick<Subject, "base" | "pseudo">[];
+  readonly standing: Standing;
 }
 
 const kindOf = (tree: Tree) => (tree === "document" ? "document" : "shadow");
 
-export function derivePropertyRestore(
-  occurrences: readonly SheetOccurrence[],
-  probed: Pick<SheetProbe, "documentUrl" | "longhands" | "reservedColors"> & Reach,
-): PropertyRestore {
-  const { documentUrl, longhands, reservedColors } = probed;
-  // Read every declaration of a standard property that Firefox knows, and
-  // every declaration of a token, which a property's value may take.
-  const { declared, layers: originalLayers } = readDeclarations(
-    occurrences,
-    (prop) => prop.startsWith("--") || prop in longhands,
-  );
-  const read: Stated[] = [];
-  const tokenDeclarations: TokenDeclaration[] = [];
-  for (const each of declared) {
-    if (each.prop.startsWith("--")) {
-      tokenDeclarations.push({
-        token: each.prop,
-        value: each.value.trim(),
-        subjects: each.subjects,
-        nameable: each.inexpressible.length === 0,
-      });
-    } else {
-      const reached = each.inexpressible.flatMap(({ part }) =>
-        reachedBy(part, each.occurrence.tree),
-      );
-      read.push({ ...each, reached });
-    }
-  }
+/** What the property part needs to know of the builds besides their stylesheets. */
+export type PropertyProbe = Pick<SheetProbe, "documentUrl" | "longhands" | "reservedColors"> &
+  Reach & {
+    /**
+     * Properties whose longhands differ between the builds. The part refuses
+     * to state any of them, since its groups could be wrong in one build.
+     */
+    readonly longhandsDiffering: readonly string[];
+  };
 
-  // Firefox imports some sheets under the pref and their counterparts under
-  // its opposite. Much of what they declare is the same, and Nova changes
-  // nothing by it. Such a pair is taken as one declaration that holds either
-  // way: Nova's is left be, and Proton's is like any other of Proton's.
-  const { stated, alike } = pairAlike(read);
+/**
+ * Derives the property part for the target from both builds as aligned.
+ * `probed` holds the target's reach, and the longhands and reserved colours
+ * of both builds together.
+ */
+export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): PropertyRestore {
+  const { documentUrl, longhands, reservedColors } = probed;
+  const { alignment } = builds;
+  const occurrences = [...builds.reference.occurrences, ...builds.target.occurrences];
+  const stated = (each: Declared): Stated => ({
+    ...each,
+    reached: each.inexpressible.flatMap(({ part }) => reachedBy(part, each.occurrence.tree)),
+    standing: alignment.standing.get(each) ?? "base",
+  });
+  const isProperty = (each: Declared) => !each.prop.startsWith("--") && each.prop in longhands;
+  const proton = alignment.proton.filter(isProperty).map(stated);
+  const undo = alignment.undo.filter(isProperty).map(stated);
+  const base = alignment.base.filter(isProperty).map(stated);
+  // Every declaration of a token in either build, which a property's value may take.
+  const tokenDeclarations: TokenDeclaration[] = [
+    ...builds.reference.declared,
+    ...builds.target.declared,
+  ]
+    .filter((each) => each.prop.startsWith("--"))
+    .map((each) => ({
+      token: each.prop,
+      value: each.value.trim(),
+      subjects: each.subjects,
+      nameable: each.inexpressible.length === 0,
+    }));
+
+  // What is undone, and what Proton declares that the target lacks, say which
+  // elements need which properties put back.
+  const lost = proton.filter(
+    (each) => each.standing === "protonOnly161" || each.standing === "baseDrift",
+  );
   const unsupported = new Map<string, { url: string; selector: string; reason: string }>();
-  for (const each of stated) {
-    if (!each.sides.depends) continue;
+  for (const each of [...undo, ...lost]) {
     for (const { part, reason } of each.inexpressible) {
       const url = each.occurrence.url;
       unsupported.set(`${url}\n${part}`, { url, selector: part, reason });
@@ -142,7 +169,7 @@ export function derivePropertyRestore(
   };
   const join = (a: string, b: string) => leader.set(find(a), find(b));
   const longhandsOf = (prop: string) => longhands[prop] as readonly string[];
-  for (const { prop } of stated) {
+  for (const { prop } of [...proton, ...undo, ...base]) {
     const set = longhandsOf(prop);
     if (set.length > 100) throw new Error(`The property ${prop} is not modelled.`);
     for (const longhand of set) {
@@ -152,28 +179,47 @@ export function derivePropertyRestore(
   }
   const groupOf = (prop: string) => find(longhandsOf(prop)[0] as string);
 
-  // What depends on the pref, and so which elements need which properties put back.
+  // Rules for kinds of element that the target's window did not hold would
+  // match nothing there; they are left out and listed.
+  const outOfReach = new Map<Stated, Described>();
+  const inReach = (each: Stated) => {
+    const kept = each.subjects.filter((subject) => !isOutOfReach(subject, probed));
+    if (kept.length === 0 && each.subjects.length > 0) outOfReach.set(each, describe(each));
+    return kept;
+  };
+
   const touched = new Map<string, Map<string, { subject: Subject; tree: Tree }>>();
-  for (const each of stated) {
-    if (!each.sides.depends) continue;
+  /** The elements whose declarations of a group are undone, which the fill is for. */
+  const undone = new Map<string, Subject[]>();
+  for (const each of [...undo, ...lost]) {
     if (each.unmodelled) {
       throw new Error(
-        `A property depends on the Nova pref inside ${each.unmodelled}, which is not modelled (${each.occurrence.url}).`,
+        `A property to undo or state again stands inside ${each.unmodelled}, which is not modelled (${each.occurrence.url}).`,
       );
     }
     const group = groupOf(each.prop);
     const known = touched.get(group) ?? new Map();
     touched.set(group, known);
-    for (const subject of each.subjects) {
+    const subjects = inReach(each);
+    for (const subject of subjects) {
       known.set(`${kindOf(each.occurrence.tree)}\n${subject.base}\n${subject.pseudo}`, {
         subject,
         tree: each.occurrence.tree,
       });
     }
+    if (each.standing !== "protonOnly161" && each.standing !== "baseDrift") {
+      undone.set(group, [...(undone.get(group) ?? []), ...subjects]);
+    }
   }
+  // The target's own declarations that `revert` takes from an element it undoes.
+  const fills = base.filter((each) => {
+    const against = undone.get(groupOf(each.prop)) ?? [];
+    return each.subjects.some((subject) => against.some((other) => mayCoincide(subject, other)));
+  });
 
   const CANCEL = "yesterfox-properties-cancel";
-  const layers = replayLayers("yesterfox-properties", originalLayers);
+  const fillLayers = replayLayers("yesterfox-fill-properties", builds.layers);
+  const layers = replayLayers("yesterfox-properties", builds.layers);
 
   const { kinds, apart } = reachable(probed);
   const inDocument = `:where(${IN_DOCUMENT})${kinds}${apart}`;
@@ -185,9 +231,10 @@ export function derivePropertyRestore(
   //   is too thick on denser displays.
   // - A reserved colour keyword is invalid in a declaration that also uses
   //   `var()`, whether it is written there or arrives through a token.
-  // A declaration of Proton's that cannot be stated would be missing from the
-  // replay, so its elements are kept out of the replay of its properties
-  // altogether and stay as Nova has them.
+  // A declaration of Proton's or of the fill that cannot be stated would be
+  // missing from what is stated again, so its elements are kept out of the
+  // undoing and the replay of its properties altogether and stay as the
+  // target has them.
   const reserved =
     reservedColors.length > 0
       ? new RegExp(`(?<![\\w-])(${reservedColors.join("|")})(?![\\w-])`)
@@ -251,15 +298,15 @@ export function derivePropertyRestore(
   const leftAlone = new Map<string, Stated[]>();
   const keptOut = new Map<string, Pick<Subject, "base" | "pseudo">[]>();
   const keptOutForQueries = new Set<string>();
-  for (const each of stated) {
-    if (!each.sides.proton) continue;
+  for (const each of [...proton, ...fills]) {
     const group = groupOf(each.prop);
     if (!touched.has(group)) continue;
     const statement = statementsFor(each);
     const unstatable = statement === undefined && each.subjects.length > 0;
-    if (unstatable && each.sides.depends) {
+    // Proton's own, which only the replay can give, must be stated.
+    if (unstatable && each.standing === "protonOnly161") {
       throw new Error(
-        `A declaration that depends on the Nova pref cannot be stated in a user stylesheet: ${each.prop}: ${each.value} (${each.occurrence.url}).`,
+        `A declaration that holds only with Proton cannot be stated in a user stylesheet: ${each.prop}: ${each.value} (${each.occurrence.url}).`,
       );
     }
     const out = [...(unstatable ? each.subjects : []), ...each.reached];
@@ -306,15 +353,24 @@ export function derivePropertyRestore(
     rule.lines.push(line);
   };
 
-  // Whatever Nova applies differently is undone wherever Nova applies it. If
+  const differing = new Set(probed.longhandsDiffering);
+  const refuseDiffering = (each: Stated) => {
+    if (differing.has(each.prop)) {
+      throw new Error(
+        `The longhands of ${each.prop} differ between the builds, so it cannot be stated for both (${each.occurrence.url}).`,
+      );
+    }
+  };
+
+  // What the target applies of Nova's is undone wherever it applies it. If
   // Proton applies it too, under conditions of its own, the replay says so.
   let cancelling = 0;
-  for (const each of stated) {
-    if (!each.sides.depends || !each.sides.nova) continue;
+  for (const each of undo) {
     const wrappers = reduceWrappers(each.wrappers, true);
     if (!wrappers) continue;
     const group = groupOf(each.prop);
-    for (const subject of each.subjects) {
+    for (const subject of inReach(each)) {
+      refuseDiffering(each);
       cancelling++;
       const parent = `${each.occurrence.tree === "document" ? inDocument : `:where(*)${apart}`}${except(group, subject.pseudo)}`;
       nest(CANCEL, group, parent, {
@@ -325,20 +381,31 @@ export function derivePropertyRestore(
     }
   }
 
-  // Proton's declarations are stated again for the elements concerned only.
+  // Proton's declarations, and beneath them the fill, are stated again for
+  // the elements concerned only.
   let replayed = 0;
+  const filled: Stated[] = [];
   const substituted: Stated[] = [];
   const queried: Stated[] = [];
-  const replay = (each: Stated) => {
-    const wrappers = reduceWrappers(each.wrappers, false);
+  const replay = (each: Stated, fill: boolean) => {
+    const wrappers = reduceWrappers(each.wrappers, fill);
     const group = groupOf(each.prop);
     const known = touched.get(group);
     const statement = statementsFor(each);
     if (!wrappers || !known || statement === undefined) return;
     const { value, variants } = statement;
-    const layer = layers.nameOf(each.occurrence.tree, each.layer, each.important);
+    const layer = (fill ? fillLayers : layers).nameOf(
+      each.occurrence.tree,
+      each.layer,
+      each.important,
+    );
     let written = 0;
-    for (const subject of each.subjects) {
+    const subjects = each.subjects.filter((subject) => !isOutOfReach(subject, probed));
+    const wouldMatter = each.subjects.some((subject) =>
+      [...known.values()].some((other) => mayCoincide(subject, other.subject)),
+    );
+    if (subjects.length === 0 && wouldMatter) outOfReach.set(each, describe(each));
+    for (const subject of subjects) {
       const coinciding = [...known.values()].filter((other) => mayCoincide(subject, other.subject));
       for (const kind of new Set(coinciding.map((other) => kindOf(other.tree)))) {
         // The elements concerned: those of the group with this pseudo-element, in this kind of tree.
@@ -369,15 +436,21 @@ export function derivePropertyRestore(
         `A rule inside ${each.unmodelled} would have to be stated again, which is not modelled (${each.occurrence.url}).`,
       );
     }
-    replayed += written;
+    refuseDiffering(each);
+    if (fill) filled.push(each);
+    else replayed += written;
     if (value !== each.value) substituted.push(each);
     if (variants.length > 0) queried.push(each);
   };
-  const proton = stated.filter((each) => each.sides.proton);
-  for (const each of proton) if (each.occurrence.tree !== "document") replay(each);
-  for (const each of proton) if (each.occurrence.tree === "document") replay(each);
+  for (const [all, fill] of [
+    [fills, true],
+    [proton, false],
+  ] as const) {
+    for (const each of all) if (each.occurrence.tree !== "document") replay(each, fill);
+    for (const each of all) if (each.occurrence.tree === "document") replay(each, fill);
+  }
 
-  const order = [CANCEL, ...layers.order].filter((layer) => nested.has(layer));
+  const order = [CANCEL, ...fillLayers.order, ...layers.order].filter((layer) => nested.has(layer));
 
   let css = "";
   for (const layer of order) {
@@ -392,12 +465,13 @@ export function derivePropertyRestore(
     report: {
       cancelling,
       replayed,
-      alike,
+      filled: filled.map(describe),
       unsupported: [...unsupported.values()],
       leftAlone: [...leftAlone.values()].flat().map(describe),
       substituted: substituted.map(describe),
       queried: queried.map(describe),
       keptOutForQueries: [...keptOutForQueries].sort(),
+      outOfReach: [...outOfReach.values()],
     },
   };
 }
@@ -516,12 +590,6 @@ function tokensThatMayHold(
   return holding;
 }
 
-const describe = (each: Stated) => ({
-  url: each.occurrence.url,
-  selector: each.selector,
-  declaration: `${each.prop}: ${each.value}`,
-});
-
 /**
  * The elements that a selector of a shadow tree's sheet is about, if it is
  * one that a user stylesheet cannot express and they can be named from the
@@ -539,42 +607,6 @@ function reachedBy(part: string, tree: Tree): Pick<Subject, "base" | "pseudo">[]
   const subject = subjectOf(part);
   const aboutHost = part.startsWith(":host") && isCompound(subject.base);
   return aboutHost ? [{ base: hosts, pseudo: subject.pseudo }] : [];
-}
-
-/**
- * Pairs each declaration that holds only with Nova with one that holds only
- * with Proton and is the same in every other respect. Nova's is dropped and
- * Proton's is taken to hold either way.
- */
-function pairAlike(read: readonly Stated[]): { stated: Stated[]; alike: number } {
-  const identity = (each: Stated, novaEnabled: boolean) =>
-    JSON.stringify([
-      each.occurrence.tree,
-      each.layer,
-      each.selector,
-      each.prop,
-      each.value,
-      each.important,
-      each.unmodelled,
-      reduceWrappers(each.wrappers, novaEnabled),
-    ]);
-  const ofProton = new Map<string, Stated[]>();
-  for (const each of read) {
-    if (each.sides.nova || !each.sides.proton) continue;
-    const id = identity(each, false);
-    ofProton.set(id, [...(ofProton.get(id) ?? []), each]);
-  }
-  const paired = new Set<Stated>();
-  for (const each of read) {
-    if (!each.sides.nova || each.sides.proton) continue;
-    const twin = ofProton.get(identity(each, true))?.shift();
-    if (twin) paired.add(each).add(twin);
-  }
-  const stated = read.flatMap((each) => {
-    if (!paired.has(each)) return [each];
-    return each.sides.nova ? [] : [{ ...each, sides: { ...each.sides, depends: false } }];
-  });
-  return { stated, alike: paired.size / 2 };
 }
 
 /**

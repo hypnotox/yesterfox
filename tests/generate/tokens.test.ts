@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { deriveTokenRestore } from "../../src/generate/tokens.ts";
-import { declarationsOf, occurrencesOf } from "../helpers/sheets.ts";
+import { buildsOf, declarationsOf } from "../helpers/sheets.ts";
 
 const NOVA = '-moz-pref("browser.nova.enabled")';
 
+/** What a rule on the root element carries so that it gives way to the root's own style. */
+const unlessInline = (token: string) => `:where(:not([style*="${token}:"]))`;
+
 /** Derives from one document sheet. */
 const fromDocument = (css: string) =>
-  deriveTokenRestore(occurrencesOf({ document: ["browser.css"], texts: { "browser.css": css } }));
+  deriveTokenRestore(buildsOf({ document: ["browser.css"], texts: { "browser.css": css } }));
 
 describe("deriveTokenRestore", () => {
   it("cancels Nova's declaration and states Proton's again, both to win over Firefox's own", () => {
@@ -18,7 +21,7 @@ describe("deriveTokenRestore", () => {
       {
         layer: "yesterfox-cancel",
         media: [],
-        selector: ":root",
+        selector: `:root${unlessInline("--tab-min-height")}`,
         prop: "--tab-min-height",
         value: "inherit",
         important: true,
@@ -26,7 +29,7 @@ describe("deriveTokenRestore", () => {
       {
         layer: "yesterfox-document-unlayered",
         media: [],
-        selector: ":root",
+        selector: `:root${unlessInline("--tab-min-height")}`,
         prop: "--tab-min-height",
         value: "36px",
         important: true,
@@ -35,9 +38,28 @@ describe("deriveTokenRestore", () => {
     expect(report).toMatchObject({ restored: 1, novaOnly: [], cancelling: 1, replayed: 1 });
   });
 
+  it("gives way on the root element to a value in its own style, as Firefox's declarations do", () => {
+    // Themes set their colours in the root element's style attribute. That
+    // beats Firefox's declarations, except those it marks important, and it
+    // cannot be on another element or on a pseudo-element.
+    const { css } = fromDocument(`
+      :root, #bar, :root::before { --gap: 1px; }
+      :root { --fixed: 1px !important; }
+      :root[lwtheme] .tab { --gap: 3px; }
+      @media ${NOVA} { :root { --gap: 2px; --fixed: 2px !important; } }
+    `);
+    expect(declarationsOf(css).map((d) => `${d.layer} | ${d.selector} | ${d.prop}`)).toEqual([
+      `yesterfox-cancel | :root${unlessInline("--gap")} | --gap`,
+      "yesterfox-cancel | :root | --fixed",
+      `yesterfox-document-unlayered | :root${unlessInline("--gap")}, #bar, :root::before | --gap`,
+      "yesterfox-document-unlayered | :root[lwtheme] .tab | --gap",
+      "yesterfox-important-document-unlayered | :root | --fixed",
+    ]);
+  });
+
   it("reaches only kinds of element that were there when the sheets were probed", () => {
     const { css } = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["browser.css"],
         shadow: { "moz-button": ["button.css"] },
         texts: {
@@ -65,7 +87,7 @@ describe("deriveTokenRestore", () => {
 
   it("hands Nova's tokens back to a part of the window that is left to Nova", () => {
     const { css, tokens, report } = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["browser.css"],
         texts: {
           "browser.css": `
@@ -80,11 +102,11 @@ describe("deriveTokenRestore", () => {
     );
     const apart = declarationsOf(css).filter((d) => d.layer?.startsWith("yesterfox-apart"));
     expect(apart.map((d) => `${d.layer} | ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([
-      "yesterfox-apart-none | :is(.view) { --gap: initial }",
-      "yesterfox-apart-none | :is(.view) { --old: initial }",
-      "yesterfox-apart-root-unlayered | :root :is(.view) { --gap: 1px }",
-      "yesterfox-apart-root-unlayered | :root :is(.view) { --wide: calc(var(--gap) * 2) }",
-      "yesterfox-apart-root-unlayered | :root[lwtheme] :is(.view) { --gap: 2px }",
+      `yesterfox-apart-none | :root${unlessInline("--gap")} :is(.view) { --gap: initial }`,
+      `yesterfox-apart-none | :root${unlessInline("--old")} :is(.view) { --old: initial }`,
+      `yesterfox-apart-root-unlayered | :root${unlessInline("--gap")} :is(.view) { --gap: 1px }`,
+      `yesterfox-apart-root-unlayered | :root${unlessInline("--wide")} :is(.view) { --wide: calc(var(--gap) * 2) }`,
+      `yesterfox-apart-root-unlayered | :root[lwtheme]${unlessInline("--gap")} :is(.view) { --gap: 2px }`,
       "yesterfox-apart-between-unlayered | #bar :is(.view) { --gap: 3px }",
     ]);
     expect(apart.every((d) => d.important && d.media.length === 0)).toBe(true);
@@ -99,7 +121,7 @@ describe("deriveTokenRestore", () => {
 
   it("hands back Firefox's important declarations in Firefox's order of layers", () => {
     const { layers } = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["browser.css"],
         texts: {
           "browser.css": `
@@ -113,8 +135,10 @@ describe("deriveTokenRestore", () => {
       }),
       { elementKinds: [], unprobedHosts: [], builtDifferently: [".view"] },
     );
-    // A later layer wins, so the first of Firefox's layers comes last.
+    // A later layer wins, so the first of Firefox's layers comes last. The
+    // token the restore states a value of is taken from the part beneath all.
     expect(layers.filter((layer) => layer.startsWith("yesterfox-apart"))).toEqual([
+      "yesterfox-apart-none",
       "yesterfox-apart-root-unlayered",
       "yesterfox-apart-between-unlayered",
       "yesterfox-apart-between-important-unlayered",
@@ -194,7 +218,7 @@ describe("deriveTokenRestore", () => {
   it("treats a sheet by the tree it applies in", () => {
     const tokens = `:root, :host { --size: 16px; } @media ${NOVA} { :root, :host { --size: 20px; } }`;
     const { css, layers } = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["tokens.css"],
         shadow: { "moz-toggle": ["tokens.css", "toggle.tokens.css"], "moz-button": ["tokens.css"] },
         texts: {
@@ -207,7 +231,7 @@ describe("deriveTokenRestore", () => {
     expect(replayed.map((d) => [d.layer, d.selector, d.prop])).toEqual([
       ["yesterfox-shadow-unlayered", ":is(moz-toggle, moz-button)", "--size"],
       ["yesterfox-shadow-unlayered", ":is(moz-toggle)", "--toggle"],
-      ["yesterfox-document-unlayered", ":root", "--size"],
+      ["yesterfox-document-unlayered", `:root${unlessInline("--size")}`, "--size"],
     ]);
     expect(layers.indexOf("yesterfox-shadow-unlayered")).toBeLessThan(
       layers.indexOf("yesterfox-document-unlayered"),
@@ -217,7 +241,7 @@ describe("deriveTokenRestore", () => {
   it("reports a rule it cannot carry over, if the rule holds something that depends on the pref", () => {
     const sheet = `.knob { --knob: 1px; } @media ${NOVA} { .knob { --knob: 2px; } }`;
     const shadowOnly = deriveTokenRestore(
-      occurrencesOf({ shadow: { "moz-toggle": ["toggle.css"] }, texts: { "toggle.css": sheet } }),
+      buildsOf({ shadow: { "moz-toggle": ["toggle.css"] }, texts: { "toggle.css": sheet } }),
     );
     expect(shadowOnly.css).toBe("");
     expect(shadowOnly.report).toMatchObject({ cancelling: 0, replayed: 0, restored: 0 });
@@ -226,7 +250,7 @@ describe("deriveTokenRestore", () => {
       expect.objectContaining({ url: "chrome://test/skin/toggle.css", selector: ".knob" }),
     ]);
     const unconditional = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         shadow: { "moz-toggle": ["toggle.css"] },
         texts: { "toggle.css": `.knob { --knob: 1px; } @media ${NOVA} { :host { --knob: 2px; } }` },
       }),
@@ -235,7 +259,7 @@ describe("deriveTokenRestore", () => {
 
     // The document's copy of a sheet is carried over and applies in every tree.
     const alsoInDocument = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["toggle.css"],
         shadow: { "moz-toggle": ["toggle.css"] },
         texts: { "toggle.css": sheet },
@@ -247,7 +271,7 @@ describe("deriveTokenRestore", () => {
 
   it("follows a sheet imported only with Nova off, and cancels one imported only with Nova on", () => {
     const { css } = deriveTokenRestore(
-      occurrencesOf({
+      buildsOf({
         document: ["browser.css"],
         texts: {
           "browser.css": `@import "view-nova.css" ${NOVA};\n@import "view-proton.css" not ${NOVA};\n:root { --view-gap: 1px; }`,
@@ -287,9 +311,9 @@ describe("deriveTokenRestore", () => {
     `);
     const replayed = declarationsOf(css).filter((d) => d.layer !== "yesterfox-cancel");
     expect(replayed.map((d) => [d.selector, d.value])).toEqual([
-      [":root", "32px"],
-      [":root", "30px"],
-      [':root[uidensity="compact"]', "26px"],
+      [`:root${unlessInline("--urlbar-height")}`, "32px"],
+      [`:root${unlessInline("--urlbar-height")}`, "30px"],
+      [`:root[uidensity="compact"]${unlessInline("--urlbar-height")}`, "26px"],
     ]);
   });
 
@@ -349,5 +373,75 @@ describe("deriveTokenRestore", () => {
     );
     // Animations and the like hold nothing that is carried over.
     expect(fromDocument("@keyframes pulse { from { --gap: 1px; } }").css).toBe("");
+  });
+
+  it("cancels a token new in the target that Nova overrides, and states the target's own value beneath Proton's", () => {
+    const { css, layers, report } = deriveTokenRestore(
+      buildsOf(
+        { document: ["sidebar.css"], texts: { "sidebar.css": ":root { --gap: 1px; }" } },
+        {
+          document: ["sidebar.css"],
+          texts: {
+            "sidebar.css": `:root { --gap: 2px; --launcher-border: 0.01px solid gray; }
+              @media ${NOVA} { :root { --launcher-border: none; } }`,
+          },
+        },
+      ),
+    );
+    const root = (token: string) => `:root${unlessInline(token)}`;
+    expect(
+      declarationsOf(css).map((d) => `${d.layer} | ${d.selector} | ${d.prop}: ${d.value}`),
+    ).toEqual([
+      `yesterfox-cancel | ${root("--launcher-border")} | --launcher-border: inherit`,
+      `yesterfox-fill-document-unlayered | ${root("--gap")} | --gap: 2px`,
+      `yesterfox-fill-document-unlayered | ${root("--launcher-border")} | --launcher-border: 0.01px solid gray`,
+      `yesterfox-document-unlayered | ${root("--gap")} | --gap: 1px`,
+    ]);
+    // Proton's replay is above the fill, and so wins where both declare a token.
+    expect(layers).toEqual([
+      "yesterfox-cancel",
+      "yesterfox-fill-document-unlayered",
+      "yesterfox-document-unlayered",
+    ]);
+    expect(report.filled.map((each) => each.declaration)).toEqual([
+      "--gap: 2px",
+      "--launcher-border: 0.01px solid gray",
+    ]);
+    expect(report.novaOnly).toEqual(["--launcher-border"]);
+  });
+
+  it("hands the target's own values back to a part left to Nova, not Proton's", () => {
+    const { css } = deriveTokenRestore(
+      buildsOf(
+        { document: ["a.css"], texts: { "a.css": ":root { --gap: 1px; }" } },
+        {
+          document: ["a.css"],
+          texts: { "a.css": `:root { --gap: 2px; } @media ${NOVA} { #bar { --gap: 3px; } }` },
+        },
+      ),
+      { elementKinds: [], unprobedHosts: [], builtDifferently: [".view"] },
+    );
+    const apart = declarationsOf(css).filter((d) => d.layer?.startsWith("yesterfox-apart"));
+    expect(apart.map((d) => `${d.layer} | ${d.selector} { ${d.prop}: ${d.value} }`)).toEqual([
+      `yesterfox-apart-none | :root${unlessInline("--gap")} :is(.view) { --gap: initial }`,
+      `yesterfox-apart-root-unlayered | :root${unlessInline("--gap")} :is(.view) { --gap: 2px }`,
+      "yesterfox-apart-between-unlayered | #bar :is(.view) { --gap: 3px }",
+    ]);
+  });
+
+  it("writes nothing for kinds of element the target's window did not hold, and lists it", () => {
+    const { css, report } = deriveTokenRestore(
+      buildsOf({
+        document: ["a.css"],
+        texts: {
+          "a.css": `tab-group { --line: 1px; } @media ${NOVA} { tab-group, hbox { --line: 2px; } }`,
+        },
+      }),
+      { elementKinds: ["hbox"], unprobedHosts: [], builtDifferently: [] },
+    );
+    expect(declarationsOf(css).map((d) => `${d.layer} | ${d.selector}`)).toEqual([
+      "yesterfox-cancel | hbox",
+    ]);
+    expect(report.outOfReach.map((each) => each.selector)).toEqual(["tab-group"]);
   });
 });

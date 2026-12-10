@@ -2,7 +2,7 @@
 
 Yesterfox generates and verifies a `userChrome` restore of the previous Firefox look ("Proton") for current Firefox ("Nova"). Nothing is published yet. The project is public and agent-managed: agents implement, review, merge, and release, and the owner steps in only on problems. Own the project's ongoing correctness as well as the change at hand; automated verification is its main defence, because nobody uses the result daily.
 
-This repository uses the AWF workflow skills (also readable as `./awf docs <page>`): at the start of work, run `./awf resolve` for the paths you will change and read every returned topic; load applicable `awf-*` skills as work enters their scope, including `awf-completion` for every change to tracked files, even small fixes. When authoring Markdown under `docs/`, follow `./awf docs knowledge`.
+This repository uses the AWF workflow skills (or `./awf docs <page>` when native skills are unavailable): at the start of work, run `./awf resolve` for the paths you work on and read every returned topic; load applicable `awf-*` skills as work enters their scope—including `awf-completion` for every change to tracked files, even small fixes. When authoring Markdown under `docs/`, follow `./awf docs knowledge`.
 
 ## Repository rules
 
@@ -23,7 +23,8 @@ This repository uses the AWF workflow skills (also readable as `./awf docs <page
 - `npm run check`: lint, type check, tests, and `./awf check`. Run it before every commit; CI runs the same gate.
 - `npm run format`: apply formatting and safe lint fixes.
 - `npm run verify:reference`: check the measuring instrument against the pinned Firefox 161.0 reference build, downloaded into `.cache/`. Reports go to `out/reference/`. What it requires is in `docs/topics/measurement.md`.
-- `npm run verify:restore`: generate the restore from the pinned build's own stylesheets into `out/restore/chrome/` and check what it does to that build. Reports go to `out/restore/`. What it requires is in `docs/topics/restore-check.md`.
+- `npm run verify:restore`: generate the restore for the pinned target, 162.0, from both pinned builds' stylesheets into `out/restore/target-162.0/chrome/`, and check it on the target against Proton and on the reference build. Reports go to `out/restore/`. What it requires is in `docs/topics/restore-check.md`.
+- `npm run site -- --from <folder>`: build the site into `out/site/` from the artifacts of one Reference run, as `gh run download <run id> -D <folder>` writes them; open `out/site/index.html` to look at it. What it checks is in `docs/topics/publication.md`.
 - `npm run verify:reference -- --update-reference`: record this system's element, property, and SVG file lists. Only do this for a deliberate change to what is captured, never to make a failing check pass. The Windows and macOS lists can only come from the Reference workflow's report artifacts (`elements.txt`, `properties.txt`, and `icons.txt`).
 - `gh run watch <run id>` and `gh run download <run id>`: follow the Reference workflow for a pushed commit and fetch each system's reports; it runs both `verify` commands on Linux, Windows, and macOS.
 - `gh pr create --base main --fill`, `gh pr checks --watch`, and `gh pr merge --merge`: open the pull request for a branch, follow its checks, and merge it with a merge commit; the repository deletes the merged branch.

@@ -7,7 +7,9 @@ declare const Services: {
   prefs: { getBoolPref(name: string): boolean };
   appinfo: { version: string; appBuildID: string; OS: string };
 };
-declare const InspectorUtils: { isInheritedProperty(document: Document, name: string): boolean };
+declare const InspectorUtils: {
+  isInheritedProperty(document: Document, name: string): boolean;
+};
 
 /**
  * Snapshots the window repeatedly and returns once `repeats` consecutive
@@ -58,7 +60,21 @@ export async function snapshotWhenStable(
     const names = (id: string, ids: Map<string, number>) =>
       id !== "" && !countedId.test(id) && ids.get(id) === 1;
 
-    const nodes: Element[] = [];
+    // What tells an element apart from others in its place, for pairing the
+    // elements of two builds: never a class or a state attribute, which
+    // change with what the element shows.
+    const hintAttributes = ["href", "src", "data-l10n-id", "anonid", "part", "name"];
+    const hintOf = (element: Element) => {
+      for (const name of hintAttributes) {
+        const value = element.getAttribute(name);
+        if (value) return `${element.localName}[${name}=${value}]`;
+      }
+      return element.localName;
+    };
+
+    // What the entries of `elements` are, in their order: an element, or for
+    // a pseudo-element the index of its element's entry.
+    const nodes: (Element | number)[] = [];
     const elements: Omit<CapturedElement, "parent">[] = [];
     // `treeKey` prefixes every key of one tree; `parentKey` is the key of `parent`.
     const walk = (
@@ -78,13 +94,32 @@ export async function snapshotWhenStable(
         const style = getComputedStyle(element);
         const box = element.getBoundingClientRect();
         const marked = inMarked || (mark !== "" && element.matches(mark));
+        const at = nodes.length;
         nodes.push(element);
         elements.push({
           key,
+          hint: intern(hintOf(element)),
           box: [round(box.x), round(box.y), round(box.width), round(box.height)],
           style: properties.map((name) => intern(style.getPropertyValue(name))),
           marked,
         });
+        // A pseudo-element exists where its `content` is not `none`. An
+        // element without a computed style, as in a closed menu, has none
+        // for its pseudo-elements either: their `content` is empty. Firefox
+        // has no box to read for a pseudo-element.
+        for (const pseudo of ["::before", "::after"]) {
+          const pseudoStyle = getComputedStyle(element, pseudo);
+          const content = pseudoStyle.getPropertyValue("content");
+          if (content === "none" || content === "") continue;
+          nodes.push(at);
+          elements.push({
+            key: `${key}${pseudo}`,
+            hint: intern(pseudo),
+            box: [],
+            style: properties.map((name) => intern(pseudoStyle.getPropertyValue(name))),
+            marked,
+          });
+        }
         const shadow = (element as Element & { openOrClosedShadowRoot?: ShadowRoot | null })
           .openOrClosedShadowRoot;
         if (shadow) walkTree(shadow, `${key}>>`, marked);
@@ -103,7 +138,9 @@ export async function snapshotWhenStable(
     // Styles are inherited along the flattened tree: a slotted element
     // inherits from its slot, and a shadow tree's children from the host.
     const indexOf = new Map(nodes.map((node, index) => [node, index]));
-    const inheritsFrom = (node: Element): number => {
+    const inheritsFrom = (node: Element | number): number => {
+      // A pseudo-element inherits from its element.
+      if (typeof node === "number") return node;
       const flattened = (node as Element & { flattenedTreeParentNode?: Node | null })
         .flattenedTreeParentNode;
       const tree = node.parentNode;
@@ -126,6 +163,7 @@ export async function snapshotWhenStable(
         density: document.documentElement.getAttribute("uidensity") ?? "normal",
         darkScheme: matchMedia("(prefers-color-scheme: dark)").matches,
         restoreMarker: rootStyle.getPropertyValue(markerProperty).trim(),
+        theme: document.documentElement.getAttribute("theme-effective-id") ?? "",
         width: innerWidth,
         height: innerHeight,
       },
@@ -134,7 +172,8 @@ export async function snapshotWhenStable(
       values,
       elements: elements.map((element, index) => ({
         key: element.key,
-        parent: inheritsFrom(nodes[index] as Element),
+        hint: element.hint,
+        parent: inheritsFrom(nodes[index] as Element | number),
         box: element.box,
         style: element.style,
         marked: element.marked,
@@ -156,6 +195,8 @@ export async function snapshotWhenStable(
         changed.push(`${element.key} came`);
         continue;
       }
+      const [hintBefore, hintAfter] = [a.values[old.hint], b.values[element.hint]];
+      if (hintBefore !== hintAfter) changed.push(`${element.key} ${hintBefore} to ${hintAfter}`);
       if (String(old.box) !== String(element.box)) {
         changed.push(`${element.key} box ${old.box} to ${element.box}`);
       }
@@ -178,10 +219,14 @@ export async function snapshotWhenStable(
   let previousText = "";
   let identical = 1;
   let taken = 0;
+  // How long each snapshot took to take, without the wait between them.
+  const snapshotMs: number[] = [];
   let lastChange: string[] = [];
   let lastChangeAt = 0;
   while (Date.now() - start < budgetMs) {
+    const before = Date.now();
     const capture = snapshot();
+    snapshotMs.push(Date.now() - before);
     const text = JSON.stringify(capture);
     taken += 1;
     identical = text === previousText ? identical + 1 : 1;
@@ -189,7 +234,7 @@ export async function snapshotWhenStable(
       const afterMs = Date.now() - start;
       return {
         ...capture,
-        settled: { afterMs, snapshots: taken, lastChange: lastChange.slice(0, 5) },
+        settled: { afterMs, snapshots: taken, snapshotMs, lastChange: lastChange.slice(0, 5) },
       };
     }
     if (previous && identical === 1) {
@@ -202,6 +247,6 @@ export async function snapshotWhenStable(
   }
   const changes = `${lastChange.slice(0, 5).join("; ")}${lastChange.length > 5 ? ` and ${lastChange.length - 5} more` : ""}`;
   throw new Error(
-    `The browser UI did not settle within ${budgetMs} ms: ${taken} snapshots, the last ${identical} alike; the last change, by ${lastChangeAt} ms: ${changes || "none"}.`,
+    `The browser UI did not settle within ${budgetMs} ms: ${taken} snapshots, the last ${identical} alike, taking ${snapshotMs.join(", ")} ms; the last change, by ${lastChangeAt} ms: ${changes || "none"}.`,
   );
 }

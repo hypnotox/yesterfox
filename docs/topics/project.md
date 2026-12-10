@@ -16,11 +16,12 @@ Nothing is published yet. What is done, what is next, and what is undecided are 
 
 | Step | What it does | Code | Topic |
 |---|---|---|---|
-| Builds | Downloads the hash-pinned Firefox 161.0 for this system and starts it headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
+| Builds | Downloads the hash-pinned Firefox 161.0 and the target, 162.0, for this system and starts them headless in a known state | `src/firefox/`, `src/marionette/` | [Firefox builds](firefox-builds.md) |
 | Capture and compare | Records the box and computed standard properties of every element of the main window, in the idle window and in other scenes, and lists the differences between two captures; draws every SVG file of the build | `src/capture/`, `src/compare/` | [Measurement](measurement.md) |
 | Instrument check | Proves on the reference build that the instrument measures something, repeatably and completely (`npm run verify:reference`) | `src/verify/instrument.ts`, `reference/` | [Measurement](measurement.md) |
-| Generate | Reads the stylesheets the running browser loads and derives `userChrome.css` from them, and `userContent.css` from the icons that differ | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
-| Restore check | Installs the generated restore in the reference build and judges what it does there (`npm run verify:restore`) | `src/verify/restore.ts`, `src/verify/loaded.ts`, `src/verify/icons.ts` | [Restore check](restore-check.md) |
+| Generate | Reads the stylesheets that both builds load and derives the target's `userChrome.css` from them, and `userContent.css` from the icons that differ | `src/generate/`, `src/restore/` | [Restore generation](restore-generation.md), [user stylesheets](user-stylesheets.md) |
+| Restore check | Installs the restore made for the target, Firefox 162.0, in it and judges it directly against Proton, and checks that the reference build with it is Proton unchanged (`npm run verify:restore`) | `src/verify/direct.ts`, `src/verify/restore.ts`, `src/verify/accepted.ts`, `src/verify/renames.ts`, `src/verify/loaded.ts`, `src/verify/icons.ts`, `src/verify/aliases.ts` | [Restore check](restore-check.md) |
+| Publish | Builds the site from every system's checked restore, with a zip per system, the install instructions, and the "not restorable" list (`npm run site`); a release tag deploys it | `src/site/`, `src/build-site.ts`, `.github/workflows/release.yml` | [Publication](publication.md) |
 
 Each system's hosted runner generates and verifies its own restore; a developer machine does so for Linux only. A change to the generator or to a check is therefore verified only once the Reference workflow has passed for the pushed commit on all three systems ([automation](automation.md)): Nova changes other things on Windows and macOS than on Linux, and Firefox has rejected a generated rule on Windows alone.
 
@@ -28,15 +29,15 @@ Why the project is built this way is in `docs/decisions/`: [how the restore is d
 
 ## What the restore cannot bring back
 
-Keep this list true; it becomes the published "not restorable" list.
+The site publishes the items of this list as they are written, followed by what `src/verify/accepted.ts` accepts on each Firefox version it offers ([publication](publication.md), [restore check](restore-check.md)). Write each item for people who install the restore: what they see, in plain words, with no file names or code paths. The site keeps bold and code but drops links and this paragraph, and refuses a nested list. How each limit comes about is in [restore generation](restore-generation.md); keep this list true as the project learns more.
 
-- **Behaviour.** CSS cannot reach what Firefox's scripts do differently with Nova.
-- **The list of results under the URL bar** keeps Nova's look entirely, apart from icons whose file differs between the designs, which are Proton's everywhere. The badges on its rows stay Nova's. Nova's script builds its rows from other elements, which Proton's rules break (`src/generate/structure.ts`). Under the Proton-shaped field it is placed as neither design places it: Nova's rounded panel, about 9 px wider than the field on each side (161.0 on Linux).
-- **The tab-group editor** gets Proton's styling on Nova's order of elements: the colour swatches above the name field.
-- **The inside of some components.** Where Nova styles an element inside a component's own tree with a rule of that component, a user stylesheet cannot undo it for that component alone. This leaves Nova's values on the find bar's fields and buttons, a row of the sidebar's tab preview, and the placing of the icon in a notification bar ([restore generation](restore-generation.md)).
-- **Everything outside the main window's own stylesheets.** The generator reads 33 of the 99 CSS files that mention the Nova pref (reported, 161.0 on Linux). The rest belong to content pages such as the new tab page and settings, the sidebar's own document, the AI window, and similar, and are not restored, apart from icons whose file differs between the designs. Where Nova's CSS names another file there, as on the private browsing page, it stays. Vertical tabs are outside what is read as well.
-- **The faint tint of the tag icon** (`places/tag.svg`) is left out, for lack of elements in Nova's file to draw it on.
-- **Installed themes** lose some of their colours under the restore.
+- **Behaviour.** Nova also changes what parts of Firefox do, and a stylesheet cannot change what Firefox's scripts do.
+- **The list of results under the address bar** keeps Nova's look, apart from icons that Nova redrew, which are Proton's again. The badges on its rows stay Nova's too, since Nova builds the rows from other elements than Proton. Under the Proton-shaped address bar it opens as Nova's rounded panel, about 8 px wider than the bar on each side (measured on Firefox 162.0 on Linux).
+- **The tab-group editor** keeps Nova's order of elements: the colour swatches above the name field.
+- **The inside of some components.** Where Nova styles the inside of a component in a way a user stylesheet cannot single out, Nova's look stays: on the find bar's fields and buttons and a row of the sidebar's tab preview. What this leaves in the checked scenes of a Firefox version, such as where the icon of a notification bar sits, is listed with that version.
+- **Parts of the window that no checked scene shows.** The restore reaches only the kinds of element that the main window shows in the scenes the project checks, so some elements of what appears only at other times keep the look of the Firefox version they run in where it differs from Proton's. On Firefox 162.0 these include the height of the find bar, the colour of the line that marks the tabs of a tab group, the rounder corners of the items in the downloads panel, and how faded the toolbar items that cannot be moved look while customizing the toolbar.
+- **Pages and windows other than the main browser window,** such as the new tab page, settings, the sidebar's own pages, and the pages inside the AI window, keep Nova's look, apart from icons that Nova redrew. Where Nova shows another picture there, as on the private browsing page, that stays as well. The AI window's own toolbars are those of a browser window and get the restore, but no check looks at them. Vertical tabs keep Nova's look too.
+- **The tag icon** is drawn without the faint tint Proton gives part of it.
 
 ## Labels on what is known
 

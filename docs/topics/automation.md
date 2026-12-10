@@ -4,6 +4,7 @@ title: Automation
 description: What the CI and Reference workflows run, on which systems, and what their report artifacts hold; read before changing a workflow, the gate, or the npm scripts.
 paths:
   - '.github/**'
+  - 'src/ci-pins.ts'
   - 'package.json'
   - 'biome.json'
   - 'tsconfig.json'
@@ -14,17 +15,53 @@ paths:
 
 # Automation
 
-Two workflows run on every push to the repository; CI also runs on pull requests, Reference does not. Actions are pinned by commit hash.
+Two workflows run on every push to a branch; CI also runs on pull requests and tags, Reference on neither. A third, Release, runs on a release tag. Actions are pinned by commit hash.
 
 - **CI** (`.github/workflows/ci.yml`) runs the gate, `npm run check`, on Ubuntu: Biome, `tsc --noEmit`, the unit tests, and `./awf check` for the docs. It starts no browser. The `./awf` wrapper downloads the release pinned in `.awf/bootstrap.sh` on first use, checked against that release's own checksums, and supports Linux and macOS, so the gate does not run on Windows. Update the pin as `./awf docs integration` describes.
-- **Reference** (`.github/workflows/reference.yml`) runs on `ubuntu-24.04`, `windows-2025`, and `macos-15`. Each job installs the pinned Firefox 161.0 (cached under `.cache/`, keyed on `src/firefox/pins.ts`), runs `npm run verify:reference` and, also when that fails, `npm run verify:restore`, and uploads `out/` as the artifact `reference-<runner>`, also when a step fails.
+- **Reference** (`.github/workflows/reference.yml`) runs on `ubuntu-24.04`, `windows-2025`, and `macos-15`, each job within 45 minutes. Each job installs the pinned reference build, Firefox 161.0, and the pinned target, 162.0 ([Firefox builds](firefox-builds.md)), runs `npm run verify:reference` and, also when that fails, `npm run verify:restore`, and uploads `out/` as the artifact `reference-<runner>`, also when a step fails. For a tag, once all three jobs have passed, the job `site` builds the site from their artifacts with `npm run site` and uploads it as the artifact `site` ([publication](publication.md)). It refuses a run whose restore check judged the restore on no target, or found problems on one. On a branch the job is skipped, so a branch whose restore does not pass yet fails only its Reference jobs; `main` does not require `site`.
+- **Release** (`.github/workflows/release.yml`) runs on a pushed tag `v*`: it checks that `main` holds the commit, calls Reference on it, and only if that passed deploys its `site` artifact to GitHub Pages and attaches the downloads to a GitHub release ([publication](publication.md)). Reference also runs as a called workflow (`workflow_call`) for this, and its push trigger takes branches only, so that a tag does not run it twice.
+
+Each build has a cache entry of its own. `src/ci-pins.ts` prints, for the job's system, each build's key, `firefox-<system>-<version>-<sha256>`, and its folder under `.cache/`; one `actions/cache/restore` step per build restores it before the checks, and one `actions/cache/save` step per build saves it after them, even when a check failed, but only when its restore missed and its folder holds `installed.sha256`. The install writes that marker only once the build is unpacked, so a job cancelled or failed during a download or unpacking never stores half a build, and a hit is always a complete one. Pinning one build anew leaves the other's entry in place.
 
 The artifact is how Windows and macOS results reach an agent, who can run only the Linux build locally:
 
-- `out/reference/`: the instrument check's reports, including the `elements.txt`, `properties.txt`, and `icons.txt` from which the Windows and macOS lists under `reference/` are refreshed, and `noise-<scene>-<state>.json` when two captures of a scene differ, `noise-icons.json` when the icons do or are not the recorded ones ([measurement](measurement.md)).
-- `out/restore/`: the generated `chrome/` folder, `probe.json` (the stylesheets the generator read), `derivation.json`, `icons.json`, `summary.json`, `remaining-<scene>-<state>.json`, and `problems-<scene>-<state>.json` when a comparison of two captures found something ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
+- `out/reference/`: the instrument check's reports, including the `elements.txt`, `properties.txt`, and `icons.txt` from which the Windows and macOS lists under `reference/` are refreshed, and `noise-<scene>-<state>.json` when two captures of a scene differ, `noise-target-<scene>-<state>.json` when two captures of the target do, `noise-icons.json` when the icons do or are not the recorded ones ([measurement](measurement.md)). Its `summary.json` holds the target's version and build ID under `target`.
+- `browsers.json` in each of the two folders: what became of every browser the check started, with its timings and any process it left running ([Firefox builds](firefox-builds.md)). The restore check also prints, once per job, the output of a browser of the first idle capture after the icons, to compare with that of a browser that failed, which is printed whenever one fails.
+- `out/restore/`: `summary.json`, the run's, `icons.json` (the No-op on the icons in 161), and `target-162.0/` with everything about the target: the generated `chrome/` folder, `probe.json` (what the generator read of both builds), `derivation.json`, the target's own `summary.json`, `differences-`, `structure-`, and `noop-<scene>-<state>.json`, `problems-<scene>-<state>.json` when a comparison of two captures found something, `icons-target.json`, `accepted-used.json`, `renames-used.json`, and `shots/`, a picture of each scene from every browser of the default and the Alpenglow state ([restore check](restore-check.md)). A probe from another system can be used to reproduce that system's stylesheet on Linux ([restore generation](restore-generation.md)).
 
 Download a run's artifacts with `gh run download <run id>`. A push to a branch cancels that branch's run in progress, and a run whose job had already failed then says `cancelled`. Before taking a later green run for merging, read the jobs of the cancelled runs (`gh run view <run id> --json jobs`): a failed job, or a failed step of a cancelled job, is a failure whatever its run is called ([branches and merging](../decisions/branching.md)).
+
+## How long a run takes
+
+Each Reference job has 45 minutes. A job with both checks in four scenes took about seven minutes on Linux, ten on macOS, and eleven on Windows before the target was checked. Each further scene added one to two minutes then; the instrument check now also starts six browsers of the target for each scene, two in each state.
+
+In the four runs of 2026-12-09 that read the target but did not yet judge the restore on it in every scene (48371479063, 48378896401, 48391784300, and 48394731255), each check took this long on hosted runners, from the start of its first browser to the end of its last, as `browsers.json` records them:
+
+| System | Instrument check, 53 browsers | Of it, while the target's 24 browsers ran | Restore check, 61 to 79 browsers |
+|---|---|---|---|
+| Linux | 3.0 to 3.5 min | 72 to 84 s | 4.5 to 6.8 min |
+| macOS | 3.4 to 5.0 min | 75 to 115 s | 5.8 to 8.6 min |
+| Windows | 5.5 to 6.2 min | 130 to 166 s | 7.3 to 8.7 min |
+
+The restore check grew from 61 browsers to 71 when it began to start nine of the target, for its stylesheets and icons, and to 79 with the Alpenglow states. Setting up the job and installing the builds come on top of these times.
+
+Alpenglow showed within 1.1 seconds of the first answer of its browser on Linux and macOS. On Windows six of the eight themed browsers took 0.1 to 0.2 seconds and two took 7.4 and 10.3 (run 48394731255). A theme has 60 seconds, half the script timeout.
+
+Judging the target in every scene and state made the restore check take 5 min 51 s instead of 3 min 27 s on a Linux desktop (2026-12-09). Judged directly against Proton, with four browsers per scene and state and no capture of 161 with Nova, it takes 3 min 45 s to 4 min 0 s with 76 browsers there (2026-12-09); hosted runners are to be read from the Reference run.
+
+## Browser profiles on hosted Windows
+
+Both check steps set `TEMP` and `TMP` to the runner's own temporary folder, so that on Windows each browser's profile lies in `D:\a\_temp` rather than in `C:\Users\…\Temp`. On the `windows-2025` runner, C: is the system disk, whose throughput tops out at about 45 to 50 MB/s, and D: a separate disk that the checks barely load. On Linux and macOS the setting moves nothing of note: Node takes `TMPDIR` first where it is set.
+
+Why: a browser that starts while C: is saturated stalls. Marionette listens late, `WebDriver:NewSession` waits at "Waiting for initial application window" past its 60 seconds, and a window may take over a minute to settle. That most likely failed run 48428914497, where two of the three browsers of the second icon batch never answered, as well as run 46520140686 and the split-view captures that did not settle in 2026-11 (runs 46476156388 and 46481065359). Those runs sampled no disks, so the link rests on matching symptoms only, and they do not match fully: in 48428914497 Marionette greeted within 2 seconds in both stalled browsers and only `WebDriver:NewSession` hung. That those failures came right after the icons is likely a matter of timing: the icons are the first batches of several browsers, a few minutes after the runner has booted, and Defender updated 1 to 12 minutes after boot in the runs read. Measured on 2026-12-10 in diagnostic runs that sampled each disk and process once a second:
+
+- **Natural failure.** In run 48543664665, one of three restore checks failed in the same way. C: stayed fully busy for three minutes with 2,400 page reads a second while the processor idled. This began as Defender's intelligence update (`MpSigStub`) ran.
+- **The profiles' own load.** With the profiles on C:, the checks kept C: 38 to 66 % busy and wrote 9 to 14 MB/s to it on average. 10 of 13 such jobs had bursts of page reads from C: at about 40 MB/s, lasting 10 to 40 seconds and mostly late in the run, and these slowed the batch then starting to 50 to 65 seconds. With the profiles on D:, C: stayed 88 to 98 % idle in 7 jobs, and one of them had a burst of 4 seconds.
+- **C: saturated on purpose.** In run 48556215835, eight processes made random writes to C: for five minutes. Of the two checks with the profiles on C:, one failed in the same way and the other took 13.4 minutes, with a window that settled after 73 seconds. Both checks with the profiles on D: passed in 7.1 and 7.5 minutes, every browser answered within 7.8 seconds, and their slowest windows settled within 17.
+
+With the profiles on D: in the Reference workflow, three runs (48559544960 and 48562425375 of 0cf6a64, 48565477150 of edf00f1) passed every browser on Windows, and none left a process behind. The instrument check took 3.2 to 3.9 minutes, and every one of its 52 browsers answered within 3.4 seconds. The restore check took 6.9 to 9.2 minutes with 76 browsers, the slowest answering after 6.0, 11.4, and 15.6 seconds. In it, the first icon batch of four browsers answered within 6.5 seconds and ended within 13.1, and the second, of three, answered within 4.8 and ended within 8.6. The slowest window settled after 24.5 seconds. Before the fix Windows failed about one job in ten, so these runs do not show the fix by count alone; what carries it is C: staying idle with the profiles on D: and the test that saturated C: on purpose, which had two checks on each disk and loaded C: with writes, not with the reads of the natural failure.
+
+`RenderCompositorSWGL failed mapping default framebuffer, no dt` stands in the output of every browser, failed or not, and also on Linux; it marks nothing. Not shown: what exactly a starting browser waits for on C:, and whether a browser whose profile is on D: can still be stalled by C: through the system files it reads from there.
 
 ## What `main` requires
 

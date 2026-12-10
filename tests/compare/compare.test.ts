@@ -4,6 +4,7 @@ import {
   countElements,
   isEmpty,
   ownDifferences,
+  unpairedAcrossBuilds,
 } from "../../src/compare/compare.ts";
 import { makeCapture } from "../helpers/capture.ts";
 
@@ -60,6 +61,24 @@ describe("compareCaptures", () => {
     expect(isEmpty(comparison)).toBe(false);
   });
 
+  it("compares a pseudo-element's properties, and no box, since it has none", () => {
+    const comparison = compareCaptures(
+      makeCapture({
+        "#tab": tab,
+        "#tab::before": { parent: "#tab", style: { color: "red", height: "auto" } },
+      }),
+      makeCapture({
+        "#tab": tab,
+        "#tab::before": { parent: "#tab", style: { color: "red", height: "2px" } },
+        "#tab::after": { parent: "#tab", style: tab.style },
+      }),
+    );
+    expect(comparison.differences).toEqual([
+      { key: "#tab::before", name: "height", a: "auto", b: "2px" },
+    ]);
+    expect(comparison.elementsOnlyInB).toEqual(["#tab::after"]);
+  });
+
   it("matches elements by key, whatever their order", () => {
     const comparison = compareCaptures(
       makeCapture({ "#tab": tab, "#bar": { style: { color: "blue", height: "1px" } } }),
@@ -109,9 +128,167 @@ describe("ownDifferences", () => {
     expect(own.map((d) => d.name)).toEqual(["background-color", "color"]);
   });
 
+  it("counts a change that a pseudo-element inherits from its element at the element", () => {
+    const tab = (color: string) =>
+      makeCapture(
+        {
+          "#tab": { style: { color } },
+          "#tab::before": { parent: "#tab", style: { color } },
+        },
+        spec,
+      );
+    const a = tab("black");
+    expect(ownDifferences(compareCaptures(a, tab("purple")), a)).toEqual([
+      { key: "#tab", name: "color", a: "black", b: "purple" },
+    ]);
+  });
+
   it("keeps equal changes in a property that is not inherited", () => {
     const a = tree("black", "black", "8px");
     const own = ownDifferences(compareCaptures(a, tree("black", "black", "24px")), a);
     expect(own.map((d) => d.key)).toEqual(["#root", "#child"]);
+  });
+});
+
+describe("unpairedAcrossBuilds", () => {
+  /** A capture of the given keys, each with the hint given or that of an element without telling attributes. */
+  const elements = (hints: Record<string, string | undefined>) =>
+    makeCapture(Object.fromEntries(Object.keys(hints).map((key) => [key, {}])), {
+      hints: Object.fromEntries(
+        Object.entries(hints).flatMap(([key, hint]) => (hint ? [[key, hint]] : [])),
+      ),
+    });
+  const toolbar = (...l10nIds: string[]) =>
+    elements(
+      Object.fromEntries(
+        l10nIds.map((l10n, index) => [
+          `#nav-bar/toolbarbutton:${index + 1}`,
+          `toolbarbutton[data-l10n-id=${l10n}]`,
+        ]),
+      ),
+    );
+
+  it("finds nothing between equal captures", () => {
+    expect(unpairedAcrossBuilds(toolbar("back", "forward"), toolbar("back", "forward"))).toEqual({
+      keys: new Set(),
+      groups: [],
+      retagged: [],
+    });
+  });
+
+  it("unpairs the siblings after one inserted before them, and only those", () => {
+    const unpaired = unpairedAcrossBuilds(
+      toolbar("back", "forward", "reload"),
+      toolbar("back", "home", "forward", "reload"),
+    );
+    expect(unpaired.keys).toEqual(
+      new Set(["#nav-bar/toolbarbutton:2", "#nav-bar/toolbarbutton:3"]),
+    );
+    expect(unpaired.groups).toEqual([
+      { parent: "#nav-bar", tag: "toolbarbutton", countA: 3, countB: 4 },
+    ]);
+  });
+
+  it("unpairs whatever is inside a shifted element, also in its shadow tree and its pseudo-elements", () => {
+    const boxes = (...names: string[]) =>
+      elements(
+        Object.fromEntries(
+          names.flatMap((name, index) => {
+            const key = `#box/hbox:${index + 1}`;
+            return [
+              [key, `hbox[anonid=${name}]`],
+              [`${key}/label:1`, undefined],
+              [`${key}>>/slot:1`, undefined],
+              [`${key}>>#inner`, undefined],
+              [`${key}::before`, undefined],
+              [`${key}/label:1::after`, undefined],
+            ];
+          }),
+        ),
+      );
+    const unpaired = unpairedAcrossBuilds(boxes("first", "last"), boxes("first", "new", "last"));
+    expect(unpaired.keys).toEqual(
+      new Set([
+        "#box/hbox:2",
+        "#box/hbox:2/label:1",
+        "#box/hbox:2>>/slot:1",
+        "#box/hbox:2>>#inner",
+        "#box/hbox:2::before",
+        "#box/hbox:2/label:1::after",
+      ]),
+    );
+  });
+
+  it("unpairs a grown group whole, with what is inside it, when no hint places the insertion", () => {
+    const list = (count: number) =>
+      elements(
+        Object.fromEntries(
+          Array.from({ length: count }, (_, index) => [
+            [`#list/richlistitem:${index + 1}`, undefined],
+            [`#list/richlistitem:${index + 1}/label:1`, undefined],
+          ]).flat(),
+        ),
+      );
+    const unpaired = unpairedAcrossBuilds(list(2), list(3));
+    expect(unpaired.keys).toEqual(
+      new Set([
+        "#list/richlistitem:1",
+        "#list/richlistitem:1/label:1",
+        "#list/richlistitem:2",
+        "#list/richlistitem:2/label:1",
+      ]),
+    );
+    expect(unpaired.groups).toEqual([
+      { parent: "#list", tag: "richlistitem", countA: 2, countB: 3 },
+    ]);
+  });
+
+  it("unpairs from the first of a run of alike hints that the insertion may have entered", () => {
+    const unpaired = unpairedAcrossBuilds(
+      toolbar("back", "spacer", "spacer", "reload"),
+      toolbar("back", "spacer", "spacer", "spacer", "reload"),
+    );
+    expect(unpaired.keys).toEqual(
+      new Set(["#nav-bar/toolbarbutton:2", "#nav-bar/toolbarbutton:3", "#nav-bar/toolbarbutton:4"]),
+    );
+  });
+
+  it("keeps the pairs of a group that only grew at its end", () => {
+    const unpaired = unpairedAcrossBuilds(
+      toolbar("back", "forward"),
+      toolbar("back", "forward", "reload"),
+    );
+    expect(unpaired.keys).toEqual(new Set());
+    expect(unpaired.groups).toHaveLength(1);
+  });
+
+  it("counts a sibling keyed by its id among the positions of its group", () => {
+    const unpaired = unpairedAcrossBuilds(
+      elements({ "#bar/toolbarbutton:1": undefined, "#bar/toolbarbutton:2": undefined }),
+      elements({
+        "#home": "toolbarbutton",
+        "#bar/toolbarbutton:2": undefined,
+        "#bar/toolbarbutton:3": undefined,
+      }),
+    );
+    expect(unpaired.keys).toEqual(new Set(["#bar/toolbarbutton:2"]));
+  });
+
+  it("unpairs an element replaced by another in a group of the same size", () => {
+    const unpaired = unpairedAcrossBuilds(
+      toolbar("back", "forward", "reload"),
+      toolbar("back", "home", "reload"),
+    );
+    expect(unpaired.keys).toEqual(new Set(["#nav-bar/toolbarbutton:2"]));
+    expect(unpaired.groups).toEqual([]);
+  });
+
+  it("keeps an id's key paired when its tag changes, and lists it as retagged", () => {
+    const unpaired = unpairedAcrossBuilds(
+      elements({ "#stop-reload": "toolbarbutton", "#urlbar": "hbox" }),
+      elements({ "#stop-reload": "hbox", "#urlbar": "hbox[part=field]" }),
+    );
+    expect(unpaired.keys).toEqual(new Set());
+    expect(unpaired.retagged).toEqual(["#stop-reload"]);
   });
 });

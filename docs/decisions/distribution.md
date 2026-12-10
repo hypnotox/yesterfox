@@ -8,7 +8,7 @@ status: draft
 
 # Decision: output and distribution
 
-Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30; the first target on 2026-12-09). Not yet in effect: the site, its generator, and the Release workflow are built, but nothing is published. The site offers only the versions a run's restore check judged the restore on, so it refuses to build until the restore passes on 162.0. The first release waits for the 162.0 folder to be verified, for installed themes to keep their colours, for the repository's Pages settings, and for the owner's tag ([publication](../topics/publication.md)).
+Agreed with the owner on 2026-11-28 (hosting and manual installation decided on 2026-11-28 and 2026-11-29; first users, releases, and themes on 2026-11-30; the first target on 2026-12-09). Not yet in effect: the site, its generator, and the Release workflow are built, but nothing is published. The site offers only the versions a run's restore check judged the restore on. The first release needs the 162.0 folder verified and installed themes keeping their colours, whose state is in the [roadmap](../roadmap.md); then the owner sets the repository settings that [publication](../topics/publication.md) names, and the tag is created by the agent after telling the owner, as confirmed below, or by the owner.
 
 ## Decision and rationale
 

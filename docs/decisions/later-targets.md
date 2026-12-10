@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). On a Linux desktop that passed with the accepted differences and the one exception below (2026-12-09). The entries now hold the values the hosted runners measured, for Linux and macOS in Reference run 48428914497 and for Windows in Reference runs 48562425375 and 48565477150, so the desktop fails on the notification bar's pinned boxes alone. Reference run 48572840016 (c75d163, 2026-12-10) passed on Linux, Windows, and macOS with no problem and no stale entry ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
+Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). Its accepted differences and the exception below hold the values the hosted runners measured, for Linux and macOS in Reference run 48428914497 and for Windows in Reference runs 48562425375 and 48565477150; which runs pass with them is in the [roadmap](../roadmap.md). Nothing is published, and nothing runs against Beta or Nightly.
 
 ## Context
 

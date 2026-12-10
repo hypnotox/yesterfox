@@ -97,19 +97,36 @@ export interface Use {
   readonly stale: readonly string[];
 }
 
-// What 162.0's restore leaves on Linux and macOS, from the restore reports of
-// each system's job of one Reference run. Values that differ from system to
+// What 162.0's restore leaves on each system, from the restore reports of
+// each system's job of a Reference run. Values that differ from system to
 // system are pinned for each, as the hosted runner measured them: a Linux
 // desktop with other fonts sets the notification bar otherwise (the icon at
 // 116/99 and the button's box 38/26 high there, 2026-12-09).
-// Windows has no entries until its run has measured 162.0.
-const RUN_162 = "Reference run 48428914497 (34f4ad0, 2026-12-10)";
-type Measured = Extract<Platform, "linux" | "darwin">;
-const JOB: Readonly<Record<Measured, string>> = { linux: "Linux", darwin: "macOS" };
-const BOTH: readonly Measured[] = ["linux", "darwin"];
-/** Where in the run a report holds the evidence: the jobs of `systems`. */
-const inRun = (report: string, systems: readonly Measured[] = BOTH) =>
-  `${report} of the ${systems.map((system) => JOB[system]).join(" and ")} restore artifacts of ${RUN_162}`;
+const RUN_LINUX_MACOS = "Reference run 48428914497 (34f4ad0, 2026-12-10)";
+// Windows' restore check stopped in that run. Two later runs, of 34f4ad0's
+// generator and check with Windows' browser profiles moved off drive C:,
+// reported the same differences, elements, and values.
+const RUN_WINDOWS = "Reference runs 48562425375 (0cf6a64) and 48565477150 (edf00f1), 2026-12-10";
+const RUN_OF: Readonly<Record<Platform, string>> = {
+  linux: RUN_LINUX_MACOS,
+  darwin: RUN_LINUX_MACOS,
+  win32: RUN_WINDOWS,
+};
+const JOB: Readonly<Record<Platform, string>> = {
+  linux: "Linux",
+  darwin: "macOS",
+  win32: "Windows",
+};
+const EVERY_SYSTEM: readonly Platform[] = ["linux", "darwin", "win32"];
+/** Where a report holds the evidence: the jobs of `systems`, grouped by the run each was read from. */
+const inRun = (report: string, systems: readonly Platform[] = EVERY_SYSTEM) => {
+  const runs = [...new Set(systems.map((system) => RUN_OF[system]))];
+  const jobs = runs.map((run) => {
+    const names = systems.filter((system) => RUN_OF[system] === run).map((system) => JOB[system]);
+    return `the ${names.join(" and ")} restore artifacts of ${run}`;
+  });
+  return `${report} of ${jobs.join(", and of ")}`;
+};
 
 const SPLIT_VIEW = ["splitViewNotification"];
 const NOTIFICATION = "#tabpanel-1/box:1/vbox:1/notification-message:1";
@@ -151,7 +168,7 @@ const pin = (
 ): SplitViewPin => ({ keys, name, proton, restored, states, source });
 
 // Where the icon's box sits, by the rule inside the bar's shadow tree.
-const ICON_PINS: Readonly<Record<Measured, readonly SplitViewPin[]>> = {
+const ICON_PINS: Readonly<Record<Platform, readonly SplitViewPin[]>> = {
   linux: [
     pin(ICON_BOXES, "box.y", "111.5", "99", DEFAULT_DARK),
     pin(ICON_BOXES, "box.y", "98.5", "86", COMPACT),
@@ -160,13 +177,17 @@ const ICON_PINS: Readonly<Record<Measured, readonly SplitViewPin[]>> = {
     pin(ICON_BOXES, "box.y", "103.5", "95.5", DEFAULT_DARK),
     pin(ICON_BOXES, "box.y", "90.5", "82.5", COMPACT),
   ],
+  win32: [
+    pin(ICON_BOXES, "box.y", "104.5", "96", DEFAULT_DARK),
+    pin(ICON_BOXES, "box.y", "91.5", "83", COMPACT),
+  ],
 };
 
 // What follows from the new button's size: the boxes that hold it, and on
 // macOS also the row of the bar's text and buttons, which takes its height.
 const MAC_LABEL_MARGINS =
   "chrome://global/skin/button.css in 161.0 on macOS: `.button-text { margin-inline: 3px 2px }`, the 5 px by which Proton's button is wider, on a label the new button holds in its shadow tree";
-const BUTTON_PINS: Readonly<Record<Measured, readonly SplitViewPin[]>> = {
+const BUTTON_PINS: Readonly<Record<Platform, readonly SplitViewPin[]>> = {
   linux: [
     pin(BUTTON_SPANS, "height", "36px", "24px", EVERY_STATE),
     pin(BUTTON_SPANS, "box.height", "36", "24", EVERY_STATE),
@@ -185,11 +206,17 @@ const BUTTON_PINS: Readonly<Record<Measured, readonly SplitViewPin[]>> = {
     pin(BUTTON_ROW, "box.y", "97", "98.5", DEFAULT_DARK),
     pin(BUTTON_ROW, "box.y", "84", "85.5", COMPACT),
   ],
+  win32: [
+    pin(BUTTON_SPANS, "height", "30px", "24px", EVERY_STATE),
+    pin(BUTTON_SPANS, "box.height", "30", "24", EVERY_STATE),
+    pin(BUTTON_SPANS, "box.y", "97.5", "100.5", DEFAULT_DARK),
+    pin(BUTTON_SPANS, "box.y", "84.5", "87.5", COMPACT),
+  ],
 };
 
 /** A `notRestored` entry in split view, for 162.0, on `systems`, with its values pinned. */
 const inSplitView = (
-  systems: readonly Measured[],
+  systems: readonly Platform[],
   key: string,
   name: string,
   values: Pinned,
@@ -211,12 +238,12 @@ const inSplitView = (
 
 /** One entry for each key of each pin, on the one system that measured it. */
 const pinnedOn = (
-  pins: Readonly<Record<Measured, readonly SplitViewPin[]>>,
+  pins: Readonly<Record<Platform, readonly SplitViewPin[]>>,
   what: string,
   reason: string,
   source?: string,
 ): Accepted[] =>
-  BOTH.flatMap((system) =>
+  EVERY_SYSTEM.flatMap((system) =>
     pins[system].flatMap(({ keys, name, proton, restored, states, source: own }) =>
       keys.map((key) =>
         inSplitView(
@@ -254,7 +281,7 @@ const BUTTON_RESTORES = [
   "padding-right",
 ];
 const addedButton = (
-  systems: readonly Measured[],
+  systems: readonly Platform[],
   restores: readonly string[],
   evidence: string,
 ): Accepted => ({
@@ -276,7 +303,7 @@ export const ACCEPTED: readonly Accepted[] = [
   // The notification bar's icon, by the rule inside its shadow tree; its
   // box sits higher in the default and dark states than in compact.
   inSplitView(
-    BOTH,
+    EVERY_SYSTEM,
     NOTIFICATION_ICON,
     "align-self",
     { proton: "auto", restored: "flex-start" },
@@ -295,7 +322,7 @@ export const ACCEPTED: readonly Accepted[] = [
   {
     kind: "gone",
     keys: [`${NOTIFICATION}/span:1/button:1`],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     scenes: SPLIT_VIEW,
     what: NOTIFICATION_BUTTON_WHAT,
@@ -310,14 +337,14 @@ export const ACCEPTED: readonly Accepted[] = [
       ["linux"],
     ),
   ),
-  // On macOS the restore also puts Proton's text colour back on the root
-  // element, which the new button inherits.
+  // On macOS and Windows the restore also puts Proton's text colour back on
+  // the root element, which the new button inherits.
   addedButton(
-    ["darwin"],
+    ["darwin", "win32"],
     [...BUTTON_RESTORES, "color"],
     inRun(
-      "structure-splitViewNotification-*.json (restoredOnAdded: radius 24 px to 8 px, padding 8.25 px to 11 px, a fill instead of a border, and the inherited text colour rgb(22, 20, 35) to Proton's rgb(21, 20, 26) in the default and compact states)",
-      ["darwin"],
+      "structure-splitViewNotification-*.json (restoredOnAdded: radius 24 px to 8 px, padding 8.25 px to 11 px on macOS and 9 px to 12 px on Windows, a fill instead of a border, and the inherited text colour rgb(22, 20, 35) to Proton's rgb(21, 20, 26) in the default and compact states)",
+      ["darwin", "win32"],
     ),
   ),
   ...pinnedOn(BUTTON_PINS, NOTIFICATION_BUTTON_WHAT, NOTIFICATION_BUTTON_REASON),
@@ -328,7 +355,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#tabpanel-1/box:1/stack:1/split-view-footer:1",
       "#tabpanel-2/box:1/stack:1/split-view-footer:1",
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     scenes: SPLIT_VIEW,
     what: "In split view, the bar with a page's address at the foot of the page is Firefox 162.0's new one.",
@@ -353,7 +380,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "left",
       "right",
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     scenes: SPLIT_VIEW,
     what: "In split view, the bar with a page's address at the foot of the page is Firefox 162.0's new one.",
@@ -372,7 +399,7 @@ export const ACCEPTED: readonly Accepted[] = [
         (colour) => `#tab-group-editor-swatch-${colour}`,
       ),
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "The colour swatches of the tab group editor are Firefox 162.0's new ones.",
     reason:
@@ -382,7 +409,7 @@ export const ACCEPTED: readonly Accepted[] = [
   {
     kind: "added",
     keys: ["#tab-group-editor-swatches-placeholder"],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "The colour swatches of the tab group editor are Firefox 162.0's new ones.",
     reason:
@@ -397,7 +424,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#downloadsPanel-privateBrowsing/moz-button-group:1/button:1",
       "#downloadsPanel-privateBrowsing/moz-button-group:1/button:2",
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox 162.0's new buttons.",
     reason:
@@ -412,7 +439,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#downloadsPanel-privateBrowsing-deleteButton",
       "#downloadsPanel-privateBrowsing-acceptButton",
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox 162.0's new buttons.",
     reason:
@@ -426,7 +453,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#sidebar-history-context-delete-card",
       "#sidebar-history-context-forget-card-site",
     ],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "Menu items that Firefox 162.0 adds are there: one in the View menu's list of sidebars, and two in the context menu of the history sidebar.",
     reason:
@@ -448,7 +475,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "notRestored",
     key: "chrome://global/skin/icons/pdf.svg",
     names: ["drawing"],
-    systems: BOTH,
+    systems: EVERY_SYSTEM,
     versions: ["162.0"],
     what: "The icon of a PDF file is Firefox 162.0's new drawing.",
     reason:

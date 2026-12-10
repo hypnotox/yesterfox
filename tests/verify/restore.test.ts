@@ -17,8 +17,7 @@ describe("UNSEEN", () => {
   // The owner allowed exactly this one exception on 2026-12-09, and on
   // 2026-12-10 extended it to each system's own measured value; it is never
   // published, so a row added or widened here is a change to the owner's
-  // decision, not a fix of a failing check. Windows has no row until its run
-  // has measured the box.
+  // decision, not a fix of a failing check.
   it("is exactly the owner's one exception, with each system's own value", () => {
     expect(
       UNSEEN.map(({ key, name, values, systems, versions }) => ({
@@ -41,6 +40,13 @@ describe("UNSEEN", () => {
         name: "padding-left",
         values: { proton: "0px", restored: "5.5px" },
         systems: ["darwin"],
+        versions: ["162.0"],
+      },
+      {
+        key: "#sidebar-box",
+        name: "padding-left",
+        values: { proton: "0px", restored: "6px" },
+        systems: ["win32"],
         versions: ["162.0"],
       },
     ]);

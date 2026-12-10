@@ -122,8 +122,8 @@ export interface Unseen {
   readonly evidence: string;
 }
 
-// The hidden box's padding on each system, as 162.0's `--space-small` gives
-// it there; Windows gets a row once its run has measured the box.
+// The hidden box's padding on each system, as 162.0's `--space-small`
+// (0.5rem) gives it there.
 const SIDEBAR_BOX_REASON =
   "161 sets the hidden box's padding by script only while the box is shown, and the restore's fill states 162.0's `#sidebar-container[hidden] ~ #sidebar-box { padding-inline-start: var(--space-small) }`, which the open box needs; only `display: none` tells the two apart, which a stylesheet's selector cannot see.";
 const SIDEBAR_BOX_SOURCE = "chrome://browser/skin/sidebar.css:37-39 in 162.0";
@@ -148,6 +148,15 @@ export const UNSEEN: readonly Unseen[] = [
     versions: ["162.0"],
     reason: SIDEBAR_BOX_REASON,
     evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of the macOS job of Reference run 48428914497 (34f4ad0, 2026-12-10)`,
+  },
+  {
+    key: "#sidebar-box",
+    name: "padding-left",
+    values: { proton: "0px", restored: "6px" },
+    systems: ["win32"],
+    versions: ["162.0"],
+    reason: SIDEBAR_BOX_REASON,
+    evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of the Windows jobs of Reference runs 48562425375 (0cf6a64) and 48565477150 (edf00f1), 2026-12-10`,
   },
 ];
 

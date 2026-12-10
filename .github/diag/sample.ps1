@@ -14,7 +14,9 @@ $counters = @(
   '\PhysicalDisk(*)\Disk Write Bytes/sec',
   '\Process(*)\IO Read Bytes/sec',
   '\Process(*)\IO Write Bytes/sec',
-  '\Process(*)\% Processor Time'
+  '\Process(*)\% Processor Time',
+  '\Process(*)\Page Faults/sec',
+  '\Process(*)\ID Process'
 )
 while ($true) {
   $now = (Get-Date).ToUniversalTime().ToString("HH:mm:ss.fff")
@@ -28,9 +30,11 @@ while ($true) {
     if ($path -like 'process(*') {
       if ($c.InstanceName -eq '_total' -or $c.InstanceName -eq 'idle') { continue }
       $name = $c.InstanceName
-      if (-not $procs.ContainsKey($name)) { $procs[$name] = @(0, 0, 0) }
+      if (-not $procs.ContainsKey($name)) { $procs[$name] = @(0, 0, 0, 0, 0) }
       if ($path -like '*io read bytes*') { $procs[$name][0] = $v }
       elseif ($path -like '*io write bytes*') { $procs[$name][1] = $v }
+      elseif ($path -like '*page faults*') { $procs[$name][3] = $v }
+      elseif ($path -like '*id process*') { $procs[$name][4] = $v }
       else { $procs[$name][2] = $v }
     } elseif ($path -like 'physicaldisk(*') {
       if ($c.InstanceName -eq '_total') { continue }
@@ -39,8 +43,8 @@ while ($true) {
       $sys += "{0}={1:N0}" -f ($path -replace '^.*\\', '' -replace '[^a-z]', ''), $v
     }
   }
-  $busy = $procs.GetEnumerator() | Where-Object { ($_.Value[0] + $_.Value[1]) -gt 1MB -or $_.Value[2] -gt 20 } |
-    Sort-Object { -($_.Value[0] + $_.Value[1]) } | Select-Object -First 8 |
-    ForEach-Object { "{0}:r{1:N1}:w{2:N1}:c{3:N0}" -f $_.Key, ($_.Value[0] / 1MB), ($_.Value[1] / 1MB), $_.Value[2] }
+  $busy = $procs.GetEnumerator() | Where-Object { ($_.Value[0] + $_.Value[1]) -gt 1MB -or $_.Value[2] -gt 20 -or $_.Value[3] -gt 500 } |
+    Sort-Object { -($_.Value[0] + $_.Value[1]) } | Select-Object -First 10 |
+    ForEach-Object { "{0}/{5}:r{1:N1}:w{2:N1}:c{3:N0}:f{4:N0}" -f $_.Key, ($_.Value[0] / 1MB), ($_.Value[1] / 1MB), $_.Value[2], $_.Value[3], $_.Value[4] }
   Add-Content -Path $Out -Value ("{0} {1} | {2} | {3}" -f $now, ($sys -join ' '), ($disk -join ' '), ($busy -join ' '))
 }

@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rep: [1, 2, 3, 4]
+        rep: [1, 2, 3, 4, 5, 6]
     runs-on: windows-2025
     timeout-minutes: 45
     env:
@@ -66,18 +66,18 @@ jobs:
         shell: pwsh
         run: |
           Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/sample.ps1","-Out","$PWD/out/diag/samples.txt" -WindowStyle Hidden
-          Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/load.ps1","-Out","$PWD/out/diag/load.txt" -WindowStyle Hidden
       - name: Generate and verify the restore
-        # Reps 3 and 4 keep the browsers' profiles on D:, off the loaded C:.
+        # Reps 4 to 6 keep the browsers' profiles on D:.
         shell: pwsh
         run: |
-          if (${{ matrix.rep }} -ge 3) { $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP }
+          if (${{ matrix.rep }} -ge 4) { $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP }
           node -e "console.log('tmpdir', require('os').tmpdir())"
           npm run verify:restore
       - name: Describe the services
         if: always()
         shell: pwsh
         run: |
+          tasklist /svc | Out-File -Encoding utf8 -Width 300 out/diag/tasklist.txt
           & {
             Get-MpComputerStatus | Select-Object AntivirusSignatureLastUpdated, AntivirusSignatureVersion, AMEngineVersion, AMServiceEnabled | Format-List
             Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 80 -ErrorAction SilentlyContinue | Format-Table @{n='Time';e={$_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')}}, Id, @{n='Message';e={($_.Message -split "`n")[0]}} -AutoSize

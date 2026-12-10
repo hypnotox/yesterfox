@@ -3,8 +3,11 @@
 // them, and checks it in each scene and state and on the icons: the target
 // with the restore against Proton, the reference build with Nova off, and
 // the reference build with the restore against itself, which must be the
-// same (docs/decisions/later-targets.md). Everything about the target goes
-// to target-<version>/, whose summary says whether it passed.
+// same (docs/decisions/later-targets.md). It also builds the restore in
+// parts, which the site joins as a visitor chooses, and checks every
+// combination the site can serve, and how fast each is
+// (docs/decisions/selectable-parts.md). Everything about the target goes to
+// target-<version>/, whose summary says whether it passed.
 
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -26,11 +29,41 @@ import { installBuild } from "./firefox/install.ts";
 import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
-import { deriveRestore, probeBuild, probeTarget } from "./generate/derive.ts";
+import { AREA_PROPERTY } from "./generate/areas.ts";
+import {
+  deriveParts,
+  deriveRestore,
+  probeBuild,
+  probeTarget,
+  propertySubjects,
+} from "./generate/derive.ts";
 import { deriveIconRestore, nameOf, withTargetUrls } from "./generate/icons.ts";
+import {
+  checkDeadPremise,
+  checkRoots,
+  locateSubjects,
+  placeSubjects,
+  rootCounts,
+} from "./generate/locate.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
-import { CHOICES, type ChoiceId, sheetsOf } from "./restore/choices.ts";
-import { type Restore, writeRestore } from "./restore/restore.ts";
+import {
+  AREA_IDS,
+  CHOICES,
+  CHROME_PARTS,
+  type ChoiceId,
+  type ChromePartId,
+  SELECTABLE,
+  sheetsOf,
+} from "./restore/choices.ts";
+import {
+  checkPartFiles,
+  type JoinedSelection,
+  joinSelection,
+  type PartFile,
+  partFile,
+  type Restore,
+  writeRestore,
+} from "./restore/restore.ts";
 import {
   ACCEPTED,
   type AcceptedKind,
@@ -54,9 +87,19 @@ import {
   urlsNamedIn,
 } from "./verify/icons.ts";
 import { checkLoaded, loadedUserChrome } from "./verify/loaded.ts";
+import {
+  ALL_AREAS,
+  capturePartBatches,
+  everyMix,
+  keyOf,
+  partsJudge,
+  partsSample,
+  writeSelection,
+} from "./verify/part-batches.ts";
 import { KNOWN, staleRenames } from "./verify/renames.ts";
-import { RESTORED_IN, staleUnseen, UNSEEN, type Unseen } from "./verify/restore.ts";
+import { RESTORED_IN, staleUnseen, UNSEEN, type Unseen, unseenOn } from "./verify/restore.ts";
 import { STATES, statesIn } from "./verify/states.ts";
+import { assessTiming, sizeLimits, timedAllButOne, timeVariants } from "./verify/timing.ts";
 
 const root = join(import.meta.dirname, "..");
 const platform = currentPlatform();
@@ -107,6 +150,10 @@ const userChromeFile = join(restore.dir, "userChrome.css");
 const userContentFile = join(restore.dir, "userContent.css");
 const written = await readFile(userChromeFile, "utf8");
 const writtenContent = await readFile(userContentFile, "utf8");
+// What every capture of a window records beside the standard properties:
+// the tokens, and the area the head of the parts names, empty without it,
+// so that the captures of the parts compare with those of the whole restore.
+const recorded = [...derived.tokens, AREA_PROPERTY];
 const summary: Record<string, unknown> = {
   platform,
   version: targetVersion,
@@ -123,6 +170,101 @@ const summary: Record<string, unknown> = {
   declarationsNotCarriedOver: properties.unsupported.length,
   declarationsThatLeaveTheirElementsAlone: properties.leftAlone.length,
 };
+
+// The restore in parts. The locate pass finds where in the target the
+// subjects of the property part are, which holds each area's part to the
+// subjects of its area: the pruning policy P2s, without the widening for
+// customization (docs/decisions/selectable-parts.md#pruning).
+const policy = { name: "P2s", dropDead: true, customizable: false } as const;
+// Rounds of timing; each times the whole restore and two joins once.
+const TIMED_ROUNDS = 5;
+const located = await locateSubjects(targetBinary, platform, targetPin, propertySubjects(probe));
+const roots = rootCounts(located);
+problems.push(
+  ...[...checkRoots(roots), ...checkDeadPremise(located)].map(
+    (problem) => `parts, locating: ${problem}`,
+  ),
+);
+const placed = placeSubjects(located, policy);
+await writeFile(
+  join(targetDir, "located.json"),
+  JSON.stringify({
+    policy,
+    roots,
+    placed: [...placed.placed],
+    unplaced: [...placed.unplaced],
+    dead: [...placed.dead],
+  }),
+);
+const parts = deriveParts(probe, placed);
+// The whole restore's token part, which the base must be (R0).
+const tokenPart = derived.sheets.chrome[0]?.css ?? "";
+problems.push(
+  ...checkPartFiles(
+    {
+      head: parts.head.text,
+      bodies: Object.fromEntries(CHROME_PARTS.map((id) => [id, parts.bodies[id].text])) as Record<
+        ChromePartId,
+        string
+      >,
+    },
+    tokenPart,
+  ).map((problem) => `parts, files: ${problem}`),
+);
+if (tokenPart === "" || !written.includes(tokenPart)) {
+  problems.push("parts, files: the whole restore's userChrome.css does not hold its token part.");
+}
+const partsDir = join(targetDir, "parts");
+await mkdir(partsDir, { recursive: true });
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const measured = (text: string) => ({ sha256: sha256(text), bytes: Buffer.byteLength(text) });
+const partEntry = async (id: ChromePartId | "head", file: PartFile) => {
+  await writeFile(join(partsDir, partFile(id)), file.text);
+  return { file: partFile(id), ...measured(file.text), marker: file.marker };
+};
+const partFiles = {
+  order: SELECTABLE.map((part) => part.id),
+  head: await partEntry("head", parts.head),
+  files: Object.fromEntries(
+    await Promise.all(
+      CHROME_PARTS.map(async (id) => [id, await partEntry(id, parts.bodies[id])] as const),
+    ),
+  ),
+  // Of the whole restore's own token part, so that the base can be held to
+  // it without being compared with itself.
+  tokenPart: measured(tokenPart),
+};
+await writeFile(join(partsDir, "parts.json"), JSON.stringify(partFiles, null, 2));
+// Every userChrome.css joined from the parts that the check installs: the
+// base alone and every mix of areas, every area included. They are deleted
+// once checked and timed; the site joins its own from the part files.
+const combosDir = join(outDir, "combos");
+const joins = new Map<string, JoinedSelection>();
+const selections = new Map<string, Restore>();
+for (const mix of everyMix()) {
+  const key = keyOf(mix);
+  const joined = joinSelection(
+    parts.head,
+    Object.fromEntries(
+      ["colours" as const, ...mix].map((id) => [id, parts.bodies[id]] as const),
+    ) as Partial<Record<ChromePartId, PartFile>>,
+  );
+  joins.set(key, joined);
+  selections.set(key, await writeSelection(combosDir, key, joined));
+}
+const allButOne = Object.fromEntries(
+  AREA_IDS.map((left) => {
+    const key = keyOf(AREA_IDS.filter((id) => id !== left));
+    return [key, Buffer.byteLength(joins.get(key)?.text ?? "")] as const;
+  }),
+);
+const sizes = sizeLimits(
+  Object.fromEntries(
+    [partFiles.head, ...Object.values(partFiles.files)].map((entry) => [entry.file, entry.bytes]),
+  ),
+  allButOne,
+);
+problems.push(...sizes.problems.map((problem) => `parts, sizes: ${problem}`));
 
 // The stylesheet as the target loads it, against the target's longhands. The
 // reference build is not asked: what it cannot read is inert there, which is
@@ -431,6 +573,13 @@ const isTarget = (capture: Capture) => {
 // The target's window in each scene's default state, without the whole
 // restore and with it, which the choices of one part are judged against.
 const wholeWindows = new Map<string, WholeWindow>();
+// The target's captures in the states that the parts are judged in, and
+// Proton in the idle window, on which the base alone must change nothing.
+const sampled = partsSample();
+const partsStates = new Set(sampled.map((each) => `${each.scene}/${each.state}`));
+const wholeForParts = new Map<string, { target: Capture; whole: Capture }>();
+let protonIdle: Capture | undefined;
+const fullStates: string[] = [];
 const settledSlowest = (captures: readonly Capture[]) =>
   captures
     .map((each) => each.settled)
@@ -450,7 +599,7 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
         build,
         platform,
         { ...state, nova, ...(scene ? { scene } : {}), ...(restored ? { restore } : {}) },
-        derived.tokens,
+        recorded,
         BUILT_DIFFERENTLY.join(", "),
         shot(variant),
       );
@@ -467,6 +616,10 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
     isTarget(target);
     isTarget(targetRestored);
     if (stateName === "default") wholeWindows.set(sceneName, { target, restored: targetRestored });
+    const named = `${sceneName}/${stateName}`;
+    fullStates.push(named);
+    if (partsStates.has(named)) wholeForParts.set(named, { target, whole: targetRestored });
+    if (named === "idle/default") protonIdle = proton;
     const where = `${sceneName}, ${stateName}`;
     // Once per job, the output of a browser that passed, to compare with that
     // of one that failed: of the first capture after the icons, where four
@@ -544,7 +697,7 @@ for (let first = 0; first < sceneNames.length; first += 2) {
       targetBinary,
       platform,
       { ...defaultState, nova: true, ...(scene ? { scene } : {}), restore: choice },
-      derived.tokens,
+      recorded,
       BUILT_DIFFERENTLY.join(", "),
     );
   };
@@ -584,7 +737,6 @@ await writeFile(
   ),
 );
 // Each choice as the site ships it, and how much of it was judged.
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const sheet = async (file: string) => {
   const text = await readFile(file, "utf8");
   return { sha256: sha256(text), bytes: Buffer.byteLength(text) };
@@ -615,6 +767,107 @@ summary.choices = Object.fromEntries(
     }),
   ),
 );
+
+// The restore in parts, in batches of four browsers after the whole
+// restore's check, whose captures of the target every combination is judged
+// against, each as it comes (src/verify/part-batches.ts).
+if (!protonIdle) throw new Error("No capture of Proton in the idle window to judge the base on.");
+const allJoined = joins.get(ALL_AREAS);
+if (!allJoined) throw new Error("Every part was not joined.");
+const judge = partsJudge({
+  whole: wholeForParts,
+  allJoined,
+  longhands: probe.target.sheets.longhands,
+  reference: {
+    version: pin.version,
+    proton: protonIdle,
+    unseen: unseenOn(UNSEEN, platform, targetVersion),
+  },
+});
+await capturePartBatches(
+  {
+    platform,
+    binaries: { target: targetBinary, reference: binary },
+    selections,
+    alsoRecord: recorded,
+    mark: BUILT_DIFFERENTLY.join(", "),
+    shotsDir,
+    isBuild: (capture, on) =>
+      on === "target" ? isTarget(capture) : isOf(capture, pin.version, "The reference build"),
+  },
+  sampled,
+  judge,
+);
+const partsResult = judge.finish();
+problems.push(...partsResult.problems);
+for (const [name, report] of Object.entries(partsResult.states)) {
+  await writeFile(
+    join(targetDir, `parts-${name.replace("/", "-")}.json`),
+    JSON.stringify(report, null, 1),
+  );
+}
+
+// How much slower the parts are than the whole restore, one browser at a
+// time once every check is done: the whole restore, with the same
+// userContent.css without rules as the parts, against the two largest joins
+// that leave one area out, which hold every part between them.
+const timedRounds = await timeVariants(
+  targetBinary,
+  platform,
+  [
+    { name: "whole", restore: restores.look },
+    ...timedAllButOne(allButOne).map((key) => {
+      const timed = selections.get(key);
+      if (!timed) throw new Error(`The join ${key} was not written.`);
+      return { name: key, restore: timed };
+    }),
+  ],
+  TIMED_ROUNDS,
+);
+const timing = assessTiming(timedRounds, "whole");
+problems.push(...timing.problems.map((problem) => `parts, timing: ${problem}`));
+await writeFile(
+  join(targetDir, "timing.json"),
+  JSON.stringify({ rounds: timedRounds, ...timing, sizes }, null, 1),
+);
+await rm(combosDir, { recursive: true, force: true });
+
+const joinedSheet = (key: string) => measured(joins.get(key)?.text ?? "");
+summary.parts = {
+  ...partFiles,
+  // Every userChrome.css the site can serve, by key, and the states it was
+  // judged in: the whole restore's for every area, which the full check
+  // judges in every state, the sheet without rules for the icons alone,
+  // and the joins of the others.
+  checked: [
+    ...Object.entries(partsResult.checked).map(([key, states]) => ({
+      key,
+      userChrome: joinedSheet(key),
+      states,
+    })),
+    { key: ALL_AREAS, userChrome: measured(written), states: fullStates },
+    {
+      key: "icons",
+      userChrome: measured(await readFile(join(restores.icons.dir, "userChrome.css"), "utf8")),
+      states: Object.keys(SCENES).map((scene) => `${scene}/default`),
+    },
+  ],
+  allJoined: { userChrome: joinedSheet(ALL_AREAS), states: partsResult.allJoined },
+  policy: { name: policy.name, customizable: policy.customizable },
+  limits: {
+    ...timing.worst,
+    L5: { largestPart: sizes.largestPart, worstAllButOne: sizes.worstAllButOne },
+  },
+  coloursShare: partsResult.coloursShare,
+  owned: partsResult.owned,
+  located: {
+    subjects: located.subjects.length,
+    placed: placed.placed.size,
+    unplaced: placed.unplaced.size,
+    dead: placed.dead.size,
+    parts: parts.stats,
+  },
+};
 
 // The stale rules: an accepted difference, an exception no user sees, and a
 // rename that took nothing in any scene or state no longer say what is true.

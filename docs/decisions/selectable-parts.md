@@ -48,7 +48,7 @@ Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area))
 | L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB | largest part 1.25 MB, worst all-but-one 4.41 MB |
 
 - **Locating the rules:** the property part's 3,721 subjects were located in the target in the four scenes. 907 match no element and stayed in every part; 238 were found only under the URL bar's results list, which the restore leaves to Nova. The locate pass as built, with the roots below, gives 930 and 218 on Linux, 209 of the 930 dead.
-- **The base alone is most of the restore.** In the idle window it gives Proton's value for 1,081 of the 1,577 standard cells the whole restore changes (69%); 493 keep Nova's value and 3 take a value neither has. Of the layout cells, 131 reach Proton, 77 keep Nova, and 55 on 25 elements land between the two: the tab is 34 px high, against Nova's 30 and Proton's 36.
+- **The base alone is most of the restore.** In the idle window it gives Proton's value for 1,081 of the 1,577 standard cells the whole restore changes (69%); 493 keep Nova's value and 3 take a value neither has. Measured on all three systems before the build (layout aside), it gives 68.5% on Linux (39.9% of colours, 86.3% of other values) and 99.2% on Windows and macOS (99.9% of colours, 88.3% of other values): there the tokens also change Nova's default text colour and `accent-color`, which about 1,200 to 1,700 elements per colour property inherit, so the whole restore changes 17,562 and 18,592 cells instead of Linux's 1,577. A share for users is true only per system or as that range with its reason. Of the layout cells, 131 reach Proton, 77 keep Nova, and 55 on 25 elements land between the two: the tab is 34 px high, against Nova's 30 and Proton's 36.
 - **What the base leaves:** an unticked area keeps Nova's layout under Proton's colours, corners, and spacings, so it looks like neither design; and some of its text, border, and fill colours stay unlike Proton's, because they come from property rules, not tokens. In screenshots the base alone looked close to the whole restore in the idle window, and the open sidebar read as Nova's in Proton's colours.
 - **What the spike left thin:** L2's margin, and Windows and macOS, which it did not measure. The design below measures both before the parts are built.
 
@@ -83,6 +83,21 @@ An area keeps the subjects located in it. Subjects located nowhere stay in every
 - **Otherwise the owner chooses:** routing the subjects located nowhere to one area, raising the limit, or fewer areas.
 
 The target is that L2 and L3 of the worst all-but-one stay at most 1.8 times the whole restore on all three systems, a margin below the 2.0 limit.
+
+**Chosen: P2s**, by that rule, from a run that was never merged (Reference run 48644344840, two attempts, 162.0, 2026-12-10), with the medians of five paired rounds of the worst all-but-one:
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| L2 | 1.60 and 1.66 | 1.58 and 1.58 | 1.65 and 1.44 |
+| L3 | 1.06 and 1.08 | 1.02 and 1.00 | 1.09 and 1.43 |
+| L4 | 1.16 and 1.13 | 1.15 and 1.14 | 1.22 and 1.18 |
+| L5, largest part and worst all-but-one | 1.09 and 3.84 MB | 1.09 and 3.82 MB | 1.07 and 3.79 MB |
+
+- **P2s is P2 byte for byte at 162.0** on all three systems. The one unlocated shadow-tree subject, `:is(moz-checkbox, moz-toggle, login-doorhanger-username-field, moz-input-password):is(:state(disabled))`, is written only in a block for the document, so there is nothing to gate. Spike 2's P1 had 7 gated blocks and an L3 of 2.00 to 2.11 on Linux.
+- **macOS is noisy:** its per-round L2 ranged from 1.05 to 2.05 within one attempt, and the whole restore's restyle took 24.9 ms in one attempt and 42.9 ms in the other.
+- **No owner question arose.** Neither the routing of unlocated subjects nor the inherited text values on the root were needed: the rules for ticked and unticked areas passed in the idle window on all three systems, with no cell on `font`, `color`, or the address bar's font size.
+- **No widening for customization** (the agent's, by the rule fixed in the plan: take it only if its L2 on Linux is at most 1.8 and within 0.05 of P2s). Keeping every subject found in a customization target in every area that has one grows the tabs' part from 1,478 to 1,662 subjects, the window's from 1,631 to 1,956, and the menus' from 2,109 to 2,643, and the two largest all-but-one to 4.39 and 4.38 MB. Timed in the same seven rounds on a Linux desktop (2026-12-10), L2 was 1.92 and 1.96 widened against 1.75 and 1.80 without, so it is not taken. A widget moved into another area may therefore keep Nova's shapes there under a partial selection, which the site says.
+- **What the pipeline builds** on Linux 162.0: 2,791 of 3,721 subjects placed, 930 found nowhere, 209 of them dead; the areas keep 1,120 (sidebar) to 2,109 (menus) subjects, and no part has a gated block.
 
 ### The checks
 
@@ -223,8 +238,6 @@ What the costs come from:
 
 ## Open
 
-- **Windows and macOS are unmeasured for the area parts.** Before the pipeline is built, a run that is never merged measures L2 to L5 and the rules for ticked and unticked areas on all three systems, and so chooses the pruning policy.
-- **What the base carries (owner decides, only if that run shows a need).** If ticked areas fail on Windows or macOS through inherited text values, such as `font` and `color` on the root or the address bar's font size, the base could also carry Proton's inherited text rules on the ancestors of the area roots. The owner defined the base as the token part, so widening it is theirs; restating those values at each area root instead is the agent's choice.
 - **"Proton icons" covers only drawings inside files.** Where Nova names another file than Proton through a `url()` in a chrome rule, `userChrome.css` brings Proton's file back, and the icons alone keep 162.0's choice there. The site says so beside the checkboxes.
 - **The "not restorable" list describes the whole restore.** For example, "icons that Nova redrew are Proton's again" is untrue without the icons. The site says so beside the checkboxes instead of changing the list.
 - **A stored zip is larger** than a deflated one: about 3.1 MB for the look on Linux, against about 0.28 MB for the deflated zip of the whole restore. The browser assembles it locally; what it fetches is the stylesheets and the licence.

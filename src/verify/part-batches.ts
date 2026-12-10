@@ -1,0 +1,432 @@
+// The check of the restore in parts in the target (the design of the area
+// parts in docs/decisions/selectable-parts.md): which combinations of the
+// base and the areas are captured in which states, in what order, and how
+// each capture is judged as it comes, by the rules of `src/verify/parts.ts`
+// and `src/verify/containment.ts`. The pipeline (`src/verify-restore.ts`)
+// writes the sheets, captures the whole restore, and times the parts.
+
+import { createHash } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { captureWindow } from "../capture/capture.ts";
+import type { Capture } from "../capture/model.ts";
+import { withoutOwn } from "../compare/compare.ts";
+import type { Platform } from "../firefox/pins.ts";
+import { SCENES } from "../firefox/scenes.ts";
+import { allEnded } from "../firefox/session.ts";
+import { AREA_IDS, type AreaId, CHROME_PARTS } from "../restore/choices.ts";
+import {
+  AREA_PROPERTY,
+  assembleStylesheets,
+  type JoinedSelection,
+  type Restore,
+} from "../restore/restore.ts";
+import { askJoined, assessContainment, type JoinedAnswers } from "./containment.ts";
+import { checkLoaded } from "./loaded.ts";
+import {
+  assessAll,
+  assessCombination,
+  type ColoursShare,
+  coloursShare,
+  type ExcuseGate,
+  type PartsOwnReport,
+  partsOwn,
+  type StateEvidence,
+} from "./parts.ts";
+import { assessNoOp, type Unseen } from "./restore.ts";
+import { statesIn } from "./states.ts";
+
+/** The key of the `userChrome.css` of the base and the areas `ticked`: their ids in `CHROME_PARTS`' order, joined with `+`. */
+export function keyOf(ticked: readonly AreaId[]): string {
+  return CHROME_PARTS.filter((id) => id === "colours" || ticked.includes(id)).join("+");
+}
+
+/** The key of every area joined, which the site serves as the whole restore's `userChrome.css`. */
+export const ALL_AREAS = keyOf(AREA_IDS);
+
+/** Every set of areas, none and all included, each in `AREA_IDS`' order: 32 for five areas. */
+export function everyMix(): AreaId[][] {
+  const mixes: AreaId[][] = [];
+  for (let bits = 0; bits < 2 ** AREA_IDS.length; bits++) {
+    mixes.push(AREA_IDS.filter((_, index) => (bits >> index) & 1));
+  }
+  return mixes.sort((a, b) => a.length - b.length || keyOf(a).localeCompare(keyOf(b)));
+}
+
+/** One capture of the sample: a combination of the base and some areas, in one state of one scene. */
+export interface Sampled {
+  readonly ticked: readonly AreaId[];
+  readonly scene: string;
+  readonly state: string;
+  /** The target, or the reference build, on which the base alone must change nothing. */
+  readonly on: "target" | "reference";
+  /** Whether a picture of the window is kept for a person to look at. */
+  readonly picture: boolean;
+}
+
+/** The areas each scene opens beside the idle window's, which are captured there alone. */
+export const SCENE_AREAS: Readonly<Record<string, readonly AreaId[]>> = {
+  urlbarResults: ["urlbar", "window"],
+  splitViewNotification: ["tabs", "window"],
+  sidebarOpen: ["sidebar", "window"],
+};
+
+/** The states other than a scene's default in which the base alone is captured, in the idle window. */
+export const BASE_STATES: readonly string[] = ["compact", "dark", "alpenglow"];
+
+/**
+ * What the check captures, in order (plan §2.4): in the idle window's
+ * default state the base alone and every mix of areas; in each other
+ * scene's default the base alone, every area joined, and the areas the
+ * scene opens, each alone; the base alone in the idle window's other
+ * states; and the base alone on the reference build. In each state the base
+ * alone comes first and every area joined second, since every other
+ * combination is judged against both.
+ */
+export function partsSample(): Sampled[] {
+  const at = (scene: string, state: string, ticked: readonly AreaId[], picture = false) => ({
+    ticked,
+    scene,
+    state,
+    on: "target" as const,
+    picture,
+  });
+  const mixes = everyMix().filter((mix) => mix.length > 0 && mix.length < AREA_IDS.length);
+  const sample: Sampled[] = [
+    at("idle", "default", [], true),
+    at("idle", "default", AREA_IDS),
+    ...mixes.map((mix) => at("idle", "default", mix, mix.length === 1)),
+  ];
+  for (const [scene, areas] of Object.entries(SCENE_AREAS)) {
+    sample.push(
+      at(scene, "default", [], true),
+      at(scene, "default", AREA_IDS),
+      ...areas.map((area) => at(scene, "default", [area])),
+    );
+  }
+  sample.push(...BASE_STATES.map((state) => at("idle", state, [])), {
+    ...at("idle", "default", []),
+    on: "reference",
+  });
+  return sample;
+}
+
+/** `items` in batches of `size`, in order; browsers of one batch run at once. */
+export function batchesOf<T>(items: readonly T[], size: number): T[][] {
+  const batches: T[][] = [];
+  for (let first = 0; first < items.length; first += size) {
+    batches.push(items.slice(first, first + size));
+  }
+  return batches;
+}
+
+/** The name of a state of a scene, as reports and `checked` name it. */
+export const stateName = (scene: string, state: string) => `${scene}/${state}`;
+
+/** What the judge of the parts is given besides the captures of combinations. */
+export interface PartsEvidence {
+  /** The target without a restore and with the whole restore, by `stateName`, from the full check. */
+  readonly whole: ReadonlyMap<string, { readonly target: Capture; readonly whole: Capture }>;
+  /** Every part joined, as captured: its text and the lines of each part (R7, the load check). */
+  readonly allJoined: JoinedSelection;
+  /** For every property name, the longhands a declaration of it sets in the target. */
+  readonly longhands: Readonly<Record<string, readonly string[]>>;
+  /** The reference build without a restore in the idle window's default state, for the No-op. */
+  readonly reference: {
+    readonly version: string;
+    readonly proton: Capture;
+    /** The rows of the unseen exception in effect on this system and target. */
+    readonly unseen: readonly Unseen[];
+  };
+}
+
+/** What one state's captures of combinations came to. */
+export interface StateReport {
+  /** All parts joined (R5, R7, the load check where asked, and how many elements each area has). */
+  allJoined?: {
+    readonly holds: boolean;
+    readonly window: ReturnType<typeof assessAll>["report"];
+    readonly containment: ReturnType<typeof assessContainment>["report"];
+    readonly loaded?: readonly string[];
+    readonly areas: Readonly<Record<string, number>>;
+  };
+  /** Each combination, by key. */
+  readonly combinations: Record<string, ReturnType<typeof assessCombination>["report"]>;
+  /** The No-op of the base alone on the reference build. */
+  noOp?: { readonly differences: number; readonly elementsOnlyOne: number };
+}
+
+/** What the judge holds of one state while its captures come. */
+interface StateRecord {
+  readonly evidence: { target: Capture; whole: Capture; colours?: Capture; joined?: Capture };
+  gate?: ExcuseGate;
+  readonly report: StateReport;
+}
+
+/** The result of every judged capture. */
+export interface PartsResult {
+  readonly problems: readonly string[];
+  /** By `stateName`. */
+  readonly states: Readonly<Record<string, StateReport>>;
+  /**
+   * By key, the states of the target each joined `userChrome.css` was judged
+   * in, every part joined aside, which the site never serves.
+   */
+  readonly checked: Readonly<Record<string, readonly string[]>>;
+  /** The states every part joined was judged in, against the whole restore (R5) and for containment (R7). */
+  readonly allJoined: readonly string[];
+  readonly owned: PartsOwnReport["owned"];
+  /** Of the idle window's default state. */
+  readonly coloursShare: ColoursShare;
+}
+
+/**
+ * Judges the captures of the parts one at a time, in the order of
+ * `partsSample`, holding of each state only what later captures are judged
+ * by: the base alone and every part joined. `add` gives the problems of one
+ * capture, each prefixed `parts <key>, <scene>, <state>:`, and throws if a
+ * combination comes before what it is judged by; `finish` judges what spans
+ * the states (R6, the share of the base) and gives every report.
+ */
+export function partsJudge(evidence: PartsEvidence): {
+  add(sampled: Sampled, capture: Capture & { readonly after?: JoinedAnswers }): string[];
+  finish(): PartsResult;
+} {
+  const records = new Map<string, StateRecord>();
+  const checked: Record<string, string[]> = {};
+  const allJoinedIn: string[] = [];
+  const problems: string[] = [];
+  let share: ColoursShare | undefined;
+
+  const recordOf = (name: string): StateRecord => {
+    const known = records.get(name);
+    if (known) return known;
+    const whole = evidence.whole.get(name);
+    if (!whole) throw new Error(`The full check did not keep the target's captures of ${name}.`);
+    const record = { evidence: { ...whole }, report: { combinations: {} } };
+    records.set(name, record);
+    return record;
+  };
+
+  const noOp = (sampled: Sampled, capture: Capture): string[] => {
+    const { proton, unseen } = evidence.reference;
+    // As the full check's No-op: what is marked as left to Nova in either.
+    const leftToNova = new Set(
+      [proton, capture].flatMap((each) =>
+        each.elements.filter((element) => element.marked).map((element) => element.key),
+      ),
+    );
+    const judged = assessNoOp(withoutOwn(proton), withoutOwn(capture), leftToNova, unseen);
+    const record = recordOf(stateName(sampled.scene, sampled.state));
+    record.report.noOp = {
+      differences: judged.changed.differences.length,
+      elementsOnlyOne:
+        judged.changed.elementsOnlyInA.length + judged.changed.elementsOnlyInB.length,
+    };
+    return [...judged.problems];
+  };
+
+  const allJoined = (
+    name: string,
+    record: StateRecord,
+    capture: Capture & { readonly after?: JoinedAnswers },
+  ): string[] => {
+    const { colours } = record.evidence;
+    if (!colours) throw new Error(`Every part joined in ${name} came before the base alone.`);
+    if (!capture.after)
+      throw new Error(`Every part joined in ${name} was captured without asking for its rules.`);
+    record.evidence.joined = capture;
+    const state = record.evidence as StateEvidence;
+    const all = assessAll(state);
+    const containment = assessContainment(capture, capture.after.rules, evidence.allJoined.ranges);
+    // Once, where the window holds the most of what every part loads.
+    const loaded =
+      name === stateName("idle", "default")
+        ? checkLoaded(evidence.allJoined.text, capture.after.loaded, evidence.longhands)
+        : undefined;
+    record.gate = {
+      allJoinedHolds: all.holds,
+      containmentHolds: containment.problems.length === 0,
+    };
+    record.report.allJoined = {
+      holds: all.holds,
+      window: all.report,
+      containment: containment.report,
+      ...(loaded ? { loaded } : {}),
+      areas: census(capture),
+    };
+    return [
+      ...all.problems,
+      ...containment.problems,
+      ...(loaded ?? []).map((problem) => `loaded: ${problem}`),
+    ];
+  };
+
+  return {
+    add(sampled, capture) {
+      const key = keyOf(sampled.ticked);
+      const where = stateName(sampled.scene, sampled.state);
+      let found: string[];
+      if (sampled.on === "reference") {
+        if (sampled.ticked.length > 0)
+          throw new Error("Only the base alone is judged on the reference build.");
+        found = noOp(sampled, capture);
+        const prefixed = found.map(
+          (problem) =>
+            `parts ${key}, ${sampled.scene}, ${sampled.state} on ${evidence.reference.version}: ${problem}`,
+        );
+        problems.push(...prefixed);
+        return prefixed;
+      }
+      const record = recordOf(where);
+      if (sampled.ticked.length === 0) {
+        record.evidence.colours = capture;
+        found = [];
+        if (where === stateName("idle", "default"))
+          share = coloursShare(record.evidence as StateEvidence);
+      } else if (sampled.ticked.length === AREA_IDS.length) {
+        found = allJoined(where, record, capture);
+      } else if (!record.evidence.colours || !record.gate) {
+        throw new Error(
+          `The combination ${key} in ${where} came before the base alone or every part joined.`,
+        );
+      } else {
+        found = [];
+      }
+      // The base alone is judged as a combination of no area, and every part
+      // joined as one of every area, besides what is asked of them above.
+      const gate = record.gate ?? { allJoinedHolds: false, containmentHolds: false };
+      const judged = assessCombination(
+        record.evidence as StateEvidence,
+        sampled.ticked,
+        capture,
+        gate,
+      );
+      record.report.combinations[key] = judged.report;
+      if (sampled.ticked.length < AREA_IDS.length) checked[key] = [...(checked[key] ?? []), where];
+      else allJoinedIn.push(where);
+      const prefixed = [...found, ...judged.problems].map(
+        (problem) => `parts ${key}, ${sampled.scene}, ${sampled.state}: ${problem}`,
+      );
+      problems.push(...prefixed);
+      return prefixed;
+    },
+    finish() {
+      const joined = [...records.values()]
+        .map((record) => record.evidence)
+        .filter(
+          (state): state is StateEvidence & { joined: Capture } =>
+            state.joined !== undefined && state.colours !== undefined,
+        );
+      if (joined.length === 0) throw new Error("No state captured every part joined.");
+      if (!share)
+        throw new Error("The base alone was not captured in the idle window's default state.");
+      const own = partsOwn(joined);
+      return {
+        problems: [...problems, ...own.problems.map((problem) => `parts: ${problem}`)],
+        states: Object.fromEntries([...records].map(([name, record]) => [name, record.report])),
+        checked,
+        allJoined: allJoinedIn,
+        owned: own.report.owned,
+        coloursShare: share,
+      };
+    },
+  };
+}
+
+/** How many elements of a capture name each area, and how many none. */
+function census(capture: Capture): Record<string, number> {
+  const index = capture.properties.indexOf(AREA_PROPERTY);
+  const counts: Record<string, number> = {};
+  for (const element of capture.elements) {
+    const area = (capture.values[element.style[index] as number] ?? "").trim() || "none";
+    counts[area] = (counts[area] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** The `userContent.css` of every combination: without rules, as the look alone ships it. */
+const NO_ICONS = assembleStylesheets({ chrome: [], content: [] }).userContent;
+
+/**
+ * Writes the joined `userChrome.css` of the combination `key`, with a
+ * `userContent.css` without rules, into its own folder under `dir`, as a
+ * restore to install whose markers are the join's.
+ */
+export async function writeSelection(
+  dir: string,
+  key: string,
+  joined: JoinedSelection,
+): Promise<Restore> {
+  const folder = join(dir, key);
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, "userChrome.css"), joined.text);
+  await writeFile(join(folder, "userContent.css"), NO_ICONS);
+  const sha = createHash("sha256").update(joined.text).digest("hex").slice(0, 12);
+  return { dir: folder, marker: `parts-${key}-${sha}`, markers: joined.markers };
+}
+
+/** What `capturePartBatches` needs to start and judge each browser of the sample. */
+export interface PartBatches {
+  readonly platform: Platform;
+  readonly binaries: { readonly target: string; readonly reference: string };
+  /** The written restore of every combination, by key. */
+  readonly selections: ReadonlyMap<string, Restore>;
+  /** Custom properties every capture records beside the standard ones, as the full check's did. */
+  readonly alsoRecord: readonly string[];
+  /** The selector of the parts left to Nova, as the full check marks them. */
+  readonly mark: string;
+  /** Where pictures go. */
+  readonly shotsDir: string;
+  /** Throws unless a capture is of the build it should be. */
+  readonly isBuild: (capture: Capture, on: Sampled["on"]) => void;
+}
+
+/**
+ * Captures every combination of `sample` in batches of four browsers at
+ * once and hands each capture to `judge` as its batch ends, in the order of
+ * the sample. A browser with every part joined is also asked which rules
+ * match each element and what it took of the sheet (`askJoined`).
+ */
+export async function capturePartBatches(
+  run: PartBatches,
+  sample: readonly Sampled[],
+  judge: ReturnType<typeof partsJudge>,
+): Promise<void> {
+  for (const [index, batch] of batchesOf(sample, 4).entries()) {
+    const started = Date.now();
+    const captured = await allEnded(
+      batch.map((sampled) => {
+        const key = keyOf(sampled.ticked);
+        const restore = run.selections.get(key);
+        const state = statesIn(sampled.scene)[sampled.state];
+        if (!restore || !state)
+          throw new Error(`Nothing to capture for ${key} in ${sampled.scene}, ${sampled.state}.`);
+        const scene = SCENES[sampled.scene];
+        const config = {
+          ...state,
+          nova: sampled.on === "target",
+          ...(scene ? { scene } : {}),
+          restore,
+        };
+        const binary = run.binaries[sampled.on];
+        const screenshot = sampled.picture
+          ? { screenshot: join(run.shotsDir, `parts-${sampled.scene}-${sampled.state}-${key}.png`) }
+          : {};
+        return sampled.ticked.length === AREA_IDS.length
+          ? captureWindow(binary, run.platform, config, run.alsoRecord, run.mark, {
+              ...screenshot,
+              after: askJoined,
+            })
+          : captureWindow(binary, run.platform, config, run.alsoRecord, run.mark, screenshot);
+      }),
+    );
+    for (const [at, sampled] of batch.entries()) {
+      const capture = captured[at] as Capture & { after?: JoinedAnswers };
+      run.isBuild(capture, sampled.on);
+      judge.add(sampled, capture);
+    }
+    console.log(`Parts, batch ${index + 1}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  }
+}

@@ -10,6 +10,10 @@ paths:
   - 'src/verify/direct.ts'
   - 'src/verify/aliases.ts'
   - 'src/verify/choices.ts'
+  - 'src/verify/parts.ts'
+  - 'src/verify/containment.ts'
+  - 'src/verify/timing.ts'
+  - 'src/verify/part-batches.ts'
   - 'src/verify-restore.ts'
   - 'tests/verify/restore.test.ts'
   - 'tests/verify/loaded.test.ts'
@@ -18,11 +22,16 @@ paths:
   - 'tests/verify/direct.test.ts'
   - 'tests/verify/aliases.test.ts'
   - 'tests/verify/choices.test.ts'
+  - 'tests/verify/parts.test.ts'
+  - 'tests/verify/containment.test.ts'
+  - 'tests/verify/timing.test.ts'
+  - 'tests/verify/part-batches.test.ts'
+  - 'tests/helpers/parts.ts'
 ---
 
 # Restore check
 
-`npm run verify:restore` (`src/verify-restore.ts`) generates the restore for the target, 162.0, on this system, from both builds' stylesheets ([restore generation](restore-generation.md)), and judges it as the owner decided on 2026-12-09 ([later targets](../decisions/later-targets.md)): in 162.0, directly against Proton, which is 161.0 with Nova off, and in 161.0 by the No-op, which requires that the restore leaves Proton as it is. Nothing captures 161 with Nova. It writes the restore to `out/restore/target-162.0/chrome/`, each choice of one part beside it ([below](#choices-of-one-part)), and everything it finds about the target to that folder, whose `summary.json` is what offers the version on the site ([publication](publication.md)). It takes about four and a quarter minutes and 86 browsers on a Linux desktop (2026-12-10; [automation](automation.md)). The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
+`npm run verify:restore` (`src/verify-restore.ts`) generates the restore for the target, 162.0, on this system, from both builds' stylesheets ([restore generation](restore-generation.md)), and judges it as the owner decided on 2026-12-09 ([later targets](../decisions/later-targets.md)): in 162.0, directly against Proton, which is 161.0 with Nova off, and in 161.0 by the No-op, which requires that the restore leaves Proton as it is. Nothing captures 161 with Nova. It writes the restore to `out/restore/target-162.0/chrome/`, each choice of one part beside it ([below](#choices-of-one-part)), the restore in parts to `parts/` ([below](#the-restore-in-parts)), and everything it finds about the target to that folder, whose `summary.json` is what offers the version on the site ([publication](publication.md)). It takes about nine minutes and 153 browsers on a Linux desktop (2026-12-10; [automation](automation.md)). The comparisons and their names are defined in [verification by measurement](../decisions/measured-verification.md).
 
 ## What is enforced
 
@@ -131,6 +140,46 @@ Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
 
 The site refuses the first three as well, by the checks of its inputs ([publication](publication.md)). Unit tests (`tests/verify/choices.test.ts`) fail for each of 6 changes that weaken these rules: no check that the whole restore changes the window, the window size ignored, only values compared, a blank or missing drawing of the target taken as measured, an empty list passed, and every differing file taken as unsteady.
 
+## The restore in parts
+
+The site lets a visitor tick the Proton base, five areas, and the icons, and joins the chosen part files in the visitor's browser ([selectable parts](../decisions/selectable-parts.md), whose rules R0 to R7 and limits L2 to L5 this section names). `verify-restore.ts` builds those files and checks every `userChrome.css` the site can serve, in this order:
+
+1. **Locate** (`src/generate/locate.ts`, 4 browsers of the target, one per scene): where each subject of the property part is ([restore generation](restore-generation.md)). A root of an area that matches nothing in any scene, or an element named like the results list outside it, is a problem starting `parts, locating`. `located.json` holds the policy, the root counts per scene, and where each subject was placed.
+2. **Derive and write** (`deriveParts`) under the pruning policy P2s without the widening for customization: `parts/` holds the head, the base, and one file per area, and `parts/parts.json` their SHA-256s, sizes, and markers, and the SHA-256 of the whole restore's own token part (`tokenPart`), so that the base can be held to it without being compared with itself. R0 (`checkPartFiles`) and L5 (`sizeLimits`) are judged here, as problems starting `parts, files` and `parts, sizes`. The base alone and all 31 mixes of areas are joined (`joinSelection`) and written to `out/restore/combos/`, each with a `userContent.css` without rules, and deleted once checked and timed.
+3. **The whole restore's check**, unchanged, except that every capture also records `--yesterfox-area`, empty without the head of the parts. It keeps the target without the restore and with it in the states the parts are judged in.
+4. **The sample** (`partsSample` and `capturePartBatches` in `src/verify/part-batches.ts`), 48 browsers in 12 batches of four, each capture judged as its batch ends (`partsJudge`, by `src/verify/parts.ts` and `src/verify/containment.ts`):
+   - in the idle window's default state, the base alone and all 31 mixes of areas;
+   - in each other scene's default state, the base alone, every area joined, and the areas the scene opens, each alone: the address bar and the window with the URL bar's results, the tabs and the window in split view, the sidebar and the window with the sidebar open;
+   - the base alone in the idle window's compact, dark, and Alpenglow states;
+   - the base alone on 161.0 in the idle window, which must equal 161.0 without a restore once Yesterfox's own properties are left out, with the same unseen exception as the No-op.
+
+   In each state the base alone comes first and every area joined second, since the other combinations are judged by both. The base alone is judged as a combination of no area (R1, R3, R4), every area joined as one of every area and by R5, R7 and, in the idle window, the load check (`checkLoaded`), and each other combination by R1 to R4, its layout excused only where that state's R5 and R7 hold. Over the four default states each area must own a change (R6). Problems start `parts <key>, <scene>, <state>:`, such as `parts colours+tabs, idle, default: R3: …`, and R6's start `parts:`.
+5. **Timing** (`src/verify/timing.ts`), one browser at a time after every check: the whole restore, named `whole`, with the same `userContent.css` without rules, against the two largest joins that leave one area out, five rounds in rotated order. Every problem of `assessTiming` fails, starting `parts, timing`.
+6. **`summary.parts`** in the target's `summary.json`: the files and `tokenPart` as in `parts.json`; `checked`, every `userChrome.css` the site can serve with its SHA-256, size, and the states it was judged in, by key: the base alone and the 30 joins of some areas, the whole restore's for every area (`colours+tabs+window+urlbar+sidebar+menus`, judged in every state of the full check), and the sheet without rules for the icons alone (`icons`, judged with the choices of one part); `allJoined`, the join of every part, which the site never serves; the policy; the limits (the worst variant of L2, L3, and L4 with its median, limit, and per-round ratios, and L5's largest part and worst join); `coloursShare` in the idle window; `owned`, the properties each area changes most, layout aside; and how many subjects were located.
+
+A key names the ticked parts of `userChrome.css` in the order of `SELECTABLE` (`colours`, then `tabs`, `window`, `urlbar`, `sidebar`, `menus`); the icons change only `userContent.css` and so no key.
+
+On a Linux desktop (2026-12-10) the parts passed every rule, with the 15 problems a desktop has on the pins:
+
+- R5 held in all four scenes, and R7 read the rules of every element (2,310 to 2,570 per scene) with no match outside its area. The load check of every part joined found nothing.
+- Layout was excused only with the sidebar open: the sidebar alone on 12 elements (29 cells, the sidebar 1 px higher, under the toolbars that keep Nova's height) and the window alone on 10 (54 cells, the page area 10 px wider and further left, beside the sidebar that keeps Nova's shapes). R3 needed no exemption. 702 elements of closed popups are in no area and unchanged.
+- The base alone gives 68.5 % of the values the whole restore changes in the idle window, layout aside: 39.9 % of colours and 86.3 % of other values. On 161.0 it changed nothing.
+- L2 1.70 (`colours+tabs+window+sidebar+menus`), L3 0.95, L4 1.14 times the whole restore; the largest part is `window` at 1.09 MB and the worst join 3.91 MB.
+
+Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
+
+- **The tabs' part without containment:** R7 in all four scenes (45,859 to 47,101 matches outside the area), R3 in every combination with tabs and some other area unticked (4 cells of the tab-group editor), and the layout excused with the sidebar open withdrawn, since R7 fails there.
+- **`.tab-background`, located in tabs, dropped from the tabs' part:** R2 in every combination with tabs (12 cells, 24 in split view), R5 in every scene, and every excuse withdrawn.
+- **`--x` declared in the window's part:** R0.
+- **The root `#sidebar-launcher-splitter` renamed:** `checkRoots`.
+- **Every part joined without the address bar's:** R5 and R2 in every scene, and the excuses with the sidebar open withdrawn.
+- **A rule `#nav-bar { width: auto }` in the sidebar's part,** without containment and with no effect on the window: R7, one match in each scene.
+- **L2's limit at 1.0:** L2 for both timed joins.
+- **A join that lacks the tabs' part but names its marker:** the run stops at the first browser with it.
+- **Every rule for shadow trees gated in every area,** as spike 2's L3 failure was: 7 gated blocks, all in the window's part, raise L3 from 0.95 to 1.65, under the limit, so this does not fail.
+
+Unit tests (`tests/verify/part-batches.test.ts`) fail for each of 5 changes that weaken the judge: R7 or R5 taken as holding whatever they found, a combination judged before the base alone and every area joined, the No-op on 161.0 compared with Yesterfox's own properties, and R6 left out.
+
 ## Proving a rule
 
 When adding or changing a rule of the check, prove that it fails: break the generator, and separately break what is measured, for the icons by cutting the list of what is drawn and by making drawings blank. Each must fail `verify:restore` or `verify:reference`; a cut list fails only the latter. A check of the icons once passed both ways. Choose what is measured by every way a thing is reached (for an icon: URL scheme, another URL of the same file, process, document), not only by listing files, and from another source than the generator's: the icon check drew files by the URL that the generator wrote rules for, and passed while four icons that Firefox asks for by another stayed Nova's. Emptying a list of exceptions is neither: `BUILT_DIFFERENTLY` is read by the generator and the check alike, and emptying it once seemed to show that a scene catches broken result rows, when it only removed the mark with the part. And a rule about colours is not proven on Linux, where Nova leaves the inherited colours alone; read the other systems' `problems-*.json` after the first push, all of it, before changing the rule again.
@@ -167,9 +216,10 @@ In `out/restore/target-162.0/`, everything about the target:
 - for each scene and state: `differences-` (the own differences of (d) and (t) with their labels and the entry or unseen row that took each, and the tokens Proton lacks), `structure-` (the gone and added elements with their roots and the entry that took each, the elements of kinds never drawn, and `restoredOnAdded`, the evidence for `added` entries), `noop-` (what the restore changes on Proton, with the unseen rows used), and `problems-<scene>-<state>.json` (for each problem from comparing two captures, which two, every element and property only one has, and the differing values as `a` in the first and `b` in the second; only when there is one). A problem names the first three of each kind of thing;
 - `choices.json`: for the choices of one part, the look's icon judgement (how many URLs, which differ, which measured nothing, which are unsteady), the icons' icon problems and drift, and for each scene how each choice's window compares with the one expected, with the first differences and how much the whole restore changes there;
 - `chrome-look/` and `chrome-icons/`: the choices of one part as the site ships them;
+- `parts/`: the restore in parts and `parts.json` ([above](#the-restore-in-parts)); `located.json`, where the locate pass placed each subject; `parts-<scene>-<state>.json`, for each state the parts were judged in, every combination's report by key (R1's custom properties, R2's cells and the layout cells with whether they were excused, R3's cells, exemptions and layout, and the unlabelled unchanged elements), every area joined (R5's comparison, R7's matches by part, the load check, and how many elements each area has), and in the idle window the No-op of the base alone on 161.0; and `timing.json`, every round's times, the ratios, and the sizes;
 - `icons-target.json`: how many icons were found by path and which by bytes, the URLs the target added, what is off, for every target URL how far the target and the restore in it are from Proton's drawing, for every icon how far its stand-in is from 161's Proton, for every file new in the target how far the restore moves it, the drifted files of (vi), the load of every image URL the restore states, and both tables of moved URLs with where each leads;
 - `accepted-used.json` (for every accepted difference whether the run could have matched it, which of its properties, roots, and restored properties it matched, and which are stale; and the unseen rows used) and `renames-used.json` (the renames, pairings, and moved URLs that the comparisons used);
-- `shots/`: a picture of each scene in the default state and with Alpenglow, from each of the four browsers, for a person to look at.
+- `shots/`: a picture of each scene in the default state and with Alpenglow, from each of the four browsers, and `parts-<scene>-<state>-<key>.png` of the base alone in each scene and of each area alone in the idle window, for a person to look at.
 
 ## Results
 
@@ -226,7 +276,7 @@ Nova draws 207 of the 1,154 SVG files differently on Linux, 208 of 1,156 on Wind
 
 ## What the check cannot see
 
-- **What the restore costs.** Nothing measures how long it takes to load or restyle with it. Rules that told icons by what is in their files passed every check and made loading the icons thirty times slower, so measure it again when the way rules are matched changes.
+- **What the restore costs.** Nothing measures how long it takes to load or restyle with the whole restore; the timing of the parts measures only how much slower they are than it. Rules that told icons by what is in their files passed every check and made loading the icons thirty times slower, so measure it again when the way rules are matched changes.
 - **An icon by a URL that no text file of the archives names in full.** The URLs that the check draws beside the files' own are a fixed list (`OTHER_ICONS`), and what the generator finds is not compared with anything. In the target the check draws the URLs that `locateIcons` found, the generator's own, and only (iv) and (v) look at the target's files from another side.
 - **Whether an icon is the one Proton has in that place.** The icons are drawn file by file. Which file an element names in CSS is in its computed style and so in the captures, as far as they go. Which file an `<img>` names is not: an icon that a script chooses differently with Nova goes unseen, and is behaviour the restore cannot change. In one review on Linux the restored main window, with about 20 extra buttons and the bookmarks toolbar, showed no pixel that differs from Proton's (reported).
 - **Colours inside a part left to Nova, on Windows and macOS.** Nearly every element of the results list has another text colour there than on Nova, inherited from the restored surroundings, so the third exception above lets any change of a text, background or border colour inside the list pass. On Linux the surroundings keep their text colour and no colour in the list may change: red rows injected into the stylesheet fail there (tested).
@@ -237,5 +287,6 @@ Nova draws 207 of the 1,154 SVG files differently on Linux, 208 of 1,156 on Wind
 - **Numbers can hide a broken layout.** The broken result rows were first seen in a screenshot, not in the comparison of that time, where differing element keys hid them. Look at the pictures of a scene in `shots/` before trusting its numbers, in all its variants.
 - **The check passes for wrong generators.** The review mutated the generator 21 ways. Nine mutants gave the same counts as the right generator in the idle window: the colour group's replay dropped, either order of layers reversed, important layers below normal ones, no restriction to the document, no `@-moz-document`, and the replay of Firefox's important declarations, of shadow hosts, or of pseudo-elements dropped. Whether the newer scenes tell any of them apart has not been tried; unit tests cover them.
 - **States measured once by that review and clean** for the property part, as changes to Proton, side effects, and values that are neither design's: app menu, pinned and grouped tabs, hover locks, customize mode; also the find bar and `(prefers-contrast)` for token values. With vertical tabs such values are inside `sidebar-main`, which was not probed. None of these states is in the check.
+- **The parts beyond the sample.** Layout in unticked areas, mixes of areas outside the idle default state apart from the areas a scene opens, menus and panels open, vertical tabs, which belong to the tabs but which no scene shows, and the base alone against either design ([selectable parts](../decisions/selectable-parts.md#what-it-cannot-see)).
 - **Other themes and states with one.** The check enables only Alpenglow, a static theme of the kind users install, in two scenes and the default state. Two static themes installed for a trial, one setting two colours and one setting 36, passed in the idle window, as did the built-in Light and Dark themes, which are no such theme: they set no tokens and only fix the colour scheme (tested on Linux, 2026-12-09); like every theme other than the default, they also turn the native look off (`forceNonNativeTheme` in `LightweightThemeConsumer.sys.mjs`). None of these is in the check.
 - **States measured once by the review of the style queries and clean** on Linux, with the sidebar open, as nothing wrong that was right before and nothing changed on Proton: installed themes with and without sidebar colours, Alpenglow, the built-in dark theme, `prefers-contrast`, an inactive window, and `sidebar.revamp` on and off. Forced colours could not be brought about on Linux and are unmeasured, as is everything of this kind on Windows and macOS.

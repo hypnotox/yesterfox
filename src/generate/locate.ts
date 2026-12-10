@@ -24,11 +24,14 @@ export type Place = AreaId | "nova";
 /**
  * A subject's selector as written, then ever looser: without namespace
  * prefixes, `:is()` and `:where()` of one selector unwrapped, and plain
- * pseudo-classes other than `:root` and `:host` dropped; then without
- * functional pseudo-classes and attribute selectors; then only its last
- * compound. A form that a combinator would start or end is "", for none.
- * The looser forms find elements in states and builds that the scenes do not
- * show, at the cost of finding some the subject never reaches.
+ * pseudo-classes other than `:root` and `:host` dropped; then without the
+ * functional pseudo-classes of `FUNCTIONS` and attribute selectors; then only
+ * its last compound. A form that a combinator would start, or that lost the
+ * subject's own compound whole, is "", for none: what is left of it would
+ * match the subject's ancestors or siblings instead. The last compound is
+ * taken from the loosest form that kept the subject's own. The looser forms
+ * find elements in states and builds that the scenes do not show, at the
+ * cost of finding some the subject never reaches.
  */
 export type Candidates = readonly [string, string, string, string];
 
@@ -56,20 +59,36 @@ export function candidates(base: string): Candidates {
   );
   let looser = loose;
   for (const name of FUNCTIONS) looser = withoutCalls(looser, name);
-  looser = looser
-    .replace(/\[[^\]]*\]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const last =
-    looser
-      .split(/\s*[>+~ ]\s*/)
-      .filter(Boolean)
-      .at(-1) ?? "";
-  const usable = (form: string) => {
-    const trimmed = form.trim();
-    return trimmed && !/^[>+~]|[>+~]$/.test(trimmed) ? trimmed : "";
-  };
-  return [usable(base), usable(loose), usable(looser), usable(last)];
+  looser = looser.replace(/\[[^\]]*\]/g, "").replace(/\s+/g, " ");
+  const kept = [looser, loose].find(keepsSubject);
+  return [usable(base), usable(loose), usable(looser), kept ? lastCompound(kept.trim()) : ""];
+}
+
+/**
+ * Whether `form` still holds the subject's own compound: it does not end in
+ * a combinator or a space, which is all that is left when that compound was
+ * removed whole.
+ */
+function keepsSubject(form: string): boolean {
+  return form.trim() !== "" && !/[\s>+~]$/.test(form);
+}
+
+/** `form` trimmed if it holds the subject's own compound and no combinator starts it, else "". */
+function usable(form: string): string {
+  const trimmed = form.trim();
+  return keepsSubject(form) && !/^[>+~]/.test(trimmed) ? trimmed : "";
+}
+
+/** The last compound of a selector: what follows its last combinator outside parentheses and brackets. */
+function lastCompound(selector: string): string {
+  let depth = 0;
+  for (let at = selector.length - 1; at >= 0; at--) {
+    const ch = selector[at] as string;
+    if (ch === ")" || ch === "]") depth++;
+    else if (ch === "(" || ch === "[") depth--;
+    else if (depth === 0 && /[\s>+~]/.test(ch)) return selector.slice(at + 1);
+  }
+  return selector;
 }
 
 function withoutPlainPseudoClasses(selector: string): string {
@@ -129,7 +148,7 @@ export interface Hit {
   /**
    * Whether one of those elements, apart for the document and for shadow
    * trees, sits in a widget that customizing can move to another area:
-   * inside a customization target, with no area root between.
+   * inside a customization target or the palette, with no area root between.
    */
   readonly movable: { readonly document: boolean; readonly shadow: boolean };
 }
@@ -147,7 +166,7 @@ export interface SceneLocation {
   readonly elements: number;
   /** How many elements each area root matches, for the roots that match any. */
   readonly roots: Readonly<Record<string, number>>;
-  /** The places of the customization targets. */
+  /** The places of the customization targets and the palette. */
   readonly targets: readonly Place[];
 }
 
@@ -156,8 +175,8 @@ export interface SceneLocation {
  * in the window as it is, among the document's elements, those of every
  * shadow tree other than built-in widgets', and those of every template,
  * after having panels and menus fill their shadow trees. An element's place
- * is read on the flat tree, up through shadow hosts and the template that
- * holds its content: inside `apart` it is "nova", else the area of its
+ * is read up through its parents, shadow hosts and the template that holds
+ * its content: inside `apart` it is "nova", else the area of its
  * innermost root other than the window's, else the window. Only its source
  * is sent, so it uses nothing from this module.
  */
@@ -215,7 +234,7 @@ export function locateIn(
       }
       if (area) continue;
       area = others.find((each) => each.roots.some((root) => at?.matches(root)))?.id;
-      if (!area && at !== element && at.matches(target)) movable = true;
+      if (at !== element && at.matches(target)) movable = true;
     }
     result ??= { place: area ?? "window", movable };
     known.set(element, result);
@@ -283,19 +302,26 @@ export interface RawLocation {
   readonly scenes: Readonly<Record<string, SceneLocation>>;
 }
 
-/** Elements that a customizing user can move widgets into. */
-const CUSTOMIZATION_TARGET = ".customization-target";
+/**
+ * Elements that a customizing user can move widgets into, and the palette
+ * that holds the widgets no toolbar shows, from which they can be added to
+ * any of them.
+ */
+export const CUSTOMIZATION_TARGET = ".customization-target, #BrowserToolbarPalette";
 
 /**
  * The names of the parts left to Nova, as their elements' ids and classes
- * carry them: a subject that names one and matches nothing can only ever
- * match inside it, if `checkDeadPremise` holds.
+ * carry them: a subject that names one can only ever match inside it, if
+ * `checkDeadPremise` holds.
  */
 const DEAD_NAMES = BUILT_DIFFERENTLY.map((selector) => {
   const name = /^\.([\w-]+)$/.exec(selector)?.[1];
   if (!name) throw new Error(`The part left to Nova ${selector} is not a single class.`);
   return name;
 });
+
+/** Whether a subject's selector names a part left to Nova. */
+const namesNova = (subject: Subject) => DEAD_NAMES.some((name) => subject.base.includes(name));
 
 /**
  * Asks the target, with Nova on, where each subject's elements are: one
@@ -354,9 +380,10 @@ export interface PlaceOptions {
  * Where each subject belongs, from the answers of every scene: the union of
  * the areas that any form of it found in any scene, apart for the document
  * and for shadow trees. A subject found only inside a part left to Nova is
- * placed in no area. One that nothing found is unplaced, and dead as well if
- * asked and it names a part left to Nova. Throws if a scene answers for
- * another number of subjects.
+ * placed in no area if it names that part, and is unplaced otherwise. One
+ * that nothing found is unplaced, and dead as well if asked and it names a
+ * part left to Nova. Throws if a scene answers for another number of
+ * subjects.
  */
 export function placeSubjects(raw: RawLocation, options: PlaceOptions): Located {
   const scenes = Object.entries(raw.scenes);
@@ -378,9 +405,13 @@ export function placeSubjects(raw: RawLocation, options: PlaceOptions): Located 
       .filter((hit) => hit !== null);
     const document = hits.flatMap((hit) => hit.document);
     const shadow = hits.flatMap((hit) => hit.shadow);
-    if (document.length + shadow.length === 0) {
+    // Found only inside a part left to Nova, a subject that does not name
+    // it may reach an area in a state the scenes do not show, as the search
+    // one-offs do in the old search bar's popup.
+    const onlyNova = [...document, ...shadow].every((place) => place === "nova");
+    if (document.length + shadow.length === 0 || (onlyNova && !namesNova(subject))) {
       unplaced.add(key);
-      if (options.dropDead && DEAD_NAMES.some((name) => subject.base.includes(name))) dead.add(key);
+      if (options.dropDead && namesNova(subject)) dead.add(key);
       return;
     }
     const widened = (places: Place[], tree: keyof Hit["movable"]) =>

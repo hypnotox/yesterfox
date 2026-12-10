@@ -146,6 +146,12 @@ export async function runRounds<V extends { readonly name: string }>(
   rounds: number,
   time: (variant: V) => Promise<LaunchTiming>,
 ): Promise<TimedRounds> {
+  // Rounds are keyed by name, so a second variant of one name would file its times under the first.
+  const seen = new Set<string>();
+  for (const { name } of variants) {
+    if (seen.has(name)) throw new Error(`Two variants are named ${name}; each needs its own name.`);
+    seen.add(name);
+  }
   const timed: Record<string, LaunchTiming>[] = [];
   for (let round = 0; round < rounds; round++) {
     const times: Record<string, LaunchTiming> = {};
@@ -197,9 +203,10 @@ export interface TimingAssessment {
  * variant. A variant's ratio in a round is its time over the whole
  * restore's in that round, and its verdict is the median of those ratios,
  * so that a machine slower in one round than another weighs on both alike.
- * A variant over a limit is a problem, and so is a round in which a variant
- * or the whole restore was not timed: its ratio is then the median of the
- * rounds that have both.
+ * Every variant over a limit is a problem, and so is a time that is not a
+ * positive number, which no ratio can be taken from, and a round in which a
+ * variant or the whole restore was not timed: its ratio is then the median
+ * of the rounds that have both.
  */
 export function assessTiming(
   timed: TimedRounds,
@@ -216,6 +223,17 @@ export function assessTiming(
   });
 
   const limitNames = Object.keys(MEASURED) as TimedLimit[];
+  timed.forEach((round, index) => {
+    for (const [name, timing] of Object.entries(round)) {
+      for (const limit of limitNames) {
+        const ms = timing[MEASURED[limit]];
+        if (Number.isFinite(ms) && ms > 0) continue;
+        problems.push(
+          `Round ${index + 1} gives ${name} a time of ${ms} ms under ${limit}, not a positive number.`,
+        );
+      }
+    }
+  });
   const wholeMs = Object.fromEntries(
     limitNames.map((limit) => [
       limit,
@@ -249,14 +267,15 @@ export function assessTiming(
   for (const limit of limitNames) {
     for (const [variant, byLimit] of Object.entries(ratios)) {
       const { ratio, rounds } = byLimit[limit];
+      // A ratio that is no number comes from a time already named a problem; it is not the worst.
+      if (Number.isNaN(ratio)) continue;
+      if (ratio > limits[limit]) {
+        problems.push(
+          `${limit}: ${variant} ${WHAT[limit]} ${ratio.toFixed(2)} times as long as ${whole}, above the limit of ${limits[limit]}.`,
+        );
+      }
       if (worst[limit] && worst[limit].ratio >= ratio) continue;
       worst[limit] = { variant, ratio, limit: limits[limit], rounds };
-    }
-    const verdict = worst[limit];
-    if (verdict && verdict.ratio > verdict.limit) {
-      problems.push(
-        `${limit}: ${verdict.variant} ${WHAT[limit]} ${verdict.ratio.toFixed(2)} times as long as ${whole}, above the limit of ${verdict.limit}.`,
-      );
     }
   }
   return { ratios, wholeMs, worst, problems };

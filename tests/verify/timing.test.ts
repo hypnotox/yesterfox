@@ -71,6 +71,16 @@ describe("runRounds", () => {
     });
     await expect(failing).rejects.toThrow("The marker of a is not loaded.");
   });
+
+  it("refuses two variants of one name before timing either", async () => {
+    let timedAny = false;
+    const twice = runRounds([{ name: "whole" }, { name: "whole" }], 1, async () => {
+      timedAny = true;
+      return at(1);
+    });
+    await expect(twice).rejects.toThrow("whole");
+    expect(timedAny).toBe(false);
+  });
 });
 
 describe("assessTiming", () => {
@@ -111,6 +121,29 @@ describe("assessTiming", () => {
     const { problems } = assessTiming(above, "whole");
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatch(/^L2: a .*2\.01 times as long as whole, above the limit of 2\./);
+  });
+
+  it("names every variant over a limit, not only the worst", () => {
+    const timed = [{ whole: at(10, 10, 10), a: at(25, 10, 10), b: at(30, 10, 10) }];
+    const { worst, problems } = assessTiming(timed, "whole");
+    expect(worst.L2?.variant).toBe("b");
+    expect(problems).toHaveLength(2);
+    expect(problems.some((problem) => /^L2: a .*2\.50 times/.test(problem))).toBe(true);
+    expect(problems.some((problem) => /^L2: b .*3\.00 times/.test(problem))).toBe(true);
+  });
+
+  it("refuses a time that is not a positive number, and still judges the other variants", () => {
+    const timed = [{ whole: at(10, 1, 10), a: at(10, 3, 10), b: at(10, Number.NaN, 10) }];
+    const { worst, problems } = assessTiming(timed, "whole");
+    expect(worst.L3?.variant).toBe("a");
+    expect(problems).toHaveLength(2);
+    expect(problems.some((problem) => problem.includes("b") && problem.includes("L3"))).toBe(true);
+    expect(problems.some((problem) => /^L3: a .*3\.00 times/.test(problem))).toBe(true);
+
+    const zero = assessTiming([{ whole: at(10, 0, 10), a: at(10, 0, 10) }], "whole");
+    expect(zero.problems).toHaveLength(2);
+    expect(zero.problems.every((problem) => problem.includes("L3"))).toBe(true);
+    expect(zero.worst.L3).toBeUndefined();
   });
 
   it("fails every variant against a lower limit", () => {

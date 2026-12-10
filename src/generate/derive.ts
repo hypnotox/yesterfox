@@ -235,7 +235,12 @@ export function deriveParts(probe: RestoreProbe, located: Located): DerivedParts
   };
 }
 
-/** What holds the property part to area `id`, by where `located` found each subject. */
+/**
+ * What holds the property part to area `id`, by where `located` found each
+ * subject. A subject placed in no area, as one found only inside a part of
+ * the window left to Nova, is kept in no part; listed as unplaced instead,
+ * it would be kept in every part.
+ */
 function scopeOf(id: AreaId, located: Located): Required<PropertyScope> {
   const placed = (tree: Tree, base: string) => {
     const key = subjectKey(tree, base);

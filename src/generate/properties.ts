@@ -122,10 +122,11 @@ export type PropertyProbe = Pick<SheetProbe, "documentUrl" | "longhands" | "rese
 export interface PropertyScope {
   /**
    * The area to hold the rules to. The document's rules then reach only the
-   * area's elements (`inArea`). A shadow tree's rules, which reach elements
-   * of the document too, such as their host, are written for the area's
-   * elements of the document, and once more for elements of shadow trees
-   * under a container query on the area (`gate`) where `gateSubject` says so.
+   * area's elements of the document (`inArea`). A shadow tree's rules, which
+   * reach elements of the document too, such as their host, are written for
+   * the area's elements of the document, and once more for elements of
+   * shadow trees under a container query on the area (`gate`) where
+   * `gateSubject` says so.
    */
   readonly area?: AreaScope;
   /**
@@ -238,15 +239,16 @@ export function derivePropertyRestore(
     const group = groupOf(each.prop);
     const known = touched.get(group) ?? new Map();
     touched.set(group, known);
-    const subjects = inReach(each);
-    for (const subject of subjects) {
+    for (const subject of inReach(each)) {
       known.set(`${kindOf(each.occurrence.tree)}\n${subject.base}\n${subject.pseudo}`, {
         subject,
         tree: each.occurrence.tree,
       });
     }
+    // Whether a declaration of the target's is a fill does not depend on the
+    // scope: a subject kept may share it with an undone one that is not.
     if (each.standing !== "protonOnly161" && each.standing !== "baseDrift") {
-      undone.set(group, [...(undone.get(group) ?? []), ...subjects]);
+      undone.set(group, [...(undone.get(group) ?? []), ...reachableOf(each)]);
     }
   }
   // The target's own declarations that `revert` takes from an element it undoes.
@@ -260,7 +262,11 @@ export function derivePropertyRestore(
   const layers = replayLayers("yesterfox-properties", builds.layers);
 
   const { kinds, apart } = reachable(probed);
-  const inDocument = `:where(${area?.inArea ?? IN_DOCUMENT})${kinds}${apart}`;
+  // The area's elements of the document. An area's roots need not start at
+  // the root element, so the document is required as well: a root of the
+  // area inside a shadow tree is not the area's.
+  const inAreaOfDocument = area ? `:where(${IN_DOCUMENT}):where(${area.inArea})` : "";
+  const inDocument = `${inAreaOfDocument || `:where(${IN_DOCUMENT})`}${kinds}${apart}`;
   // A document's rule stated among the elements of shadow trees' rules keeps
   // to the document's elements; with an area, `nest` holds it to the area.
   const inTree = (tree: Tree) =>
@@ -422,7 +428,7 @@ export function derivePropertyRestore(
     if (beyond.tree !== "document" && (gateSubject?.(beyond.tree, beyond.base) ?? true)) {
       nestOnce(layer, group, `${parent}:where(:not(${IN_DOCUMENT}))`, area.gate, line);
     }
-    nestOnce(layer, group, `${parent}:where(${area.inArea})`, undefined, line);
+    nestOnce(layer, group, `${parent}${inAreaOfDocument}`, undefined, line);
   };
 
   const differing = new Set(probed.longhandsDiffering);

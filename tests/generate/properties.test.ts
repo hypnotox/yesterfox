@@ -700,12 +700,13 @@ describe("derivePropertyRestore held to an area", () => {
     const { css } = scoped({ ...keepAll, area: AREA });
     // The document's own rules start with the elements they are among; a
     // shadow tree's rules among the document's elements end with the area.
+    // Either way the area is held to the document's elements, so that it
+    // does not reach an element like one of its roots inside a shadow tree.
+    const held = `${IN_DOCUMENT}:where(${AREA.inArea})`;
     const parents = [...new Set(nestedDeclarationsOf(css).map((d) => d.among))];
     expect(parents.length).toBeGreaterThan(0);
-    for (const parent of parents) expect(parent).toContain(`:where(${AREA.inArea})`);
-    const stripped = css
-      .replaceAll(`:where(${AREA.inArea}) {\n`, " {\n")
-      .replaceAll(`:where(${AREA.inArea})`, IN_DOCUMENT);
+    for (const parent of parents) expect(parent).toContain(held);
+    const stripped = css.replaceAll(`${held} {\n`, " {\n").replaceAll(held, IN_DOCUMENT);
     expect(stripped).toBe(whole.css);
   });
 
@@ -721,6 +722,44 @@ describe("derivePropertyRestore held to an area", () => {
     );
     // A subject left out is someone else's, not out of reach.
     expect(scoped({ keepSubject: () => false }).report.outOfReach).toEqual([]);
+  });
+
+  it("fills the subjects it keeps as the whole part does, also where the undone subject that makes the fill is not kept", () => {
+    // Nova's `#x` is undone, so the target's `.f` is a fill; Proton's lost
+    // `#y` may be the same element as `.f`, so the fill is stated there too.
+    const reference: SheetSpec = {
+      document: ["a.css"],
+      texts: {
+        "a.css": `@media not ${NOVA} { #y { color: blue; } } @media ${NOVA} { #x { color: black; } }`,
+      },
+    };
+    const target: SheetSpec = {
+      document: ["a.css"],
+      texts: { "a.css": `.f { color: green; } @media ${NOVA} { #x { color: black; } }` },
+    };
+    const restore = (scope: PropertyScope) =>
+      derivePropertyRestore(
+        buildsOf(reference, target, { longhands: LONGHANDS }),
+        {
+          documentUrl: "chrome://test/content/window.xhtml",
+          elementKinds: [],
+          unprobedHosts: [],
+          builtDifferently: [],
+          longhands: LONGHANDS,
+          reservedColors: [],
+          longhandsDiffering: [],
+        },
+        scope,
+      );
+    const all = restore({});
+    expect(lines(all.css)).toContain(`${FILL} | .f& { color: green !important }`);
+    const withoutX = restore({ ...keepAll, keepSubject: (_, base) => base !== "#x" });
+    expect(declared(withoutX.css)).toEqual(
+      declared(all.css).filter((line) => !line.includes("#x&")),
+    );
+    expect(nestedDeclarationsOf(withoutX.css).find((d) => d.selector === ".f&")?.among).toBe(
+      `:where(#y)${IN_DOCUMENT}`,
+    );
   });
 
   it("writes a shadow tree's rules for elements of shadow trees under the area's query only where it is asked to", () => {

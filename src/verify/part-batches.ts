@@ -75,13 +75,14 @@ export const SCENE_AREAS: Readonly<Record<string, readonly AreaId[]>> = {
 export const BASE_STATES: readonly string[] = ["compact", "dark", "alpenglow"];
 
 /**
- * What the check captures, in order (plan §2.4): in the idle window's
- * default state the base alone and every mix of areas; in each other
+ * What the check captures, in order (plan §2.4): the base alone in the idle
+ * window's other states and on the reference build; in the idle window's
+ * default state the base alone and every mix of areas; and in each other
  * scene's default the base alone, every area joined, and the areas the
- * scene opens, each alone; the base alone in the idle window's other
- * states; and the base alone on the reference build. In each state the base
- * alone comes first and every area joined second, since every other
- * combination is judged against both.
+ * scene opens, each alone. In each state the base alone comes first and
+ * every area joined second, since every other combination is judged against
+ * both. The states judged by the base alone come first so that the judge
+ * can let go of their captures early.
  */
 export function partsSample(): Sampled[] {
   const at = (scene: string, state: string, ticked: readonly AreaId[], picture = false) => ({
@@ -93,6 +94,8 @@ export function partsSample(): Sampled[] {
   });
   const mixes = everyMix().filter((mix) => mix.length > 0 && mix.length < AREA_IDS.length);
   const sample: Sampled[] = [
+    ...BASE_STATES.map((state) => at("idle", state, [])),
+    { ...at("idle", "default", []), on: "reference" },
     at("idle", "default", [], true),
     at("idle", "default", AREA_IDS),
     ...mixes.map((mix) => at("idle", "default", mix, mix.length === 1)),
@@ -104,10 +107,6 @@ export function partsSample(): Sampled[] {
       ...areas.map((area) => at(scene, "default", [area])),
     );
   }
-  sample.push(...BASE_STATES.map((state) => at("idle", state, [])), {
-    ...at("idle", "default", []),
-    on: "reference",
-  });
   return sample;
 }
 
@@ -156,10 +155,12 @@ export interface StateReport {
   noOp?: { readonly differences: number; readonly elementsOnlyOne: number };
 }
 
-/** What the judge holds of one state while its captures come. */
+/** What the judge holds of one state while its captures come, and until R6 for a state with every part joined. */
 interface StateRecord {
-  readonly evidence: { target: Capture; whole: Capture; colours?: Capture; joined?: Capture };
+  evidence?: { target: Capture; whole: Capture; colours?: Capture; joined?: Capture } | undefined;
   gate?: ExcuseGate;
+  /** How many of the state's captures in the sample are still to come. */
+  pending: number;
   readonly report: StateReport;
 }
 
@@ -181,17 +182,33 @@ export interface PartsResult {
 }
 
 /**
- * Judges the captures of the parts one at a time, in the order of
- * `partsSample`, holding of each state only what later captures are judged
- * by: the base alone and every part joined. `add` gives the problems of one
- * capture, each prefixed `parts <key>, <scene>, <state>:`, and throws if a
- * combination comes before what it is judged by; `finish` judges what spans
- * the states (R6, the share of the base) and gives every report.
+ * Judges the captures of `sample` one at a time, in its order, holding of
+ * each state only what later captures are judged by: the base alone and
+ * every part joined. It takes the captures of `evidence` over and lets go of
+ * a state's once its last capture is judged, or, for a state with every
+ * part joined, once R6 is judged, since the captures are large. `add` gives
+ * the problems of one capture, each prefixed `parts <key>, <scene>,
+ * <state>:`, and throws if a combination comes before what it is judged by;
+ * `finish` judges what spans the states (R6) and gives every report.
  */
-export function partsJudge(evidence: PartsEvidence): {
+export function partsJudge(
+  evidence: PartsEvidence,
+  sample: readonly Sampled[],
+): {
   add(sampled: Sampled, capture: Capture & { readonly after?: JoinedAnswers }): string[];
   finish(): PartsResult;
 } {
+  const { allJoined: joinedSheet, longhands } = evidence;
+  const { version, unseen } = evidence.reference;
+  const wholes = new Map(evidence.whole);
+  let proton: Capture | undefined = evidence.reference.proton;
+  const expected = new Map<string, number>();
+  for (const each of sample) {
+    if (each.on === "target") {
+      const name = stateName(each.scene, each.state);
+      expected.set(name, (expected.get(name) ?? 0) + 1);
+    }
+  }
   const records = new Map<string, StateRecord>();
   const checked: Record<string, string[]> = {};
   const allJoinedIn: string[] = [];
@@ -201,15 +218,25 @@ export function partsJudge(evidence: PartsEvidence): {
   const recordOf = (name: string): StateRecord => {
     const known = records.get(name);
     if (known) return known;
-    const whole = evidence.whole.get(name);
+    const whole = wholes.get(name);
     if (!whole) throw new Error(`The full check did not keep the target's captures of ${name}.`);
-    const record = { evidence: { ...whole }, report: { combinations: {} } };
+    wholes.delete(name);
+    const record = {
+      evidence: { ...whole },
+      pending: expected.get(name) ?? 0,
+      report: { combinations: {} },
+    };
     records.set(name, record);
     return record;
   };
+  const evidenceOf = (name: string, record: StateRecord) => {
+    if (!record.evidence || record.pending <= 0)
+      throw new Error(`Every capture of ${name} in the sample was judged already.`);
+    return record.evidence;
+  };
 
   const noOp = (sampled: Sampled, capture: Capture): string[] => {
-    const { proton, unseen } = evidence.reference;
+    if (!proton) throw new Error("The base alone is judged on the reference build once.");
     // As the full check's No-op: what is marked as left to Nova in either.
     const leftToNova = new Set(
       [proton, capture].flatMap((each) =>
@@ -217,6 +244,7 @@ export function partsJudge(evidence: PartsEvidence): {
       ),
     );
     const judged = assessNoOp(withoutOwn(proton), withoutOwn(capture), leftToNova, unseen);
+    proton = undefined;
     const record = recordOf(stateName(sampled.scene, sampled.state));
     record.report.noOp = {
       differences: judged.changed.differences.length,
@@ -231,18 +259,17 @@ export function partsJudge(evidence: PartsEvidence): {
     record: StateRecord,
     capture: Capture & { readonly after?: JoinedAnswers },
   ): string[] => {
-    const { colours } = record.evidence;
-    if (!colours) throw new Error(`Every part joined in ${name} came before the base alone.`);
+    const held = evidenceOf(name, record);
+    if (!held.colours) throw new Error(`Every part joined in ${name} came before the base alone.`);
     if (!capture.after)
       throw new Error(`Every part joined in ${name} was captured without asking for its rules.`);
-    record.evidence.joined = capture;
-    const state = record.evidence as StateEvidence;
-    const all = assessAll(state);
-    const containment = assessContainment(capture, capture.after.rules, evidence.allJoined.ranges);
+    held.joined = capture;
+    const all = assessAll(held as StateEvidence);
+    const containment = assessContainment(capture, capture.after.rules, joinedSheet.ranges);
     // Once, where the window holds the most of what every part loads.
     const loaded =
       name === stateName("idle", "default")
-        ? checkLoaded(evidence.allJoined.text, capture.after.loaded, evidence.longhands)
+        ? checkLoaded(joinedSheet.text, capture.after.loaded, longhands)
         : undefined;
     record.gate = {
       allJoinedHolds: all.holds,
@@ -272,21 +299,20 @@ export function partsJudge(evidence: PartsEvidence): {
           throw new Error("Only the base alone is judged on the reference build.");
         found = noOp(sampled, capture);
         const prefixed = found.map(
-          (problem) =>
-            `parts ${key}, ${sampled.scene}, ${sampled.state} on ${evidence.reference.version}: ${problem}`,
+          (problem) => `parts ${key}, ${sampled.scene}, ${sampled.state} on ${version}: ${problem}`,
         );
         problems.push(...prefixed);
         return prefixed;
       }
       const record = recordOf(where);
+      const held = evidenceOf(where, record);
       if (sampled.ticked.length === 0) {
-        record.evidence.colours = capture;
+        held.colours = capture;
         found = [];
-        if (where === stateName("idle", "default"))
-          share = coloursShare(record.evidence as StateEvidence);
+        if (where === stateName("idle", "default")) share = coloursShare(held as StateEvidence);
       } else if (sampled.ticked.length === AREA_IDS.length) {
         found = allJoined(where, record, capture);
-      } else if (!record.evidence.colours || !record.gate) {
+      } else if (!held.colours || !record.gate) {
         throw new Error(
           `The combination ${key} in ${where} came before the base alone or every part joined.`,
         );
@@ -296,13 +322,10 @@ export function partsJudge(evidence: PartsEvidence): {
       // The base alone is judged as a combination of no area, and every part
       // joined as one of every area, besides what is asked of them above.
       const gate = record.gate ?? { allJoinedHolds: false, containmentHolds: false };
-      const judged = assessCombination(
-        record.evidence as StateEvidence,
-        sampled.ticked,
-        capture,
-        gate,
-      );
+      const judged = assessCombination(held as StateEvidence, sampled.ticked, capture, gate);
       record.report.combinations[key] = judged.report;
+      record.pending--;
+      if (record.pending <= 0) record.evidence = held.joined ? forR6(held) : undefined;
       if (sampled.ticked.length < AREA_IDS.length) checked[key] = [...(checked[key] ?? []), where];
       else allJoinedIn.push(where);
       const prefixed = [...found, ...judged.problems].map(
@@ -313,7 +336,7 @@ export function partsJudge(evidence: PartsEvidence): {
     },
     finish() {
       const joined = [...records.values()]
-        .map((record) => record.evidence)
+        .flatMap((record) => record.evidence ?? [])
         .filter(
           (state): state is StateEvidence & { joined: Capture } =>
             state.joined !== undefined && state.colours !== undefined,
@@ -322,6 +345,7 @@ export function partsJudge(evidence: PartsEvidence): {
       if (!share)
         throw new Error("The base alone was not captured in the idle window's default state.");
       const own = partsOwn(joined);
+      for (const record of records.values()) record.evidence = undefined;
       return {
         problems: [...problems, ...own.problems.map((problem) => `parts: ${problem}`)],
         states: Object.fromEntries([...records].map(([name, record]) => [name, record.report])),
@@ -331,6 +355,22 @@ export function partsJudge(evidence: PartsEvidence): {
         coloursShare: share,
       };
     },
+  };
+}
+
+/**
+ * The captures of a state that R6 still needs, as new objects that share
+ * their contents: what `src/verify/parts.ts` derived from the originals,
+ * copies without Yesterfox's own properties and comparisons, which it caches
+ * by the capture, can then be let go until R6 asks for it again.
+ */
+function forR6(held: NonNullable<StateRecord["evidence"]>): NonNullable<StateRecord["evidence"]> {
+  const { target, whole, colours, joined } = held;
+  return {
+    target: { ...target },
+    whole: { ...whole },
+    ...(colours ? { colours: { ...colours } } : {}),
+    ...(joined ? { joined: { ...joined } } : {}),
   };
 }
 
@@ -424,9 +464,16 @@ export async function capturePartBatches(
     );
     for (const [at, sampled] of batch.entries()) {
       const capture = captured[at] as Capture & { after?: JoinedAnswers };
+      captured[at] = undefined as never;
       run.isBuild(capture, sampled.on);
       judge.add(sampled, capture);
     }
-    console.log(`Parts, batch ${index + 1}: ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    // The captures are large; the heap tells how close a run came to Node's
+    // limit, after a collection where Node exposes one (--expose-gc).
+    (globalThis as { gc?: () => void }).gc?.();
+    const heap = process.memoryUsage().heapUsed / 2 ** 20;
+    console.log(
+      `Parts, batch ${index + 1}: ${((Date.now() - started) / 1000).toFixed(1)} s, heap ${heap.toFixed(0)} MiB`,
+    );
   }
 }

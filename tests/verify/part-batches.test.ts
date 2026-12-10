@@ -151,9 +151,30 @@ const joinedCapture = (leak: Record<string, number[]> = {}) => {
   return { ...capture, after: answers(capture, leak) };
 };
 
+// Room for every combination a test adds in the idle window.
+const SAMPLE = partsSample();
+
 describe("partsJudge", () => {
+  it("lets go of a state's captures once its last one in the sample is judged", () => {
+    const once = partsJudge(evidence(), [at([])]);
+    expect(once.add(at([]), partsWindow({ ticked: [] }))).toEqual([]);
+    expect(() => once.add(at([]), partsWindow({ ticked: [] }))).toThrow(/judged already/);
+  });
+
+  it("keeps what R6 needs of a state with every part joined after its last capture", () => {
+    const judge = partsJudge(evidence(), [at([]), at(AREA_IDS)]);
+    judge.add(at([]), partsWindow({ ticked: [] }));
+    judge.add(at(AREA_IDS), joinedCapture());
+    expect(() => judge.add(at(["tabs"]), partsWindow({ ticked: ["tabs"] }))).toThrow(
+      /judged already/,
+    );
+    const { problems, owned } = judge.finish();
+    expect(problems).toEqual([]);
+    expect(owned.sidebar.cells).toBeGreaterThan(0);
+  });
+
   it("passes the combinations of a state that hold their areas as the whole restore does", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     expect(judge.add(at([]), partsWindow({ ticked: [] }))).toEqual([]);
     expect(judge.add(at(AREA_IDS), joinedCapture())).toEqual([]);
     expect(judge.add(at(["tabs", "urlbar"]), partsWindow({ ticked: ["tabs", "urlbar"] }))).toEqual(
@@ -171,7 +192,7 @@ describe("partsJudge", () => {
   });
 
   it("names the combination, scene, and state of each problem", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     judge.add(at([]), partsWindow({ ticked: [] }));
     judge.add(at(AREA_IDS), joinedCapture());
     const unticked = partsWindow({ ticked: ["tabs"] }, { "#nav-bar": { "padding-top": "4px" } });
@@ -182,12 +203,12 @@ describe("partsJudge", () => {
 
   it("withdraws the excuse for layout in ticked areas where a part's rules leak into another area (R7)", () => {
     const narrower = { "#tab": { width: "90px" } };
-    const passing = partsJudge(evidence());
+    const passing = partsJudge(evidence(), SAMPLE);
     passing.add(at([]), partsWindow({ ticked: [] }));
     passing.add(at(AREA_IDS), joinedCapture());
     expect(passing.add(at(["tabs"]), partsWindow({ ticked: ["tabs"] }, narrower))).toEqual([]);
 
-    const leaking = partsJudge(evidence());
+    const leaking = partsJudge(evidence(), SAMPLE);
     leaking.add(at([]), partsWindow({ ticked: [] }));
     const joined = leaking.add(at(AREA_IDS), joinedCapture({ "#nav-bar": [RANGES.tabs[0]] }));
     expect(joined).toEqual([expect.stringMatching(/^parts .*, idle, default: R7: /)]);
@@ -199,7 +220,7 @@ describe("partsJudge", () => {
   });
 
   it("withdraws the excuse where every part joined is not the whole restore (R5)", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     judge.add(at([]), partsWindow({ ticked: [] }));
     const short = partsWindow({ ticked: AREA_IDS }, { "#sidebar-box": { "padding-top": "3px" } });
     const found = judge.add(at(AREA_IDS), { ...short, after: answers(short) });
@@ -211,7 +232,7 @@ describe("partsJudge", () => {
   });
 
   it("refuses a combination that comes before the base alone or every part joined", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     expect(() => judge.add(at(["tabs"]), partsWindow({ ticked: ["tabs"] }))).toThrow(
       /came before the base alone or every part joined/,
     );
@@ -220,7 +241,7 @@ describe("partsJudge", () => {
   });
 
   it("refuses every part joined captured without its rules", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     judge.add(at([]), partsWindow({ ticked: [] }));
     expect(() => judge.add(at(AREA_IDS), partsWindow({ ticked: AREA_IDS }))).toThrow(
       /without asking for its rules/,
@@ -228,14 +249,17 @@ describe("partsJudge", () => {
   });
 
   it("fails an area that changes nothing over the base alone (R6)", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     judge.add(at([]), partsWindow({ ticked: [] }));
     judge.add(at(AREA_IDS), joinedCapture());
     const proof = evidence();
     const { target } = partsState();
     // The whole restore and the base alone agree on the sidebar.
     const whole = partsWindow("whole", { "#sidebar-box": { "padding-top": "3px" } });
-    const same = partsJudge({ ...proof, whole: new Map([["idle/default", { target, whole }]]) });
+    const same = partsJudge(
+      { ...proof, whole: new Map([["idle/default", { target, whole }]]) },
+      SAMPLE,
+    );
     same.add(at([]), partsWindow({ ticked: [] }));
     const joined = partsWindow({ ticked: AREA_IDS }, { "#sidebar-box": { "padding-top": "3px" } });
     same.add(at(AREA_IDS), { ...joined, after: answers(joined) });
@@ -246,12 +270,12 @@ describe("partsJudge", () => {
   });
 
   it("holds the base alone on the reference build to Proton unchanged, its own properties aside", () => {
-    const judge = partsJudge(evidence());
+    const judge = partsJudge(evidence(), SAMPLE);
     // The head names each element's area, which Proton without it does not.
     const same = partsWindow("target", { "#nav-bar": { "--yesterfox-area": "window" } });
     expect(judge.add(at([], "reference"), same)).toEqual([]);
     const changed = partsWindow("target", { "#nav-bar": { "border-radius": "4px" } });
-    expect(judge.add(at([], "reference"), changed)).toEqual([
+    expect(partsJudge(evidence(), SAMPLE).add(at([], "reference"), changed)).toEqual([
       expect.stringMatching(
         /^parts colours, idle, default on 161\.0: The restore changes Proton itself/,
       ),

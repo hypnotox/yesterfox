@@ -239,7 +239,10 @@ await writeFile(join(partsDir, "parts.json"), JSON.stringify(partFiles, null, 2)
 // base alone and every mix of areas, every area included. They are deleted
 // once checked and timed; the site joins its own from the part files.
 const combosDir = join(outDir, "combos");
-const joins = new Map<string, JoinedSelection>();
+// Of each join only its SHA-256 and size are kept, and of every part joined
+// its text and lines as well, which R7 and the load check read.
+const joins = new Map<string, { sha256: string; bytes: number }>();
+let allJoined: JoinedSelection | undefined;
 const selections = new Map<string, Restore>();
 for (const mix of everyMix()) {
   const key = keyOf(mix);
@@ -249,13 +252,14 @@ for (const mix of everyMix()) {
       ["colours" as const, ...mix].map((id) => [id, parts.bodies[id]] as const),
     ) as Partial<Record<ChromePartId, PartFile>>,
   );
-  joins.set(key, joined);
+  joins.set(key, measured(joined.text));
+  if (key === ALL_AREAS) allJoined = joined;
   selections.set(key, await writeSelection(combosDir, key, joined));
 }
 const allButOne = Object.fromEntries(
   AREA_IDS.map((left) => {
     const key = keyOf(AREA_IDS.filter((id) => id !== left));
-    return [key, Buffer.byteLength(joins.get(key)?.text ?? "")] as const;
+    return [key, joins.get(key)?.bytes ?? 0] as const;
   }),
 );
 const sizes = sizeLimits(
@@ -772,18 +776,24 @@ summary.choices = Object.fromEntries(
 // restore's check, whose captures of the target every combination is judged
 // against, each as it comes (src/verify/part-batches.ts).
 if (!protonIdle) throw new Error("No capture of Proton in the idle window to judge the base on.");
-const allJoined = joins.get(ALL_AREAS);
 if (!allJoined) throw new Error("Every part was not joined.");
-const judge = partsJudge({
-  whole: wholeForParts,
-  allJoined,
-  longhands: probe.target.sheets.longhands,
-  reference: {
-    version: pin.version,
-    proton: protonIdle,
-    unseen: unseenOn(UNSEEN, platform, targetVersion),
+const judge = partsJudge(
+  {
+    whole: wholeForParts,
+    allJoined,
+    longhands: probe.target.sheets.longhands,
+    reference: {
+      version: pin.version,
+      proton: protonIdle,
+      unseen: unseenOn(UNSEEN, platform, targetVersion),
+    },
   },
-});
+  sampled,
+);
+// The judge holds the captures from here and lets go of each once judged.
+wholeForParts.clear();
+wholeWindows.clear();
+protonIdle = undefined;
 await capturePartBatches(
   {
     platform,
@@ -832,7 +842,11 @@ await writeFile(
 );
 await rm(combosDir, { recursive: true, force: true });
 
-const joinedSheet = (key: string) => measured(joins.get(key)?.text ?? "");
+const joinedSheet = (key: string) => {
+  const sheet = joins.get(key);
+  if (!sheet) throw new Error(`The join ${key} was not written.`);
+  return sheet;
+};
 summary.parts = {
   ...partFiles,
   // Every userChrome.css the site can serve, by key, and the states it was

@@ -5,8 +5,10 @@
 import type { SvgFile } from "../capture/icons.ts";
 import type { BuildPin, Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
-import type { RestoreSheets } from "../restore/restore.ts";
+import type { ChromePartId } from "../restore/choices.ts";
+import { assembleHead, type PartFile, partBody, type RestoreSheets } from "../restore/restore.ts";
 import { type Builds, readBuilds, type Standing } from "./align.ts";
+import { AREAS, type AreaId, areaRules, areaScope, type Located, subjectKey } from "./areas.ts";
 import { type Described, describe } from "./declarations.ts";
 import {
   deriveIconRestore,
@@ -18,8 +20,13 @@ import {
   urlAliases,
   withTargetUrls,
 } from "./icons.ts";
-import { derivePropertyRestore, type PropertyRestore } from "./properties.ts";
-import { probeSheets, type SheetProbe } from "./sheets.ts";
+import {
+  derivePropertyRestore,
+  type PropertyProbe,
+  type PropertyRestore,
+  type PropertyScope,
+} from "./properties.ts";
+import { probeSheets, type SheetProbe, type Tree } from "./sheets.ts";
 import { BUILT_DIFFERENTLY } from "./structure.ts";
 import { deriveTokenRestore, type TokenRestore } from "./tokens.ts";
 
@@ -94,27 +101,9 @@ export interface DerivedRestore {
  */
 export function deriveRestore(probe: RestoreProbe): DerivedRestore {
   const { target } = probe;
-  if (target.sheets.documentUrl !== probe.documentUrl) {
-    throw new Error(
-      `The builds were probed in different windows: ${probe.documentUrl} and ${target.sheets.documentUrl}.`,
-    );
-  }
-  const aliases = urlAliases(target.icons.located, target.sheets.texts);
-  const builds = readBuilds(probe, target.sheets, aliases);
-  const longhandsDiffering = differingLonghands(probe.longhands, target.sheets.longhands);
-  const reach = {
-    elementKinds: target.sheets.elementKinds,
-    unprobedHosts: target.sheets.unprobedHosts,
-    builtDifferently: BUILT_DIFFERENTLY,
-  };
-  const tokens = deriveTokenRestore(builds, reach);
-  const properties = derivePropertyRestore(builds, {
-    ...reach,
-    documentUrl: target.sheets.documentUrl,
-    longhands: { ...probe.longhands, ...target.sheets.longhands },
-    reservedColors: [...new Set([...probe.reservedColors, ...target.sheets.reservedColors])],
-    longhandsDiffering,
-  });
+  const { aliases, builds, longhandsDiffering, properties: probed } = readProbe(probe);
+  const tokens = deriveTokenRestore(builds, probed);
+  const properties = derivePropertyRestore(builds, probed);
   const redrawn = deriveIconRestore(withTargetUrls(probe.icons, target.icons));
   return {
     sheets: { chrome: [tokens, properties], content: [redrawn.part] },
@@ -124,6 +113,156 @@ export function deriveRestore(probe: RestoreProbe): DerivedRestore {
       properties: properties.report,
       icons: redrawn.report,
       alignment: reportAlignment(probe, builds, aliases, longhandsDiffering),
+    },
+  };
+}
+
+/** The builds of a probe, lined up, with what the property part needs to know of them. */
+function readProbe(probe: RestoreProbe): {
+  aliases: ReadonlyMap<string, string>;
+  builds: Builds;
+  longhandsDiffering: readonly string[];
+  properties: PropertyProbe;
+} {
+  const { target } = probe;
+  if (target.sheets.documentUrl !== probe.documentUrl) {
+    throw new Error(
+      `The builds were probed in different windows: ${probe.documentUrl} and ${target.sheets.documentUrl}.`,
+    );
+  }
+  const aliases = urlAliases(target.icons.located, target.sheets.texts);
+  const builds = readBuilds(probe, target.sheets, aliases);
+  const longhandsDiffering = differingLonghands(probe.longhands, target.sheets.longhands);
+  return {
+    aliases,
+    builds,
+    longhandsDiffering,
+    properties: {
+      elementKinds: target.sheets.elementKinds,
+      unprobedHosts: target.sheets.unprobedHosts,
+      builtDifferently: BUILT_DIFFERENTLY,
+      documentUrl: target.sheets.documentUrl,
+      longhands: { ...probe.longhands, ...target.sheets.longhands },
+      reservedColors: [...new Set([...probe.reservedColors, ...target.sheets.reservedColors])],
+      longhandsDiffering,
+    },
+  };
+}
+
+/** A subject of the property part's rules: a base selector in the tree whose rules name it. */
+export interface PropertySubject {
+  readonly tree: Tree;
+  readonly base: string;
+}
+
+/**
+ * Every subject the property part of the restore asks whether to keep, once
+ * each: what the locate pass finds the areas of, so that `deriveParts` can
+ * hold each part to the subjects of its area.
+ */
+export function propertySubjects(probe: RestoreProbe): PropertySubject[] {
+  const { builds, properties } = readProbe(probe);
+  const subjects = new Map<string, PropertySubject>();
+  derivePropertyRestore(builds, properties, {
+    keepSubject: (tree, base) => {
+      subjects.set(subjectKey(tree, base), { tree, base });
+      return true;
+    },
+  });
+  return [...subjects.values()];
+}
+
+/** The restore's `userChrome.css` in parts (docs/decisions/selectable-parts.md). */
+export interface DerivedParts {
+  /** What every selection starts with: the whole restore's namespaces and layer order, and the areas' roots. */
+  readonly head: PartFile;
+  /**
+   * The body of each part: for the colours the whole restore's token part,
+   * and for each area the property part held to it and kept to its subjects.
+   */
+  readonly bodies: Readonly<Record<ChromePartId, PartFile>>;
+  /**
+   * For each area, how many subjects its part keeps, and how many of its
+   * blocks are written for elements of shadow trees under its container query.
+   */
+  readonly stats: Readonly<Record<AreaId, { readonly subjects: number; readonly gated: number }>>;
+}
+
+/**
+ * Derives the restore's `userChrome.css` in parts from what was probed and
+ * where the locate pass found the subjects of `propertySubjects`. Every part
+ * of an area keeps
+ *
+ * - the subjects found in the area, in the document or in shadow trees;
+ * - the subjects found nowhere, unless they can only match in a part of the
+ *   window left to Nova (`dead`), since a state no scene shows may hold them;
+ *
+ * and writes a shadow tree's rules for elements of shadow trees, under the
+ * area's container query, only for subjects found inside a shadow tree in
+ * the area and for those found nowhere (the policy P2s of the decision).
+ * Throws on a subject that `located` does not know, which is located for
+ * another probe.
+ */
+export function deriveParts(probe: RestoreProbe, located: Located): DerivedParts {
+  const { builds, properties: probed } = readProbe(probe);
+  const tokens = deriveTokenRestore(builds, probed);
+  const whole = derivePropertyRestore(builds, probed);
+  const bodies: Partial<Record<ChromePartId, PartFile>> = {
+    colours: partBody("colours", tokens.css),
+  };
+  const stats: Partial<Record<AreaId, { subjects: number; gated: number }>> = {};
+  for (const { id } of AREAS) {
+    const scope = scopeOf(id, located);
+    const kept = new Set<string>();
+    const part = derivePropertyRestore(builds, probed, {
+      ...scope,
+      keepSubject: (tree, base, url) => {
+        const keep = scope.keepSubject(tree, base, url);
+        if (keep) kept.add(subjectKey(tree, base));
+        return keep;
+      },
+    });
+    bodies[id] = partBody(id, part.css);
+    stats[id] = {
+      subjects: kept.size,
+      gated: part.css.split(`@container ${scope.area.gate} {`).length - 1,
+    };
+  }
+  return {
+    head: assembleHead([tokens, whole], areaRules()),
+    bodies: bodies as Record<ChromePartId, PartFile>,
+    stats: stats as Record<AreaId, { subjects: number; gated: number }>,
+  };
+}
+
+/**
+ * What holds the property part to area `id`, by where `located` found each
+ * subject. A subject placed in no area, as one found only inside a part of
+ * the window left to Nova, is kept in no part; listed as unplaced instead,
+ * it would be kept in every part.
+ */
+function scopeOf(id: AreaId, located: Located): Required<PropertyScope> {
+  const placed = (tree: Tree, base: string) => {
+    const key = subjectKey(tree, base);
+    const at = located.placed.get(key);
+    if (at === undefined && !located.unplaced.has(key)) {
+      throw new Error(
+        `The locate pass was not asked where ${base} (${JSON.stringify(tree)}) is, so it located another probe's subjects.`,
+      );
+    }
+    return { at, dead: located.dead.has(key) };
+  };
+  return {
+    area: areaScope(id),
+    keepSubject: (tree, base) => {
+      const { at, dead } = placed(tree, base);
+      if (at) return at.document.includes(id) || at.shadow.includes(id);
+      return !dead;
+    },
+    gateSubject: (tree, base) => {
+      const { at, dead } = placed(tree, base);
+      if (at) return at.shadow.includes(id);
+      return !dead;
     },
   };
 }

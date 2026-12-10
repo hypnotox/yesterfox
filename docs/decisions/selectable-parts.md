@@ -1,16 +1,133 @@
 ---
 type: Architecture Decision
 title: Selectable parts of the restore
-description: How the restore is offered as two parts, the look and the icons, that the pipeline checks alone and together and the site's picker assembles in the visitor's browser from checked files, with the marker per stylesheet, and why exact parts per area of the window were rejected; read before changing the parts, their check, the markers, or the picker.
+description: How the restore is offered as selectable parts, a Proton base that always applies, five areas of Proton shapes, and Proton icons, which the pipeline checks in every combination it offers and the visitor's browser assembles from checked files; the agent's design of the area parts (pending until built), the look and the icons built now with their markers and check, and why exact parts per area were rejected; read before changing the parts, their checks, the markers, or the picker.
 decision_status: pending
 status: draft
 ---
 
 # Decision: selectable parts of the restore
 
-The owner decided on 2026-12-10 that visitors can choose parts of the restore, that their browser assembles the download from finished files the pipeline checked, and that for now the parts are "Proton look" and "Proton icons" ([distribution](distribution.md)). How that is built is the agent's choice, recorded here on 2026-12-10 and built with it; the owner has not confirmed it.
+The owner decided on 2026-12-10 that visitors can choose parts of the restore, and that their browser assembles the download from finished files the pipeline checked ([distribution](distribution.md)). Later that day the owner chose which parts: a shared Proton base and five areas of Proton shapes, beside Proton icons. That choice and its checks are the owner's.
 
-## Decision and rationale
+How the area parts are built and checked is the agent's design, recorded here on 2026-12-10 and pending until the pipeline builds and checks it on all three systems; the owner has not confirmed it. Until then the site offers the two parts built first, "Proton look" and "Proton icons", described under [Built now](#built-now-the-look-and-the-icons).
+
+## The owner's decision (2026-12-10)
+
+The checkboxes, in the order the site shows them:
+
+| Label | What it holds | Id |
+|---|---|---|
+| Proton base | The whole token part of `userChrome.css`: Proton's colours for the whole window, and with them many of Proton's rounded corners and spacings. Included whenever an area is ticked. | `colours` |
+| Tabs | Proton's shapes for the tab strip | `tabs` |
+| Toolbars and window | Proton's shapes for the toolbars, the window frame, and whatever no other area holds | `window` |
+| Address bar | Proton's shapes for the address bar and the search bar | `urlbar` |
+| Sidebar | Proton's shapes for the sidebar | `sidebar` |
+| Menus and panels | Proton's shapes for menus, panels, and tooltips | `menus` |
+| Proton icons | `userContent.css`, Proton's icons | `icons` |
+
+- **The labels are the owner's.** The base was first called "Proton colours". Measured, it also brings many of Proton's corners and spacings, and leaves some text, border, and fill colours to the areas, so the owner named it "Proton base" (2026-12-10). The ids are the code's and do not change with a label.
+- **The checks the owner set:**
+  - in each combination, the ticked areas equal the whole restore, apart from resolved layout values that follow a neighbouring area's size;
+  - the base equals the whole restore's tokens everywhere;
+  - restyling, start-up, and size stay within limits, measured in CI on all three systems.
+- **Every choice offered is checked,** as [distribution](distribution.md) states: every `userChrome.css` the site can serve is judged in the target.
+- **Three prebuilt zips** were an open question while only the look and the icons were offered: the site could link three whole zips and pick one with CSS `:has()`, with no script. The owner's choice of areas makes 65 zips per system and version, which the visitor's browser assembles, so the question is answered.
+
+## Why a shared base
+
+Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area)): each part restated the tokens for its own area, and the scope rules and the bulk cost too much. A second spike tried a base that always applies, unscoped, with parts that hold only Proton's property rules for their area (Linux, 162.0, 2026-12-10):
+
+| Limit | Must hold | Measured |
+|---|---|---|
+| L1 correctness, adapted | ticked areas equal the whole restore; tokens equal the whole restore's everywhere | 0 cells in idle default and compact. In the sidebar scene 4 `grid-template-columns` cells and 1 `grid-template-rows` cell differ, which follow the size of an unticked neighbour |
+| L2 restyle, toggling density | worst all-but-one at most 2.0 times the whole restore | 1.89 and 1.98 times, in two sessions |
+| L3 changing a custom property on the root | at most 2.0 times | 2.20 times as built; 0.99 times without the shadow-tree copies of subjects never found in a shadow tree |
+| L4 start, to the first snapshot | worst all-but-one at most 2 s more | 964 ms more |
+| L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB | largest part 1.25 MB, worst all-but-one 4.41 MB |
+
+- **Locating the rules:** the property part's 3,721 subjects were located in the target in the four scenes. 907 match no element and stayed in every part; 238 were found only under the URL bar's results list, which the restore leaves to Nova.
+- **The base alone is most of the restore.** In the idle window it gives Proton's value for 1,081 of the 1,577 standard cells the whole restore changes (69%); 493 keep Nova's value and 3 take a value neither has. Of the layout cells, 131 reach Proton, 77 keep Nova, and 55 on 25 elements land between the two: the tab is 34 px high, against Nova's 30 and Proton's 36.
+- **What the base leaves:** an unticked area keeps Nova's layout under Proton's colours, corners, and spacings, so it looks like neither design; and some of its text, border, and fill colours stay unlike Proton's, because they come from property rules, not tokens. In screenshots the base alone looked close to the whole restore in the idle window, and the open sidebar read as Nova's in Proton's colours.
+- **What the spike left thin:** L2's margin, and Windows and macOS, which it did not measure. The design below measures both before the parts are built.
+
+## Design of the area parts (agent, pending)
+
+The agent's design, 2026-12-10. It takes effect when the pipeline builds and checks it on all three systems. Its limits and the rule that chooses the pruning were fixed before anything was built.
+
+### Files and what the site serves
+
+Each system's restore of a target gets a `parts/` folder beside `chrome/`:
+
+- `head.userChrome.css`: the header, every `@namespace`, one `@layer` statement in the whole restore's order, the area layer that sets `--yesterfox-area` on each area's roots, and the head's marker.
+- `colours.userChrome.css`: the whole restore's token part byte for byte, plus its marker.
+- One file per area: that area's property rules, contained and pruned, plus its marker. An area file holds only `@-moz-document` and `@layer` blocks.
+
+The site serves the whole restore's `userChrome.css` when every area is ticked, an empty sheet when neither the base nor an area is, and otherwise the head, the base, and the ticked areas joined in the order of the table above. `userContent.css` is whole when "Proton icons" is ticked and empty otherwise, and nothing ticked is refused. That makes 33 sheets and 65 zips per system and version. Combinations are judged with an empty `userContent.css`: the look-alone check showed on all three systems that `userContent.css` leaves the captured window unchanged, so the icons are checked apart.
+
+### Containment
+
+- **Roots:** window is `:root`, the catch-all. Tabs: `#TabsToolbar`. Address bar: `#urlbar-container` and `#search-container`. Sidebar: `#sidebar-box`, `#sidebar-main`, `#sidebar-splitter`, and `#sidebar-launcher-splitter`. Menus: `menupopup`, `panel`, `panelview`, `popupnotification`, `tooltip`, and `#mainPopupSet`. An element belongs to its innermost root. Nothing inside the URL bar's results list is a root, and every area leaves the list out.
+- **Rules for the document** are limited to their area's elements by a `:where()` selector that names the area's roots and leaves out the roots of other areas nested inside them.
+- **Rules for a shadow tree** cannot see the area from inside it. Each keeps a copy limited to the area, and a copy gated by `@container style(--yesterfox-area: <id>)` only where its subject was found inside a shadow tree in that area. Gates cost restyle time (L3), so they are kept only where needed.
+- **The base is not scoped:** the tokens are shared by every area.
+
+### Pruning
+
+An area keeps the subjects located in it. Subjects located nowhere stay in every area. The policy is chosen by measurement on all three systems before the pipeline is built, by a rule fixed in advance:
+
+- **P2s, the default:** drop subjects that name `urlbarView`, which only the results list holds (about 208 of the 907 located nowhere), and keep a gated copy of the unlocated shadow-tree subjects in every area. A check asserts in every scene that no element outside the results list names `urlbarView`.
+- **P2:** the same without those gated copies, taken only if P2s misses the target and P2 meets it. The gap is then published.
+- **Otherwise the owner chooses:** routing the subjects located nowhere to one area, raising the limit, or fewer areas.
+
+The target is that L2 and L3 of the worst all-but-one stay at most 1.8 times the whole restore on all three systems, a margin below the 2.0 limit.
+
+### The checks
+
+Every capture strips the `--yesterfox-` properties before comparing. An element's area is read from its `--yesterfox-area` in the combination's own capture. Layout values that follow a neighbour's size are the capture's box and the resolved `width`, `height`, `top`, `right`, `bottom`, `left`, `perspective-origin`, `transform-origin`, `grid-template-rows`, and `grid-template-columns`.
+
+| Rule | What it requires |
+|---|---|
+| R0, static | Area files hold only their own blocks, only layers the head declares, and only their own marker as a custom property. The base equals the whole restore's token part plus its marker. Checked in the pipeline and again by the site. |
+| R1, the base | In every capture of a combination, every custom property of every element equals the whole restore's. |
+| R2, ticked areas | Every cell equals the whole restore's. A layout cell may differ only while R5 and R7 hold, and at most 16 per capture, each listed in the report. |
+| R3, unticked areas | Every cell equals the base alone's in the same state, except an inherited value equal to its parent's where the parent passed. |
+| R4, elements | The elements of ticked areas are the whole restore's, those of unticked areas the base alone's, and the window is the whole restore's size. Every element whose cells differ carries an area. |
+| R5, all joined | The base and every area joined equal the whole restore in every cell. |
+| R6, not vacuous | The whole restore changes tokens, and each area owns at least one cell where the whole restore differs from the base alone. |
+| R7, rule containment | In the all-joined browser, every rule of an area that matches an element matches only elements of that area, read through `InspectorUtils.getCSSStyleRules` and the line ranges of the join. |
+
+- **Markers:** the head, the base, and every area carry a marker, and every capture reads all of them and the whole restore's. The ones a combination holds must be exact, the others empty.
+- **What is checked, per system:** the base alone and all 31 mixes of areas in the idle default state; the base alone in the other scenes' defaults and in idle compact, dark, and Alpenglow; in each scene that opens an area, that area alone and the window alone; all joined in every scene, with R7 and the load check; and the base alone on 161.0, which must change nothing there. 48 browsers in all, plus one per scene to locate the subjects.
+- **Why R7:** R2's excuse for layout values would otherwise pass a leak that sets only layout. If R7 cannot map rules to their area, R2 excuses only `grid-template-rows`, `grid-template-columns`, and the box, with the same cap, and the gap is recorded.
+
+### Limits
+
+Measured in CI on every system. Timing runs one browser at a time after the checks: the whole restore and the two largest all-but-one, five rounds in rotated order, each round's ratio against that round's whole restore, and the median as the verdict.
+
+| Limit | Must hold |
+|---|---|
+| L2 restyle, toggling density | worst all-but-one at most 2.0 times the whole restore |
+| L3 a custom property changed on the root | at most 2.0 times |
+| L4 start to the first snapshot | at most 1.5 times |
+| L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB |
+
+The parts are not merged while any system's L2 or L3 is within 0.1 of its limit; the owner then chooses, as under Pruning.
+
+### What it cannot see
+
+- Layout in unticked areas, which R7 bounds.
+- Mixes of areas outside the idle default state, apart from the areas a scene opens.
+- States and elements no scene shows, among them closed popups, customize mode, and buttons moved into another area. Pruning rests on the four scenes, so such elements in a ticked area may keep Nova's shapes.
+- The base alone against either design: in the spike, 3 cells and 55 layout cells took values neither design has.
+
+### CI time
+
+The part checks add an estimated 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
+
+## Built now: the look and the icons
+
+The first two parts, "Proton look" (`userChrome.css`) and "Proton icons" (`userContent.css`), are built and passed on Linux, Windows, and macOS in Reference run 48632973159. The area parts replace them; their two checks stay as the combinations `colours+tabs+window+urlbar+sidebar+menus` and `icons`.
 
 ### The choices
 
@@ -103,9 +220,8 @@ What the costs come from:
 
 ## Open
 
-- **A simpler route (owner decides; in the [roadmap](../roadmap.md)).** With two parts there are only three zips. The pipeline could publish all three and let CSS `:has()` pick the link, which keeps the site without script and nothing in the browser. The owner's decision names assembly in the browser, so this design follows it.
-- **Exact windows across browsers** held in all four scenes on Linux. Hosted Windows and macOS show it in their first Reference run.
-- **"Proton icons" covers only drawings inside files.** Where Nova names another file than Proton through a `url()` in a chrome rule, the look brings Proton's file back, and the icons alone keep 162.0's choice there. The site says so beside the checkboxes.
-- **The "not restorable" list describes both parts together.** For example, "icons that Nova redrew are Proton's again" is untrue of the look alone. The site says so beside the checkboxes instead of changing the list.
+- **Windows and macOS are unmeasured for the area parts.** Before the pipeline is built, a run that is never merged measures L2 to L5 and the rules for ticked and unticked areas on all three systems, and so chooses the pruning policy.
+- **What the base carries (owner decides, only if that run shows a need).** If ticked areas fail on Windows or macOS through inherited text values, such as `font` and `color` on the root or the address bar's font size, the base could also carry Proton's inherited text rules on the ancestors of the area roots. The owner defined the base as the token part, so widening it is theirs; restating those values at each area root instead is the agent's choice.
+- **"Proton icons" covers only drawings inside files.** Where Nova names another file than Proton through a `url()` in a chrome rule, `userChrome.css` brings Proton's file back, and the icons alone keep 162.0's choice there. The site says so beside the checkboxes.
+- **The "not restorable" list describes the whole restore.** For example, "icons that Nova redrew are Proton's again" is untrue without the icons. The site says so beside the checkboxes instead of changing the list.
 - **A stored zip is larger** than a deflated one: about 3.1 MB for the look on Linux, against about 0.28 MB for the deflated zip of the whole restore. The browser assembles it locally; what it fetches is the stylesheets and the licence.
-- **Shared colours with parts for shapes** is being measured as the next trial ([distribution](distribution.md)).

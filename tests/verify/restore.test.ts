@@ -14,17 +14,33 @@ import {
 import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 describe("UNSEEN", () => {
-  // The owner allowed exactly this one exception on 2026-12-09 and it is never
+  // The owner allowed exactly this one exception on 2026-12-09, and on
+  // 2026-12-10 extended it to each system's own measured value; it is never
   // published, so a row added or widened here is a change to the owner's
-  // decision, not a fix of a failing check.
-  it("is exactly the owner's one exception", () => {
+  // decision, not a fix of a failing check. Windows has no row until its run
+  // has measured the box.
+  it("is exactly the owner's one exception, with each system's own value", () => {
     expect(
-      UNSEEN.map(({ key, name, values, versions }) => ({ key, name, values, versions })),
+      UNSEEN.map(({ key, name, values, systems, versions }) => ({
+        key,
+        name,
+        values,
+        systems,
+        versions,
+      })),
     ).toEqual([
       {
         key: "#sidebar-box",
         name: "padding-left",
         values: { proton: "0px", restored: "8px" },
+        systems: ["linux"],
+        versions: ["162.0"],
+      },
+      {
+        key: "#sidebar-box",
+        name: "padding-left",
+        values: { proton: "0px", restored: "5.5px" },
+        systems: ["darwin"],
         versions: ["162.0"],
       },
     ]);
@@ -112,6 +128,7 @@ describe("assessNoOp", () => {
       key: "#sidebar-box",
       name: "padding-left",
       values: { proton: "0px", restored: "8px" },
+      systems: ["linux"],
       versions: ["162.0"],
       reason: "A reason.",
       evidence: "a test",
@@ -125,9 +142,10 @@ describe("assessNoOp", () => {
     expect(judge("none", "4px").problems).toHaveLength(1);
     expect(judge("none", "8px", []).problems).toHaveLength(1);
 
-    expect(staleUnseen([row], "162.0", new Set([row]))).toEqual([]);
-    expect(staleUnseen([row], "163.0", new Set())).toEqual([]);
-    expect(staleUnseen([row], "162.0", new Set())).toEqual([
+    expect(staleUnseen([row], "linux", "162.0", new Set([row]))).toEqual([]);
+    expect(staleUnseen([row], "linux", "163.0", new Set())).toEqual([]);
+    expect(staleUnseen([row], "darwin", "162.0", new Set())).toEqual([]);
+    expect(staleUnseen([row], "linux", "162.0", new Set())).toEqual([
       "The exception for #sidebar-box padding-left, 0px on Proton and 8px with the restore while hidden, took nothing.",
     ]);
   });

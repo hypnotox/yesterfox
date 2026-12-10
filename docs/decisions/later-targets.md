@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). On Linux that passes with the accepted differences and the one exception below (2026-12-09); Windows and macOS are to be read from the Reference run ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
+Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). On a Linux desktop that passed with the accepted differences and the one exception below (2026-12-09). The entries for Linux and macOS now hold the values Reference run 48428914497 measured on the hosted runners, so the desktop fails on the notification bar's pinned boxes alone, and a run has yet to show both systems passing; Windows is still to be read ([roadmap](../roadmap.md), item 1). Nothing is published, and nothing runs against Beta or Nightly.
 
 ## Context
 
@@ -27,7 +27,7 @@ The owner's, on 2026-12-09:
 - **Tokens are compared across the builds.** The tokens the restore states must have Proton 161's values in the target. Tokens that only one of the builds has are reported and not judged. This replaces comparing token values only within the reference build ([verification by measurement](measured-verification.md)).
 - **Engine renames are a table.** A value or property that Firefox renamed between the builds, such as `anchors-visible`, is compared through a table of renames.
 - **Elements gone from the target or new in it** pass only through accepted differences written by hand, each with its reason.
-- **One unpublished exception.** `#sidebar-box` may have `padding-left` 0 px in Proton and 8 px with the restore, only while it is `display: none` in both captures, which the check asserts, in the No-op and the direct check alike. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px. The generator first tries to avoid it.
+- **One unpublished exception.** `#sidebar-box` may have `padding-left` 0 px in Proton and 8 px with the restore, only while it is `display: none` in both captures, which the check asserts, in the No-op and the direct check alike. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px. The generator first tries to avoid it. The owner extended it on 2026-12-10: the exception takes each system's own measured value, pinned for each system, 8 px on Linux and 5.5 px on macOS (Reference run 48428914497), and on Windows the value its own run measures; it stays unpublished and holds only while the box is `display: none` in both captures.
 
 The agent's reading of the owner's direction, on 2026-12-09 and not confirmed by the owner:
 

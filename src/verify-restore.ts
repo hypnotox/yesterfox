@@ -466,7 +466,7 @@ problems.push(
     ({ label }) =>
       `accepted differences: ${label} is accepted on ${platform} ${targetVersion} and matched nothing in any scene or state; remove or narrow its entry in src/verify/accepted.ts.`,
   ),
-  ...staleUnseen(UNSEEN, targetVersion, usedUnseen).map(
+  ...staleUnseen(UNSEEN, platform, targetVersion, usedUnseen).map(
     (problem) => `unseen differences: ${problem}`,
   ),
   ...staleRenames(KNOWN, targetVersion, usedRenames).map((problem) => `known changes: ${problem}`),

@@ -11,6 +11,7 @@ import {
   isEmpty,
   ownDifferences,
 } from "../compare/compare.ts";
+import type { Platform } from "../firefox/pins.ts";
 import type { Pinned } from "./accepted.ts";
 import {
   CLOSE_BUTTON_HEIGHT,
@@ -104,13 +105,16 @@ export const isColour = (value: string) => COLOUR.test(value);
  * A difference between Proton and a capture with the restore that no user
  * sees, let pass in the No-op and in the comparison with the target alike
  * while the element is `display: none` in both captures. It is the owner's
- * exception (2026-12-09), not a claim to users, so it is never published;
- * the values are pinned, so that another change of the property still fails.
+ * exception (2026-12-09, each system's own value since 2026-12-10), not a
+ * claim to users, so it is never published; the values are pinned for the
+ * systems a row names, so that another change of the property still fails.
  */
 export interface Unseen {
   readonly key: string;
   readonly name: string;
   readonly values: Pinned;
+  /** The systems whose run measured these values. */
+  readonly systems: readonly Platform[];
   /** Exact pinned versions of the target whose restore makes the difference. */
   readonly versions: readonly string[];
   readonly reason: string;
@@ -118,16 +122,32 @@ export interface Unseen {
   readonly evidence: string;
 }
 
+// The hidden box's padding on each system, as 162.0's `--space-small` gives
+// it there; Windows gets a row once its run has measured the box.
+const SIDEBAR_BOX_REASON =
+  "161 sets the hidden box's padding by script only while the box is shown, and the restore's fill states 162.0's `#sidebar-container[hidden] ~ #sidebar-box { padding-inline-start: var(--space-small) }`, which the open box needs; only `display: none` tells the two apart, which a stylesheet's selector cannot see.";
+const SIDEBAR_BOX_SOURCE = "chrome://browser/skin/sidebar.css:37-39 in 162.0";
+const SIDEBAR_BOX_SEEN =
+  "differences- and noop-*.json in every scene and state but the open sidebar's";
+
 export const UNSEEN: readonly Unseen[] = [
   {
     key: "#sidebar-box",
     name: "padding-left",
     values: { proton: "0px", restored: "8px" },
+    systems: ["linux"],
     versions: ["162.0"],
-    reason:
-      "161 sets the hidden box's padding by script only while the box is shown, and the restore's fill states 162.0's `#sidebar-container[hidden] ~ #sidebar-box { padding-inline-start: var(--space-small) }`, which the open box needs; only `display: none` tells the two apart, which a stylesheet's selector cannot see.",
-    evidence:
-      "chrome://browser/skin/sidebar.css:37-39 in 162.0; differences- and noop-*.json of npm run verify:restore on Linux, 2026-12-09, in every scene but the open sidebar",
+    reason: SIDEBAR_BOX_REASON,
+    evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of npm run verify:restore on Linux (2026-12-09) and of the Linux job of Reference run 48428914497 (34f4ad0, 2026-12-10)`,
+  },
+  {
+    key: "#sidebar-box",
+    name: "padding-left",
+    values: { proton: "0px", restored: "5.5px" },
+    systems: ["darwin"],
+    versions: ["162.0"],
+    reason: SIDEBAR_BOX_REASON,
+    evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of the macOS job of Reference run 48428914497 (34f4ad0, 2026-12-10)`,
   },
 ];
 
@@ -157,17 +177,22 @@ export function unseenIn(
   };
 }
 
+/** The rows of `rows` for `platform` and `version`. */
+export const unseenOn = (rows: readonly Unseen[], platform: Platform, version: string) =>
+  inEffect(rows, version).filter((row) => row.systems.includes(platform));
+
 /**
- * Every row of `rows` in effect for `version` that took nothing in a run:
- * the difference is gone, or shows now, and the row no longer says what is
- * true.
+ * Every row of `rows` in effect on `platform` for `version` that took
+ * nothing in a run: the difference is gone, or shows now, and the row no
+ * longer says what is true.
  */
 export function staleUnseen(
   rows: readonly Unseen[],
+  platform: Platform,
   version: string,
   used: ReadonlySet<Unseen>,
 ): string[] {
-  return inEffect(rows, version)
+  return unseenOn(rows, platform, version)
     .filter((row) => !used.has(row))
     .map(
       (row) =>

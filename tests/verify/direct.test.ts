@@ -651,6 +651,7 @@ describe("assessDirect", () => {
       key: SIDEBAR,
       name: "padding-left",
       values: { proton: "0px", restored: "8px" },
+      systems: ["linux"],
       ...WHY,
     };
     const scene = (display: string): Scene => ({
@@ -675,9 +676,12 @@ describe("assessDirect", () => {
     const shown = assess(scene("flex"), { unseen: [row] });
     expect(shown.problems).toHaveLength(2);
     expect(shown.usedUnseen).toEqual([]);
-    // Only for the target it names, and only with its values.
+    // Only for the target and the system it names, and only with its values.
     expect(
       assess(scene("none"), { unseen: [{ ...row, versions: ["163.0"] }] }).problems,
+    ).toHaveLength(2);
+    expect(
+      assess(scene("none"), { unseen: [{ ...row, systems: ["darwin"] }] }).problems,
     ).toHaveLength(2);
     const other = { ...row, values: { proton: "0px", restored: "4px" } };
     expect(assess(scene("none"), { unseen: [other] }).problems).toHaveLength(2);

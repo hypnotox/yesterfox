@@ -39,6 +39,7 @@ import {
   reader,
   type Unseen,
   unseenIn,
+  unseenOn,
 } from "./restore.ts";
 
 export interface TargetEvidence {
@@ -212,7 +213,7 @@ export function assessDirect(
   const TARGET = version;
   const TARGET_RESTORED = `${version} with the restore`;
   const id = (d: Pick<Difference, "key" | "name">) => `${d.key}\n${d.name}`;
-  const unseen = knowledge.unseen.filter((row) => row.versions.includes(version));
+  const unseen = unseenOn(knowledge.unseen, where.platform, version);
 
   const marked = (...captures: Capture[]) =>
     new Set(

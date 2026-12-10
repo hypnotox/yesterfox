@@ -50,6 +50,50 @@ export interface Assembled {
   readonly entries: readonly ZipPart[];
 }
 
+/**
+ * The parts a visitor can tick, in the order of a selection's key: the base,
+ * the areas, and the part that is `userContent.css`.
+ */
+export interface PartList {
+  /** Joined after the head into every `userChrome.css` with an area, so ticking any area ticks it. */
+  readonly base: string;
+  /** Each a body of `userChrome.css`, joined after the base in this order. */
+  readonly areas: readonly string[];
+  /** All of `userContent.css`. */
+  readonly content: string;
+}
+
+/** The checked files that the picker joins into the zips of one system. */
+export interface PartPieces {
+  /** Starts every `userChrome.css` joined from parts. */
+  readonly head: PartFile;
+  /** By part id: the base's and each area's body of `userChrome.css`, and the content part's `userContent.css`. */
+  readonly parts: Readonly<Record<string, PartFile>>;
+  /** The whole restore's `userChrome.css`, which a zip with every area holds. */
+  readonly userChrome: PartFile;
+  /** The sheets without rules, for a stylesheet that no ticked part is in. */
+  readonly emptyUserChrome: PartFile;
+  readonly emptyUserContent: PartFile;
+  /** The licence, with its name in the zip. */
+  readonly licence: ZipPart;
+}
+
+/** One file of a planned zip: its name, and the files whose bytes it is, one after another. */
+export interface PlannedEntry {
+  readonly name: string;
+  readonly pieces: readonly PartFile[];
+}
+
+/** The zip of a selection, as the site generator computed it for the picker to assemble. */
+export interface SelectionZip {
+  /** The selection's key: its ticked ids, after normalising, joined with `+`. */
+  readonly key: string;
+  readonly file: string;
+  /** Of the zip, which the picker refuses to offer if it differs. */
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
 export interface Download {
   readonly platform: Platform;
   /** The zip's file name, in `downloads/`: the whole restore, which needs no script. */

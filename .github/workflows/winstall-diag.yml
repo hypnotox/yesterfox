@@ -64,17 +64,24 @@ jobs:
           } *>&1 | Tee-Object out/diag/machine.txt
       - name: Start sampling
         shell: pwsh
-        run: Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/sample.ps1","-Out","$PWD/out/diag/samples.txt" -WindowStyle Hidden
+        run: |
+          Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/sample.ps1","-Out","$PWD/out/diag/samples.txt" -WindowStyle Hidden
+          if (${{ matrix.rep }} -ge 3) {
+            Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/force-update.ps1","-Out","$PWD/out/diag/force.txt" -WindowStyle Hidden
+          }
       - name: Generate and verify the restore
         run: npm run verify:restore
       - name: Describe the services
         if: always()
         shell: pwsh
         run: |
-          tasklist /svc | Out-File out/diag/services.txt
-          Get-Volume | Format-Table DriveLetter, FileSystemLabel, Size, SizeRemaining | Out-File -Append out/diag/services.txt
-          Get-PhysicalDisk | Format-Table DeviceId, FriendlyName, MediaType, Size | Out-File -Append out/diag/services.txt
-          Get-Partition | Format-Table DiskNumber, DriveLetter, Size | Out-File -Append out/diag/services.txt
+          & {
+            Get-MpComputerStatus | Select-Object AntivirusSignatureLastUpdated, AntivirusSignatureVersion, AMEngineVersion, AMServiceEnabled | Format-List
+            Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 80 -ErrorAction SilentlyContinue | Format-Table @{n='Time';e={$_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')}}, Id, @{n='Message';e={($_.Message -split "`n")[0]}} -AutoSize
+            Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Microsoft-Windows-WindowsUpdateClient'} -MaxEvents 40 -ErrorAction SilentlyContinue | Format-Table @{n='Time';e={$_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')}}, Id, @{n='Message';e={($_.Message -split "`n")[0]}} -AutoSize
+            Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Service Control Manager'} -MaxEvents 60 -ErrorAction SilentlyContinue | Format-Table @{n='Time';e={$_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss')}}, Id, @{n='Message';e={($_.Message -split "`n")[0]}} -AutoSize
+            Get-ScheduledTask | Where-Object { $_.TaskPath -like '*Defender*' -or $_.TaskPath -like '*UpdateOrchestrator*' -or $_.TaskPath -like '*WindowsUpdate*' } | Get-ScheduledTaskInfo | Format-Table TaskName, LastRunTime, NextRunTime -AutoSize
+          } *>&1 | Out-File -Encoding utf8 -Width 300 out/diag/events.txt
           Get-Content out/diag/samples.txt -Tail 3
       - name: Upload the reports
         if: always()

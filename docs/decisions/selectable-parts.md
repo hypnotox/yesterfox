@@ -42,8 +42,8 @@ Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area))
 |---|---|---|
 | L1 correctness, adapted | ticked areas equal the whole restore; tokens equal the whole restore's everywhere | 0 cells in idle default and compact. In the sidebar scene 4 `grid-template-columns` cells and 1 `grid-template-rows` cell differ, which follow the size of an unticked neighbour |
 | L2 restyle, toggling density | worst all-but-one at most 2.0 times the whole restore | 1.89 and 1.98 times, in two sessions |
-| L3 changing a custom property on the root | at most 2.0 times | 2.20 times as built; 0.99 times without the shadow-tree copies of subjects never found in a shadow tree |
-| L4 start, to the first snapshot | worst all-but-one at most 2 s more | 964 ms more |
+| L3 changing a custom property on the root | all parts at most 2.0 times the whole restore | 2.20 times as built; 0.99 times without the shadow-tree copies of subjects never found in a shadow tree |
+| L4 start, to the first snapshot | worst all-but-one at most 2 s more than the whole restore | 964 ms more |
 | L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB | largest part 1.25 MB, worst all-but-one 4.41 MB |
 
 - **Locating the rules:** the property part's 3,721 subjects were located in the target in the four scenes. 907 match no element and stayed in every part; 238 were found only under the URL bar's results list, which the restore leaves to Nova.
@@ -91,7 +91,7 @@ Every capture strips the `--yesterfox-` properties before comparing. An element'
 | R0, static | Area files hold only their own blocks, only layers the head declares, and only their own marker as a custom property. The base equals the whole restore's token part plus its marker. Checked in the pipeline and again by the site. |
 | R1, the base | In every capture of a combination, every custom property of every element equals the whole restore's. |
 | R2, ticked areas | Every cell equals the whole restore's. A layout cell may differ only while R5 and R7 hold, and at most 16 per capture, each listed in the report. |
-| R3, unticked areas | Every cell equals the base alone's in the same state, except an inherited value equal to its parent's where the parent passed. |
+| R3, unticked areas | Every cell other than the layout values above equals the base alone's in the same state, except an inherited value equal to its parent's where the parent passed. |
 | R4, elements | The elements of ticked areas are the whole restore's, those of unticked areas the base alone's, and the window is the whole restore's size. Every element whose cells differ carries an area. |
 | R5, all joined | The base and every area joined equal the whole restore in every cell. |
 | R6, not vacuous | The whole restore changes tokens, and each area owns at least one cell where the whole restore differs from the base alone. |
@@ -103,13 +103,13 @@ Every capture strips the `--yesterfox-` properties before comparing. An element'
 
 ### Limits
 
-Measured in CI on every system. Timing runs one browser at a time after the checks: the whole restore and the two largest all-but-one, five rounds in rotated order, each round's ratio against that round's whole restore, and the median as the verdict.
+Measured in CI on every system. Timing runs one browser at a time after the checks: the whole restore and the two largest all-but-one, five rounds in rotated order, each round's ratio against that round's whole restore, and the median as the verdict. L4 is a ratio here, not the spike's 2 s more, because the three systems' runners start the browser at different speeds; the spike's 964 ms more is 1.31 times.
 
 | Limit | Must hold |
 |---|---|
 | L2 restyle, toggling density | worst all-but-one at most 2.0 times the whole restore |
-| L3 a custom property changed on the root | at most 2.0 times |
-| L4 start to the first snapshot | at most 1.5 times |
+| L3 a custom property changed on the root | worst all-but-one at most 2.0 times the whole restore |
+| L4 start to the first snapshot | worst all-but-one at most 1.5 times the whole restore |
 | L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB |
 
 The parts are not merged while any system's L2 or L3 is within 0.1 of its limit; the owner then chooses, as under Pruning.

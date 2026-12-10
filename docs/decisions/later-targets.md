@@ -8,7 +8,7 @@ status: draft
 
 # Decision: targets after Firefox 161
 
-Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). Its accepted differences and the exception below hold the values the hosted runners measured, for Linux and macOS in Reference run 48428914497 and for Windows in Reference runs 48562425375 and 48565477150; which runs pass with them is in the [roadmap](../roadmap.md). Nothing is published, and nothing runs against Beta or Nightly.
+Decided by the owner on 2026-12-09, replacing the design agreed on 2026-11-28 ([history](#history)). In effect for 162.0, the first target: the generator derives its restore from 162.0's own stylesheets with 161's Proton stated over them, and the restore check judges 162.0 with it directly against Proton 161, with the No-op on 161 ([restore check](../topics/restore-check.md)). Its accepted differences and the exception below hold the values the hosted runners measured, for Linux and macOS in Reference run 48428914497 and for Windows in Reference runs 48562425375 and 48565477150; which runs pass with them is in the [roadmap](../roadmap.md). The restore for 162.0 is published since v0.1.0 ([distribution](distribution.md)); nothing runs against Beta or Nightly.
 
 ## Context
 
@@ -28,10 +28,10 @@ The owner's, on 2026-12-09:
 - **Engine renames are a table.** A value or property that Firefox renamed between the builds, such as `anchors-visible`, is compared through a table of renames.
 - **Elements gone from the target or new in it** pass only through accepted differences written by hand, each with its reason.
 - **One unpublished exception.** `#sidebar-box` may have `padding-left` 0 px in Proton and 8 px with the restore, only while it is `display: none` in both captures, which the check asserts, in the No-op and the direct check alike. 161 sets that padding by script only while the box is shown, and the fill gives the hidden box the target's 8 px. The generator first tries to avoid it. The owner extended it on 2026-12-10: the exception takes each system's own measured value, pinned for each system, 8 px on Linux and 5.5 px on macOS (Reference run 48428914497), and on Windows the value its own run measures, 6 px (Reference runs 48562425375 and 48565477150); it stays unpublished and holds only while the box is `display: none` in both captures.
+- **Base drift is put back** (owner, 2026-12-10). Where the target changed something the restore touches, the restore states Proton 161's value wherever it can, such as the mini-window icon, the tokens of `#more-actions-manage-settings`, and the `--tab-group-*-text-invert` tokens. The agent had read the owner's direction that way on 2026-12-09; asked, the owner confirmed it: "Yes, we want 161's values".
 
 The agent's reading of the owner's direction, on 2026-12-09 and not confirmed by the owner:
 
-- **The outcome against Proton 161 is what counts.** Drift between the builds on what the restore touches is put back where the restore can put it back, such as the mini-window icon, the tokens of `#more-actions-manage-settings`, and the `--tab-group-*-text-invert` tokens.
 - **Only tokens Proton lacks are report-only.** The check reads "tokens that only one of the builds has" as tokens Proton 161 lacks on the element, such as one new in the target, and reports those. A token that only Proton has, which the restore states again, is judged like any other and must have Proton's value in the target with the restore. This is stricter than the owner's words ([verification by measurement](measured-verification.md), [restore check](../topics/restore-check.md)).
 
 Kept from 2026-11-28:

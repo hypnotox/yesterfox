@@ -10,7 +10,7 @@ paths:
 
 Yesterfox gives people the previous Firefox look on current Firefox without writing CSS themselves. The target is the pre-redesign "Proton" look on top of the "Nova" redesign. "Proton" means the Firefox 161.0 release with `browser.nova.enabled = false` ([scope and reference](../decisions/scope-and-reference.md)).
 
-Nothing is published yet. What is done, what is next, and what is undecided are in the [roadmap](../roadmap.md).
+The first release, v0.1.0, publishes the restore for Firefox 162.0 at https://hypnotox.github.io/yesterfox/ ([publication](publication.md)). What is done, what is next, and what is undecided are in the [roadmap](../roadmap.md).
 
 ## The pipeline
 

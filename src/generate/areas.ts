@@ -17,11 +17,19 @@ export interface Area {
 }
 
 const ROOTS: Readonly<Record<AreaId, readonly string[]>> = {
-  tabs: ["#TabsToolbar"],
+  // Vertical tabs belong to Tabs, by the owner's choice, although 162
+  // builds them inside the sidebar's container (`sidebar-main`).
+  tabs: ["#TabsToolbar", "#vertical-tabs"],
   window: [":root"],
   urlbar: ["#urlbar-container", "#search-container"],
-  // Not `.sidebar-splitter`, which other splitters share.
-  sidebar: ["#sidebar-box", "#sidebar-main", "#sidebar-splitter", "#sidebar-launcher-splitter"],
+  // Not `.sidebar-splitter`, which other splitters share. `#sidebar-container`
+  // holds the launcher, `sidebar-main`, which has no id in 162.
+  sidebar: [
+    "#sidebar-box",
+    "#sidebar-container",
+    "#sidebar-splitter",
+    "#sidebar-launcher-splitter",
+  ],
   menus: ["menupopup", "panel", "panelview", "popupnotification", "tooltip", "#mainPopupSet"],
 };
 
@@ -94,9 +102,10 @@ export function subjectKey(tree: Tree, base: string): string {
 /** Where the locate pass found the elements each subject of the property part matches. */
 export interface Located {
   /**
-   * For each subject found in at least one area, by `subjectKey`, the areas
-   * it was found in among the document's elements and among those of
-   * shadow trees.
+   * For each subject the locate pass found, by `subjectKey`, the areas it
+   * was found in among the document's elements and among those of shadow
+   * trees. A subject found only inside the URL bar's results list is here
+   * with both lists empty, so that no part keeps it.
    */
   readonly placed: ReadonlyMap<
     string,

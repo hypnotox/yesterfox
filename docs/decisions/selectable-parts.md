@@ -47,7 +47,7 @@ Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area))
 | L4 start, to the first snapshot | worst all-but-one at most 2 s more than the whole restore | 964 ms more |
 | L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB | largest part 1.25 MB, worst all-but-one 4.41 MB |
 
-- **Locating the rules:** the property part's 3,721 subjects were located in the target in the four scenes. 907 match no element and stayed in every part; 238 were found only under the URL bar's results list, which the restore leaves to Nova.
+- **Locating the rules:** the property part's 3,721 subjects were located in the target in the four scenes. 907 match no element and stayed in every part; 238 were found only under the URL bar's results list, which the restore leaves to Nova. The locate pass as built, with the roots below, gives 930 and 218 on Linux, 209 of the 930 dead.
 - **The base alone is most of the restore.** In the idle window it gives Proton's value for 1,081 of the 1,577 standard cells the whole restore changes (69%); 493 keep Nova's value and 3 take a value neither has. Of the layout cells, 131 reach Proton, 77 keep Nova, and 55 on 25 elements land between the two: the tab is 34 px high, against Nova's 30 and Proton's 36.
 - **What the base leaves:** an unticked area keeps Nova's layout under Proton's colours, corners, and spacings, so it looks like neither design; and some of its text, border, and fill colours stay unlike Proton's, because they come from property rules, not tokens. In screenshots the base alone looked close to the whole restore in the idle window, and the open sidebar read as Nova's in Proton's colours.
 - **What the spike left thin:** L2's margin, and Windows and macOS, which it did not measure. The design below measures both before the parts are built.
@@ -68,7 +68,8 @@ The site serves the whole restore's `userChrome.css` when every area is ticked, 
 
 ### Containment
 
-- **Roots:** window is `:root`, the catch-all. Tabs: `#TabsToolbar`. Address bar: `#urlbar-container` and `#search-container`. Sidebar: `#sidebar-box`, `#sidebar-main`, `#sidebar-splitter`, and `#sidebar-launcher-splitter`. Menus: `menupopup`, `panel`, `panelview`, `popupnotification`, `tooltip`, and `#mainPopupSet`. An element belongs to its innermost root. Nothing inside the URL bar's results list is a root, and every area leaves the list out.
+- **Vertical tabs belong to Tabs** (the owner's decision, 2026-12-10), although 162 builds them inside the sidebar's container: a visitor reads "Tabs" as every tab strip. No scene shows vertical tabs, so their part of the restore is not judged.
+- **Roots:** window is `:root`, the catch-all. Tabs: `#TabsToolbar` and `#vertical-tabs`. Address bar: `#urlbar-container` and `#search-container`. Sidebar: `#sidebar-box`, `#sidebar-container`, `#sidebar-splitter`, and `#sidebar-launcher-splitter`. Menus: `menupopup`, `panel`, `panelview`, `popupnotification`, `tooltip`, and `#mainPopupSet`. An element belongs to its innermost root. Nothing inside the URL bar's results list is a root, and every area leaves the list out.
 - **Rules for the document** are limited to their area's elements by a `:where()` selector that names the area's roots and leaves out the roots of other areas nested inside them.
 - **Rules for a shadow tree** cannot see the area from inside it. Each keeps a copy limited to the area, and a copy gated by `@container style(--yesterfox-area: <id>)` only where its subject was found inside a shadow tree in that area. Gates cost restyle time (L3), so they are kept only where needed.
 - **The base is not scoped:** the tokens are shared by every area.
@@ -91,16 +92,17 @@ Every capture strips the `--yesterfox-` properties before comparing. An element'
 |---|---|
 | R0, static | Area files hold only their own blocks, only layers the head declares, and only their own marker as a custom property. The base equals the whole restore's token part plus its marker. Checked in the pipeline and again by the site. |
 | R1, the base | In every capture of a combination, every custom property of every element equals the whole restore's. |
-| R2, ticked areas | Every cell equals the whole restore's. A layout cell may differ only while R5 and R7 hold, and at most 16 per capture, each listed in the report. |
+| R2, ticked areas | Every cell equals the whole restore's. A layout cell may differ only while R5 and R7 hold, and on at most 16 elements per capture, each listed in the report with its cells. |
 | R3, unticked areas | Every cell other than the layout values above equals the base alone's in the same state, except an inherited value equal to its parent's where the parent passed. |
 | R4, elements | The elements of ticked areas are the whole restore's, those of unticked areas the base alone's, and the window is the whole restore's size. Every element whose cells differ carries an area. |
 | R5, all joined | The base and every area joined equal the whole restore in every cell. |
-| R6, not vacuous | The whole restore changes tokens, and each area owns at least one cell where the whole restore differs from the base alone. |
-| R7, rule containment | In the all-joined browser, every rule of an area that matches an element matches only elements of that area, read through `InspectorUtils.getCSSStyleRules` and the line ranges of the join. |
+| R6, not vacuous | The whole restore changes tokens, and each area owns at least one cell outside the layout values where the whole restore differs from the base alone. |
+| R7, rule containment | In the all-joined browser, every rule of an area that matches an element matches only elements of that area, read through `InspectorUtils.getMatchingCSSRules` and the line ranges of the join. An element whose rules cannot be read fails it. |
 
 - **Markers:** the head, the base, and every area carry a marker, and every capture reads all of them and the whole restore's. The ones a combination holds must be exact, the others empty.
 - **What is checked, per system:** the base alone and all 31 mixes of areas in the idle default state; the base alone in the other scenes' defaults and in idle compact, dark, and Alpenglow; in each scene that opens an area, that area alone and the window alone; all joined in every scene, with R7 and the load check; and the base alone on 161.0, which must change nothing there. 48 browsers in all, plus one per scene to locate the subjects.
-- **Why R7:** R2's excuse for layout values would otherwise pass a leak that sets only layout. If R7 cannot map rules to their area, R2 excuses only `grid-template-rows`, `grid-template-columns`, and the box, with the same cap, and the gap is recorded.
+- **Why R7:** R2's excuse for layout values would otherwise pass a leak that sets only layout. R7 proved feasible on Linux 162.0: in all four scenes every element's rules were read and mapped to their part, including rules inside `@-moz-document` and `@layer`, nested rules, shadow trees, and pseudo-elements. The fallback planned for a failure, excusing only `grid-template-rows`, `grid-template-columns`, and the box, is not needed.
+- **Why the cap counts elements (the agent's reading, 2026-12-10):** the plan capped R2's excuse at 16 cells, but opening the sidebar legitimately moves its neighbours: 54 layout cells on 10 elements with the window alone and 29 cells on 12 elements with the sidebar alone, in spike 2's captures. The cap bounds how much of an area may follow a neighbour, which elements measure. R6 leaves layout out, so that an area cannot pass as not vacuous by the cells R2 may excuse.
 
 ### Limits
 
@@ -111,7 +113,7 @@ Measured in CI on every system. Timing runs one browser at a time after the chec
 | L2 restyle, toggling density | worst all-but-one at most 2.0 times the whole restore |
 | L3 a custom property changed on the root | worst all-but-one at most 2.0 times the whole restore |
 | L4 start to the first snapshot | worst all-but-one at most 1.5 times the whole restore |
-| L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB |
+| L5 size | each part at most 3.5 MB, worst all-but-one at most 12 MB, 1 MB being 10^6 bytes |
 
 The parts are not merged while any system's L2 or L3 is within 0.1 of its limit; the owner then chooses, as under Pruning.
 

@@ -35,9 +35,9 @@ describe("areaScope", () => {
   const A = ":is(.urlbarView)";
 
   it("holds an area to its roots and stops at every other area's root and at what is left to Nova", () => {
-    const R = ":is(#TabsToolbar)";
+    const R = ":is(#TabsToolbar, #vertical-tabs)";
     const F =
-      ":is(#urlbar-container, #search-container, #sidebar-box, #sidebar-main, #sidebar-splitter, #sidebar-launcher-splitter, menupopup, panel, panelview, popupnotification, tooltip, #mainPopupSet)";
+      ":is(#urlbar-container, #search-container, #sidebar-box, #sidebar-container, #sidebar-splitter, #sidebar-launcher-splitter, menupopup, panel, panelview, popupnotification, tooltip, #mainPopupSet)";
     expect(areaScope("tabs")).toEqual({
       id: "tabs",
       inArea: `:is(${R}, ${R} *):not(${R} ${F}, ${R} ${F} *, ${A}, ${A} *)`,
@@ -80,7 +80,7 @@ describe("areaRules", () => {
     const css = areaRules();
     expect(css).toContain(`:is(:root) {\n  ${AREA_PROPERTY}: window !important;\n}\n`);
     expect(css).toContain(
-      `:is(#TabsToolbar):not(:is(.urlbarView) *) {\n  ${AREA_PROPERTY}: tabs !important;\n}\n`,
+      `:is(#TabsToolbar, #vertical-tabs):not(:is(.urlbarView) *) {\n  ${AREA_PROPERTY}: tabs !important;\n}\n`,
     );
     for (const area of AREAS) expect(css).toContain(`${AREA_PROPERTY}: ${area.id} !important;`);
   });

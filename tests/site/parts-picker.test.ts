@@ -15,6 +15,7 @@ import {
   pickerScript,
   planZip,
   selectionKey,
+  storedZip,
 } from "../../src/site/picker.ts";
 import { unzip } from "../helpers/zip.ts";
 
@@ -284,6 +285,14 @@ describe("packParts", () => {
     ).toThrow(/No file for the part tabs/);
   });
 
+  it("refuses a system with a file for a part the list does not name", () => {
+    const sheets = sheetsFor("linux");
+    const parts = { ...sheets.parts, look: Buffer.from("/* look */\n") };
+    expect(() => packParts("162.0", PARTS, [{ ...sheets, parts }], LICENCE, "v1")).toThrow(
+      /Not a part: look/,
+    );
+  });
+
   it("refuses a tag it cannot name files after", () => {
     expect(() => packParts("162.0", PARTS, [sheetsFor("linux")], LICENCE, "../v1")).toThrow(
       /Not a tag/,
@@ -319,17 +328,50 @@ describe("packParts", () => {
 });
 
 describe("the zips", () => {
-  it("are accepted by unzip and by Python's zipfile", async () => {
+  /** Whether a reader's run on a zip says it is sound; a missing reader fails the test by name. */
+  const sound = (reader: string, args: readonly string[], judge: (stdout: string) => boolean) =>
+    run(reader, args).then(
+      ({ stdout }) => judge(stdout),
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") throw new Error(`${reader} is needed to test the zips`);
+        return false;
+      },
+    );
+
+  /** What unzip and Python's zipfile each make of a zip. */
+  async function readersOf(data: Uint8Array) {
     const dir = await mkdtemp(join(tmpdir(), "yesterfox-parts-"));
     try {
       const file = join(dir, zipFor("colours+tabs+icons").file);
-      await writeFile(file, await assembled(["tabs", "icons"]));
-      await run("unzip", ["-t", file]);
-      const { stdout } = await run("python3", ["-I", "-m", "zipfile", "-t", file]);
-      expect(stdout).toMatch(/Done testing/);
+      await writeFile(file, data);
+      return {
+        unzip: await sound("unzip", ["-t", file], () => true),
+        // Python's zipfile names a corrupt file but still prints "Done testing" and exits 0,
+        // so only that line alone says the zip is sound.
+        python: await sound(
+          "python3",
+          ["-I", "-m", "zipfile", "-t", file],
+          (stdout) => stdout === "Done testing\n",
+        ),
+      };
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }
+
+  it("are accepted by unzip and by Python's zipfile", async () => {
+    expect(await readersOf(await assembled(["tabs", "icons"]))).toEqual({
+      unzip: true,
+      python: true,
+    });
+  });
+
+  it("would be refused by both readers if a checksum were wrong", async () => {
+    const files = unzip(Buffer.from(await assembled(["tabs", "icons"]))).map(({ name, data }) => ({
+      name,
+      data,
+    }));
+    expect(await readersOf(storedZip(files, () => 0))).toEqual({ unzip: false, python: false });
   });
 });
 

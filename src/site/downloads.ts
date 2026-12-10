@@ -144,6 +144,8 @@ export function selections(parts: PartList): readonly (readonly string[])[] {
  * but the whole restore as the picker will assemble it, computed with the
  * picker's own functions (`planZip`, `concatBytes`, `storedZip`), with
  * Node's CRC-32, which `tests/site/picker.test.ts` shows equals the picker's.
+ * A system without a file for each part of the list, or with a file for a
+ * part it does not name, is refused.
  */
 export function packParts(
   version: string,
@@ -155,6 +157,7 @@ export function packParts(
   if (!TAG.test(tag)) throw new Error(`Not a tag to name files after: ${tag}`);
   const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
   return restores.map((restore) => {
+    normalise(parts, Object.keys(restore.parts));
     const named = `yesterfox-${tag}-firefox-${version}-${SYSTEMS[restore.platform].slug}`;
     const { files, add } = byContent();
     const file = (data: Buffer, extension: string): PartFile => {

@@ -3,7 +3,14 @@ import { describe, expect, it } from "vitest";
 import { LICENCE_FILE, pack } from "../../src/site/downloads.ts";
 import { checkRuns } from "../../src/site/inputs.ts";
 import { type FirefoxVersion, PART_LIST, type Site } from "../../src/site/model.ts";
-import { AREA_HINTS, baseShare, CONTENT_SECURITY_POLICY, renderSite } from "../../src/site/site.ts";
+import {
+  AREA_HINTS,
+  baseShare,
+  CONTENT_SECURITY_POLICY,
+  escapeHtml,
+  renderSite,
+  SOME_AREAS,
+} from "../../src/site/site.ts";
 import { unzip } from "../helpers/zip.ts";
 import { foundRun } from "./fixture.ts";
 
@@ -211,10 +218,16 @@ describe("renderSite", () => {
       expect(page).toContain(hint.replace(/'/g, "&#39;"));
       expect(hint).not.toMatch(/\d/);
     }
-    expect(AREA_HINTS.tabs).toMatch(/Vertical tabs/);
-    expect(page).toMatch(
-      /<strong>Choosing only some areas\.<\/strong>[^<]*vertical tabs are not checked/,
-    );
+    // Vertical tabs count as tabs, but the whole restore leaves them Nova's, as the
+    // project topic's list, published on the page, says; the hint must not promise them.
+    expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*keep Nova's look/);
+    expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*no check looks at them/);
+    expect(page).toContain(`<strong>Choosing only some areas.</strong> ${escapeHtml(SOME_AREAS)}`);
+    // A limit of the whole restore belongs in that list, not among those of some areas.
+    expect(SOME_AREAS).not.toMatch(/vertical tabs/i);
+    // The same text is published in that list, so it cannot point at it.
+    expect(SOME_AREAS).not.toMatch(/\blist\b/);
+    expect(SOME_AREAS).toMatch(/every area and Proton icons/);
   });
 });
 

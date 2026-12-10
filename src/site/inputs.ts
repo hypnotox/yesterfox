@@ -23,8 +23,8 @@ import {
 } from "../restore/restore.ts";
 import type { ColoursShare } from "../verify/parts.ts";
 import { type PartSheets, selections } from "./downloads.ts";
-import { PART_LIST, PLATFORMS } from "./model.ts";
-import { selectionKey } from "./picker.ts";
+import { type ChromePieces, PART_LIST, PLATFORMS } from "./model.ts";
+import { planUserChrome, selectionKey } from "./picker.ts";
 
 const TARGET_FOLDER = "target-";
 /** The folders of a target whose files the site may ship: the whole restore, and the restore in parts. */
@@ -225,8 +225,6 @@ function checkTarget(
   };
 }
 
-/** The key of the `userChrome.css` with every area: the whole restore's, as the look's check judged it. */
-const EVERY_AREA = selectionKey(PART_LIST, CHROME_PARTS);
 /** The key of the icons alone, whose `userChrome.css` is the sheet without rules. */
 const ICONS_ALONE = selectionKey(PART_LIST, [PART_LIST.content]);
 
@@ -248,10 +246,11 @@ interface NamedFile {
  *   rules are the whole restore's token part, as `tokenPart` names it and as
  *   the whole restore's `userChrome.css` holds it;
  * - the whole restore's `userContent.css` is the icons' part;
- * - every `userChrome.css` the site can serve was judged: the whole
- *   restore's under the key of every area, the sheet without rules under
- *   the icons alone, and every other the head, the base and its areas
- *   joined;
+ * - every `userChrome.css` the site can serve, as `planUserChrome` joins
+ *   it for the picker, was judged under the key of the selection's parts of
+ *   `userChrome.css`, or of the icons alone where it has none: the whole
+ *   restore's with every area, the head, the base and its areas with some,
+ *   and the sheet without rules with no base;
  * - the base's share of the restore is stated.
  */
 function checkParts(
@@ -336,25 +335,28 @@ function checkParts(
   const empty = assembleStylesheets({ chrome: [], content: [] });
   const emptyUserChrome = Buffer.from(empty.userChrome);
   const judgedSheets = checkedSheets(parts.checked, fail);
-  const judged = (key: string, data: Buffer, what: string) => {
+  // Every selection's userChrome.css as the picker joins it, judged under the
+  // key of its parts of userChrome.css, or of the icons alone where it has none.
+  const sheets: ChromePieces<NamedFile> = {
+    head,
+    parts: bodies,
+    userChrome: { file: "chrome/userChrome.css", data: userChrome },
+    emptyUserChrome: { file: "the sheet without rules", data: emptyUserChrome },
+  };
+  for (const ids of selections(PART_LIST)) {
+    const chrome = ids.filter((id) => id !== PART_LIST.content);
+    const key = chrome.length > 0 ? selectionKey(PART_LIST, chrome) : ICONS_ALONE;
+    const served = planUserChrome(PART_LIST, ids, sheets);
+    const data = Buffer.concat(served.map((each) => each.data));
     const hash = sha256(data);
     if (
       !judgedSheets.some(
         (each) => each.key === key && each.sha256 === hash && each.bytes === data.length,
       )
     ) {
-      throw fail(`no check judged the userChrome.css the site serves for ${key}, ${what}.`);
+      const joined = served.map(({ file }) => file).join(" + ");
+      throw fail(`no check judged the userChrome.css the site serves for ${key}, ${joined}.`);
     }
-  };
-  judged(EVERY_AREA, userChrome, "chrome/userChrome.css");
-  judged(ICONS_ALONE, emptyUserChrome, "the sheet without rules");
-  for (const ids of selections(PART_LIST)) {
-    const areas = ids.filter((id) => (PART_LIST.areas as readonly string[]).includes(id));
-    if (ids.includes(PART_LIST.content) || areas.length === PART_LIST.areas.length) continue;
-    const joined = Buffer.concat(
-      [head, ...ids.map((id) => bodies[id as ChromePartId])].map(({ data }) => data),
-    );
-    judged(selectionKey(PART_LIST, ids), joined, "the head, the base and its areas joined");
   }
 
   return {

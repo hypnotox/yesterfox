@@ -63,16 +63,25 @@ export const PART_LABELS: Readonly<Record<SelectableId, string>> = Object.fromEn
   SELECTABLE.map(({ id, label }) => [id, label]),
 ) as Record<SelectableId, string>;
 
-/** The checked files that the picker joins into the zips of one system. */
-export interface PartPieces {
+/**
+ * What a `userChrome.css` is joined from, as files or their contents: the
+ * picker plans with the files it fetches, the site generator with their
+ * bytes, to judge the very sheets the picker serves.
+ */
+export interface ChromePieces<P> {
   /** Starts every `userChrome.css` joined from parts. */
-  readonly head: PartFile;
+  readonly head: P;
   /** By part id: the base's and each area's body of `userChrome.css`, and the content part's `userContent.css`. */
-  readonly parts: Readonly<Record<string, PartFile>>;
+  readonly parts: Readonly<Record<string, P>>;
   /** The whole restore's `userChrome.css`, which a zip with every area holds. */
-  readonly userChrome: PartFile;
-  /** The sheets without rules, for a stylesheet that no ticked part is in. */
-  readonly emptyUserChrome: PartFile;
+  readonly userChrome: P;
+  /** The sheet without rules, for a `userChrome.css` without the base. */
+  readonly emptyUserChrome: P;
+}
+
+/** The checked files that the picker joins into the zips of one system. */
+export interface PartPieces extends ChromePieces<PartFile> {
+  /** The sheet without rules, for a `userContent.css` without the content part. */
   readonly emptyUserContent: PartFile;
   /** The licence, with its name in the zip. */
   readonly licence: ZipPart;

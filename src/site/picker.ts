@@ -12,7 +12,7 @@
 // functions shipped beside it, and no import or constant of this module.
 // Their types are erased.
 
-import type { PartList, PartPieces, PlannedEntry, SelectionZip } from "./model.ts";
+import type { ChromePieces, PartList, PartPieces, PlannedEntry, SelectionZip } from "./model.ts";
 
 /** One entry of a zip, as `zipContainer` lays it out. */
 export interface ZipRecord {
@@ -196,11 +196,35 @@ export function selectionKey(parts: PartList, ticked: Iterable<string>): string 
 }
 
 /**
- * What the zip of the selection holds, entry by entry: `userChrome.css` is
- * the whole restore's with every area, the head, the base and the ticked
- * areas' bodies with some, and the sheet without rules with no base;
- * `userContent.css` is the content part's when ticked and the sheet without
- * rules otherwise; then the licence. Nothing for nothing ticked.
+ * What the selection's `userChrome.css` is joined from, for ids as
+ * `normalise` gives them: the whole restore's with every area, the head, the
+ * base and the ticked areas' bodies with some, and the sheet without rules
+ * with no base. Whatever a piece is, files to fetch or their bytes, so that
+ * the site generator judges the very sheets the picker serves.
+ */
+export function planUserChrome<P>(
+  parts: PartList,
+  ids: readonly string[],
+  pieces: ChromePieces<P>,
+): P[] {
+  if (!ids.includes(parts.base)) return [pieces.emptyUserChrome];
+  const areas = parts.areas.filter((id) => ids.includes(id));
+  if (areas.length === parts.areas.length) return [pieces.userChrome];
+  return [
+    pieces.head,
+    ...[parts.base, ...areas].map((id) => {
+      const piece = pieces.parts[id];
+      if (piece === undefined) throw new Error(`No file for the part ${id}`);
+      return piece;
+    }),
+  ];
+}
+
+/**
+ * What the zip of the selection holds, entry by entry: `userChrome.css` as
+ * `planUserChrome` joins it; `userContent.css` is the content part's when
+ * ticked and the sheet without rules otherwise; then the licence. Nothing
+ * for nothing ticked.
  */
 export function planZip(
   parts: PartList,
@@ -209,23 +233,13 @@ export function planZip(
 ): PlannedEntry[] | undefined {
   const ids = normalise(parts, ticked);
   if (ids.length === 0) return undefined;
-  const fileOf = (id: string) => {
-    const file = pieces.parts[id];
-    if (!file) throw new Error(`No file for the part ${id}`);
-    return file;
-  };
-  const areas = parts.areas.filter((id) => ids.includes(id));
-  const userChrome = !ids.includes(parts.base)
-    ? [pieces.emptyUserChrome]
-    : areas.length === parts.areas.length
-      ? [pieces.userChrome]
-      : [pieces.head, fileOf(parts.base), ...areas.map(fileOf)];
   const userContent = ids.includes(parts.content)
-    ? [fileOf(parts.content)]
-    : [pieces.emptyUserContent];
+    ? pieces.parts[parts.content]
+    : pieces.emptyUserContent;
+  if (!userContent) throw new Error(`No file for the part ${parts.content}`);
   return [
-    { name: "chrome/userChrome.css", pieces: userChrome },
-    { name: "chrome/userContent.css", pieces: userContent },
+    { name: "chrome/userChrome.css", pieces: planUserChrome(parts, ids, pieces) },
+    { name: "chrome/userContent.css", pieces: [userContent] },
     { name: pieces.licence.name, pieces: [pieces.licence] },
   ];
 }
@@ -428,6 +442,7 @@ export function pickerScript(): string {
     assembleSelection,
     normalise,
     selectionKey,
+    planUserChrome,
     planZip,
     linkStateFor,
     kilobytes,

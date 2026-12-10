@@ -92,11 +92,13 @@ function manifest(site: Site): string {
 
 /**
  * What each area holds, for its checkbox: where it is, and as examples kinds
- * of property that its part changes on every system, outside layout, as the
- * restore check's `partsOwn` lists them; no figure of one system.
+ * of property outside layout that its part changed on every system in the
+ * `partsOwn` lists of a run before the area roots were settled; to be
+ * checked against the restore check's own lists before a release
+ * (docs/topics/publication.md). No figure of one system.
  */
 export const AREA_HINTS: Readonly<Record<AreaId, string>> = {
-  tabs: "the tab strip, including the spacing and shadows of its tabs. Vertical tabs belong here too.",
+  tabs: "the tab strip, including the spacing and shadows of its tabs. Vertical tabs count as tabs too, but no check looks at them, and they keep Nova's look, as the list below says.",
   window:
     "the toolbars and their buttons, the bookmarks toolbar, notification bars, the window frame, and whatever no other area holds, including their borders and shadows.",
   urlbar: "the address bar and the search bar.",
@@ -106,10 +108,11 @@ export const AREA_HINTS: Readonly<Record<AreaId, string>> = {
 
 /**
  * What choosing only some areas leaves, beside the boxes. The same item is
- * published in the "not restorable" list from the project topic.
+ * to be published in the "not restorable" list from the project topic, so
+ * it does not refer to that list.
  */
 export const SOME_AREAS =
-  "An area you leave unticked keeps Nova's layout but takes Proton's colours, rounded corners and spacings from Proton base, so it looks like neither Nova nor Proton as they were, and some of its colours may stay Nova's. A ticked area next to an unticked one can sit a little off, because it follows its neighbour's size. Inside a ticked area, a button you moved there from another area or into the overflow menu, and parts of Firefox built only when used, such as customize mode, may keep Nova's shapes. Menus and panels are checked less closely than the rest, since no checked view opens one, and vertical tabs are not checked, since no checked view shows them. With every area ticked you get the whole restore, which the list below describes.";
+  "An area you leave unticked keeps Nova's layout but takes Proton's colours, rounded corners and spacings from Proton base, so it looks like neither Nova nor Proton as they were, and some of its colours may stay Nova's. A ticked area next to an unticked one can sit a little off, because it follows its neighbour's size. Inside a ticked area, a button you moved there from another area or into the overflow menu, and parts of Firefox built only when used, such as customize mode, may keep Nova's shapes. Menus and panels are checked less closely than the rest, since no checked view opens one. Tick every area and Proton icons to get the whole restore, where only the last of these applies.";
 
 /** Shares this far apart, in points, between systems call for the reason they differ. */
 const SHARES_DIFFER = 5;

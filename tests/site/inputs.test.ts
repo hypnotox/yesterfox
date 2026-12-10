@@ -279,6 +279,59 @@ describe("checkRuns", () => {
     ).toThrow(/chrome\/userContent\.css does not start with Yesterfox's licence header/);
   });
 
+  it("refuses a head without the licence header", () => {
+    // The head starts every userChrome.css joined from parts, which is MPL-2.0.
+    expect(() =>
+      checkRuns(
+        withLinux((output) => {
+          const file = "parts/head.userChrome.css";
+          const text = (output.files[file] as Buffer).toString();
+          replaced(output, file, Buffer.from(text.slice(HEADER.length)));
+        }),
+      ),
+    ).toThrow(/parts\/head\.userChrome\.css does not start with Yesterfox's licence header/);
+  });
+
+  it("refuses a part file whose size is not the one stated", () => {
+    expect(() =>
+      checkRuns(
+        withLinux((output) =>
+          Object.assign(partsOf(output).files.sidebar ?? {}, {
+            bytes: (partsOf(output).files.sidebar?.bytes as number) + 1,
+          }),
+        ),
+      ),
+    ).toThrow(/parts\/sidebar\.userChrome\.css is not the file that was checked/);
+  });
+
+  it("refuses a judged userChrome.css filed under another selection's key", () => {
+    // The sheet of colours+tabs, judged only as colours+window: right bytes, wrong selection.
+    expect(() =>
+      checkRuns(
+        withLinux((output) => {
+          const parts = partsOf(output);
+          parts.checked = parts.checked
+            .filter((each) => each.key !== "colours+window")
+            .map((each) =>
+              each.key === "colours+tabs" ? { ...each, key: "colours+window" } : each,
+            );
+        }),
+      ),
+    ).toThrow(/serves for colours\+tabs,/);
+  });
+
+  it("refuses a judged userChrome.css whose size is not the one served", () => {
+    expect(() =>
+      checkRuns(
+        withLinux((output) => {
+          for (const each of partsOf(output).checked) {
+            if (each.key === "colours+menus") each.userChrome.bytes += 1;
+          }
+        }),
+      ),
+    ).toThrow(/serves for colours\+menus,/);
+  });
+
   it("refuses a userChrome.css the site can serve that no check judged", () => {
     const without = (key: string) =>
       withLinux((output) => {
@@ -306,7 +359,9 @@ describe("checkRuns", () => {
           }
         }),
       ),
-    ).toThrow(/serves for colours\+tabs\+urlbar, the head, the base and its areas joined/);
+    ).toThrow(
+      /serves for colours\+tabs\+urlbar, parts\/head\.userChrome\.css \+ parts\/colours\.userChrome\.css \+ parts\/tabs\.userChrome\.css \+ parts\/urlbar\.userChrome\.css\./,
+    );
   });
 
   it("refuses a checked selection without the states it was judged in", () => {

@@ -33,9 +33,9 @@ export const REFERENCE_BUILD: Readonly<Record<Platform, BuildPin>> = {
 };
 
 /**
- * The first target: Firefox 162.0, which the restore generated from 161 is
- * applied to. It locks `browser.nova.enabled` on, so it is only ever started
- * with Nova on. Hashes are from the release's SHA256SUMS file and were
+ * The first target: Firefox 162.0, whose restore is generated from its own
+ * stylesheets and 161's Proton. It locks `browser.nova.enabled` on, so it is
+ * only ever started with Nova on. Hashes are from the release's SHA256SUMS file and were
  * confirmed against the downloads on 2026-12-09.
  */
 export const TARGET_BUILD: Readonly<Record<Platform, BuildPin>> = {

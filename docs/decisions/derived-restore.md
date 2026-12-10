@@ -1,14 +1,14 @@
 ---
 type: Architecture Decision
 title: How the restore is derived
-description: The restore is generated mechanically from the stylesheets of a running pinned Firefox 161 by replaying Proton's own declarations, on each system's own runner, with Proton's icons drawn anew on Firefox's files; read before changing what the generator reads, how it overrides Nova, or what it leaves alone.
+description: The restore for a target is generated mechanically from the stylesheets of the running pinned target and Firefox 161, by undoing the target's Nova rules and replaying Proton's own declarations of 161, on each system's own runner, with Proton's icons drawn anew on Firefox's files; read before changing what the generator reads, how it overrides Nova, or what it leaves alone.
 decision_status: active
 status: stable
 ---
 
 # Decision: how the restore is derived
 
-The direction was agreed with the owner on 2026-11-28 and the generator design decided by the owner on 2026-11-29. It is in effect for all three parts, design tokens, standard properties, and icons, verified on Linux, Windows, and macOS. The choices under "Standard properties" and "What the restore keeps away from" were made by agents while building, after two independent reviews.
+The direction was agreed with the owner on 2026-11-28 and the generator design decided by the owner on 2026-11-29. It is in effect for all three parts, design tokens, standard properties, and icons. Made from 161 alone, the restore was verified on Linux, Windows, and macOS; whether the restore for each target passes on each system is in the [roadmap](../roadmap.md). The choices under "Standard properties" and "What the restore keeps away from" were made by agents while building, after two independent reviews.
 
 ## Context
 
@@ -27,8 +27,8 @@ A restore written by hand cannot be kept true as Firefox changes, and nobody mai
 
 ## Decision and rationale
 
-- **Derive, don't hand-write.** The restore is generated from the Firefox 161 reference in three parts: design-token overrides, rules for standard properties that tokens do not cover, and the icons.
-- **The stylesheets come from a probe of the running pinned 161,** not from the `omni.ja` archives. Only a running browser knows which sheets the window loads, in which order, and in which shadow trees. All 103 probed texts were byte-identical to archive files.
+- **Derive, don't hand-write.** The restore is generated from the Firefox 161 reference and, for a target, from the target as well (below), in three parts: design-token overrides, rules for standard properties that tokens do not cover, and the icons.
+- **The stylesheets come from a probe of the running pinned builds,** 161 and the target, not from the `omni.ja` archives. Only a running browser knows which sheets the window loads, in which order, and in which shadow trees. All 103 texts probed in 161 were byte-identical to archive files.
 - **Replay.** For every token under a Nova condition of either polarity, state Proton's own declarations again as written, in Firefox's order and with their other conditions, marked to win over Nova's, and cancel the tokens only Nova has. Rules conditional on other prefs, such as vertical tabs, stay as Firefox wrote them: unwrapping them would force horizontal-tab values on vertical-tab users.
 - **Standard properties: undo and replay.** A rule that holds only with Nova cannot be switched off from a user stylesheet, and no value means "what Firefox's other rules give". So each declaration that depends on the pref is undone with `revert !important`, which falls back past Firefox's own sheets to its built-in ones, and above that every declaration Proton makes of the same group of properties is stated again, important, in Firefox's order.
 - **Only the elements concerned.** The replayed rules reach only elements that some pref-dependent declaration names, because an important declaration of a user stylesheet also beats inline styles and animations.

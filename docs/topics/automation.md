@@ -4,6 +4,7 @@ title: Automation
 description: What the CI and Reference workflows run, on which systems, and what their report artifacts hold; read before changing a workflow, the gate, or the npm scripts.
 paths:
   - '.github/**'
+  - 'src/ci-pins.ts'
   - 'package.json'
   - 'biome.json'
   - 'tsconfig.json'

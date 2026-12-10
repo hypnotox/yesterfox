@@ -28,9 +28,10 @@ The checkboxes, in the order the site shows them:
 
 - **The labels are the owner's.** The base was first called "Proton colours". Measured, it also brings many of Proton's corners and spacings, and leaves some text, border, and fill colours to the areas, so the owner named it "Proton base" (2026-12-10). The ids are the code's and do not change with a label.
 - **The checks the owner set:**
-  - in each combination, the ticked areas equal the whole restore, apart from resolved layout values that follow a neighbouring area's size;
+  - in each combination, the ticked areas equal the whole restore;
   - the base equals the whole restore's tokens everywhere;
-  - restyling, start-up, and size stay within limits, measured in CI on all three systems.
+  - restyling speed is measured in CI on all three systems.
+- **The agent's reading of those checks** (2026-12-10, not confirmed by the owner): resolved layout values that follow a neighbouring area's size are excused in a ticked area, and start-up and size have limits too, measured the same way.
 - **Every choice offered is checked,** as [distribution](distribution.md) states: every `userChrome.css` the site can serve is judged in the target.
 - **Three prebuilt zips** were an open question while only the look and the icons were offered: the site could link three whole zips and pick one with CSS `:has()`, with no script. The owner's choice of areas makes 65 zips per system and version, which the visitor's browser assembles, so the question is answered.
 

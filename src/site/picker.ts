@@ -5,13 +5,17 @@
 // SHA-256 the site generator computed with these same functions. Nothing is
 // generated in the browser (docs/decisions/selectable-parts.md).
 //
+// For any list of parts (`PartList`), `planZip` says which checked files a
+// selection's zip joins into each of its stylesheets, and `assembleSelection`
+// puts it together the same way; `start` does not offer such selections yet.
+//
 // `pickerScript` ships the functions below as `picker.js`, from their source
 // text, as the scripts sent to Firefox are. So each must stand on its own: it
 // may use only the browser's globals, its parameters, and the other
 // functions shipped beside it, and no import or constant of this module.
 // Their types are erased.
 
-import type { Assembled } from "./model.ts";
+import type { Assembled, PartList, PartPieces, PlannedEntry, SelectionZip } from "./model.ts";
 
 /** One entry of a zip, as `zipContainer` lays it out. */
 export interface ZipRecord {
@@ -108,14 +112,20 @@ export function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-/** A zip of the files as they are, uncompressed. */
-export function storedZip(files: readonly { name: string; data: Uint8Array }[]): Uint8Array {
+/**
+ * A zip of the files as they are, uncompressed. The site generator may pass
+ * Node's CRC-32, which gives the same numbers as `crc32`, faster.
+ */
+export function storedZip(
+  files: readonly { name: string; data: Uint8Array }[],
+  crc: (bytes: Uint8Array) => number = crc32,
+): Uint8Array {
   return zipContainer(
     files.map(({ name, data }) => ({
       name,
       payload: data,
       size: data.length,
-      crc: crc32(data),
+      crc: crc(data),
       method: 0,
     })),
   );
@@ -127,28 +137,109 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** The bytes of each chunk, one after another. */
+export function concatBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const joined = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, at);
+    at += chunk.length;
+  }
+  return joined;
+}
+
 /**
- * Fetches the files of `wanted` and stores them in a zip. Fails naming the
- * file if one is not what the pipeline checked, or if the zip is not the one
- * the site generator built.
+ * Fetches the files of each planned entry, joins them into the entry, and
+ * stores the entries in a zip. Fails naming the file if one cannot be loaded
+ * or is not what the pipeline checked, or if the zip is not the one the site
+ * generator built.
  */
-export async function assemble(
-  wanted: Assembled,
+export async function assembleSelection(
+  entries: readonly PlannedEntry[],
+  wanted: { readonly file: string; readonly sha256: string },
   fetchBytes: (href: string) => Promise<Uint8Array>,
 ): Promise<Uint8Array> {
   const files: { name: string; data: Uint8Array }[] = [];
-  for (const entry of wanted.entries) {
-    const data = await fetchBytes(entry.href);
-    if ((await sha256Hex(data)) !== entry.sha256) {
-      throw new Error(`${entry.href} is not the file that was checked`);
+  for (const { name, pieces } of entries) {
+    const chunks: Uint8Array[] = [];
+    for (const piece of pieces) {
+      const data = await fetchBytes(piece.href);
+      if ((await sha256Hex(data)) !== piece.sha256) {
+        throw new Error(`${piece.href} is not the file that was checked`);
+      }
+      chunks.push(data);
     }
-    files.push({ name: entry.name, data });
+    files.push({ name, data: concatBytes(chunks) });
   }
   const zip = storedZip(files);
   if ((await sha256Hex(zip)) !== wanted.sha256) {
     throw new Error(`the zip put together is not the ${wanted.file} that was built`);
   }
   return zip;
+}
+
+/** Puts together a zip of one part, each of whose files is one checked file. */
+export function assemble(
+  wanted: Assembled,
+  fetchBytes: (href: string) => Promise<Uint8Array>,
+): Promise<Uint8Array> {
+  const entries = wanted.entries.map((entry) => ({ name: entry.name, pieces: [entry] }));
+  return assembleSelection(entries, wanted, fetchBytes);
+}
+
+/**
+ * The ticked ids as a zip is made of them, in the part list's order: any
+ * area ticks the base too. Empty when nothing is ticked; an id that is not
+ * in the list is refused.
+ */
+export function normalise(parts: PartList, ticked: Iterable<string>): string[] {
+  const order = [parts.base, ...parts.areas, parts.content];
+  const chosen = new Set(ticked);
+  for (const id of chosen) {
+    if (!order.includes(id)) throw new Error(`Not a part: ${id}`);
+  }
+  if (parts.areas.some((id) => chosen.has(id))) chosen.add(parts.base);
+  return order.filter((id) => chosen.has(id));
+}
+
+/** The key of the selection: its ids after `normalise`, joined with `+`, or `none`. */
+export function selectionKey(parts: PartList, ticked: Iterable<string>): string {
+  return normalise(parts, ticked).join("+") || "none";
+}
+
+/**
+ * What the zip of the selection holds, entry by entry: `userChrome.css` is
+ * the whole restore's with every area, the head, the base and the ticked
+ * areas' bodies with some, and the sheet without rules with no base;
+ * `userContent.css` is the content part's when ticked and the sheet without
+ * rules otherwise; then the licence. Nothing for nothing ticked.
+ */
+export function planZip(
+  parts: PartList,
+  ticked: Iterable<string>,
+  pieces: PartPieces,
+): PlannedEntry[] | undefined {
+  const ids = normalise(parts, ticked);
+  if (ids.length === 0) return undefined;
+  const fileOf = (id: string) => {
+    const file = pieces.parts[id];
+    if (!file) throw new Error(`No file for the part ${id}`);
+    return file;
+  };
+  const areas = parts.areas.filter((id) => ids.includes(id));
+  const userChrome = !ids.includes(parts.base)
+    ? [pieces.emptyUserChrome]
+    : areas.length === parts.areas.length
+      ? [pieces.userChrome]
+      : [pieces.head, fileOf(parts.base), ...areas.map(fileOf)];
+  const userContent = ids.includes(parts.content)
+    ? [fileOf(parts.content)]
+    : [pieces.emptyUserContent];
+  return [
+    { name: "chrome/userChrome.css", pieces: userChrome },
+    { name: "chrome/userContent.css", pieces: userContent },
+    { name: pieces.licence.name, pieces: [pieces.licence] },
+  ];
 }
 
 /** Which zip the ticked parts ask for; with neither ticked, none is offered. */
@@ -187,11 +278,44 @@ export function linkState(
   return {
     file: zip.file,
     sha256: zip.sha256,
-    size: `${Math.round(zip.bytes / 1024)} KB`,
+    size: kilobytes(zip.bytes),
     href: "#",
     download: false,
     disabled: false,
   };
+}
+
+/**
+ * What a download link shows for the ticked parts: the zip of the whole
+ * restore with everything ticked, the selection's own zip otherwise, which
+ * the picker assembles on a click, and nothing with nothing ticked or for a
+ * selection the page has no zip for. As with `linkState`, a link to an
+ * assembled zip points nowhere.
+ */
+export function linkStateFor(
+  parts: PartList,
+  ticked: Iterable<string>,
+  whole: { file: string; sha256: string; size: string; href: string },
+  zips: readonly SelectionZip[] | undefined,
+): LinkState {
+  const key = selectionKey(parts, ticked);
+  const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
+  if (key === everything) return { ...whole, download: true, disabled: false };
+  const zip = zips?.find((each) => each.key === key);
+  if (!zip) return { ...whole, href: "#", download: false, disabled: true };
+  return {
+    file: zip.file,
+    sha256: zip.sha256,
+    size: kilobytes(zip.bytes),
+    href: "#",
+    download: false,
+    disabled: false,
+  };
+}
+
+/** A zip's size as a download row shows it. */
+export function kilobytes(bytes: number): string {
+  return `${Math.round(bytes / 1024)} KB`;
 }
 
 /** What the page tells the picker: for each version and system, the zips with one part. */
@@ -307,9 +431,16 @@ export function pickerScript(): string {
     crc32,
     storedZip,
     sha256Hex,
+    concatBytes,
+    assembleSelection,
     assemble,
+    normalise,
+    selectionKey,
+    planZip,
     choiceOf,
     linkState,
+    linkStateFor,
+    kilobytes,
     start,
   ];
   return `${SCRIPT_HEADER}"use strict";\n\n${functions.map(String).join("\n\n")}\n\nstart();\n`;

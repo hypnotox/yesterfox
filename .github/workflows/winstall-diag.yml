@@ -66,11 +66,14 @@ jobs:
         shell: pwsh
         run: |
           Start-Process pwsh -ArgumentList "-NoProfile","-File",".github/diag/sample.ps1","-Out","$PWD/out/diag/samples.txt" -WindowStyle Hidden
+          if (${{ matrix.rep }} -le 4) {
+            Start-Process pwsh -ArgumentList "-NoProfile","-File","$PWD/.github/diag/load.ps1","-Out","$PWD/out/diag/load.txt" -WindowStyle Hidden
+          }
       - name: Generate and verify the restore
-        # Reps 4 to 6 keep the browsers' profiles on D:.
+        # Reps 1 and 2 keep the profiles on C:, the others on D:; reps 1 to 4 load C:.
         shell: pwsh
         run: |
-          if (${{ matrix.rep }} -ge 4) { $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP }
+          if (${{ matrix.rep }} -ge 3) { $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP }
           node -e "console.log('tmpdir', require('os').tmpdir())"
           npm run verify:restore
       - name: Describe the services

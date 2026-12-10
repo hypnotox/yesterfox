@@ -43,7 +43,7 @@ while ($true) {
       $sys += "{0}={1:N0}" -f ($path -replace '^.*\\', '' -replace '[^a-z]', ''), $v
     }
   }
-  $busy = $procs.GetEnumerator() | Where-Object { ($_.Value[0] + $_.Value[1]) -gt 1MB -or $_.Value[2] -gt 20 -or $_.Value[3] -gt 500 } |
+  $busy = $procs.GetEnumerator() | Where-Object { ($_.Value[0] + $_.Value[1]) -gt 1MB -or $_.Value[2] -gt 20 -or $_.Value[3] -gt 100 } |
     Sort-Object { -($_.Value[0] + $_.Value[1]) } | Select-Object -First 10 |
     ForEach-Object { "{0}/{5}:r{1:N1}:w{2:N1}:c{3:N0}:f{4:N0}" -f $_.Key, ($_.Value[0] / 1MB), ($_.Value[1] / 1MB), $_.Value[2], $_.Value[3], $_.Value[4] }
   Add-Content -Path $Out -Value ("{0} {1} | {2} | {3}" -f $now, ($sys -join ' '), ($disk -join ' '), ($busy -join ' '))

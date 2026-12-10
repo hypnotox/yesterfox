@@ -20,6 +20,7 @@
 // elements for which one of the rules to state cannot be stated here.
 
 import type { Builds, Standing } from "./align.ts";
+import type { AreaScope } from "./areas.ts";
 import {
   type Declared,
   type Described,
@@ -114,12 +115,40 @@ export type PropertyProbe = Pick<SheetProbe, "documentUrl" | "longhands" | "rese
   };
 
 /**
+ * What holds the property part to one area of the window, for the restore
+ * in parts (docs/decisions/selectable-parts.md). Without any of it the part
+ * is the whole window's.
+ */
+export interface PropertyScope {
+  /**
+   * The area to hold the rules to. The document's rules then reach only the
+   * area's elements (`inArea`). A shadow tree's rules, which reach elements
+   * of the document too, such as their host, are written for the area's
+   * elements of the document, and once more for elements of shadow trees
+   * under a container query on the area (`gate`) where `gateSubject` says so.
+   */
+  readonly area?: AreaScope;
+  /**
+   * Whether the part keeps the rules about a subject, of the sheet at `url`
+   * in `tree`; the others are left out, as if their selector named nothing.
+   */
+  readonly keepSubject?: (tree: Tree, base: string, url: string) => boolean;
+  /** Whether the rules of a shadow tree about a subject get their copy for the area's elements inside shadow trees. */
+  readonly gateSubject?: (tree: Tree, base: string) => boolean;
+}
+
+/**
  * Derives the property part for the target from both builds as aligned.
  * `probed` holds the target's reach, and the longhands and reserved colours
- * of both builds together.
+ * of both builds together; `scope` holds the part to one area.
  */
-export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): PropertyRestore {
+export function derivePropertyRestore(
+  builds: Builds,
+  probed: PropertyProbe,
+  scope: PropertyScope = {},
+): PropertyRestore {
   const { documentUrl, longhands, reservedColors } = probed;
+  const { area, keepSubject, gateSubject } = scope;
   const { alignment } = builds;
   const occurrences = [...builds.reference.occurrences, ...builds.target.occurrences];
   const stated = (each: Declared): Stated => ({
@@ -180,12 +209,21 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
   const groupOf = (prop: string) => find(longhandsOf(prop)[0] as string);
 
   // Rules for kinds of element that the target's window did not hold would
-  // match nothing there; they are left out and listed.
+  // match nothing there; they are left out and listed. The subjects that the
+  // scope does not keep are left out too, without a word.
   const outOfReach = new Map<Stated, Described>();
+  const reachableOf = (each: Stated) =>
+    each.subjects.filter((subject) => !isOutOfReach(subject, probed));
+  const kept = (each: Stated, subjects: readonly Subject[]) =>
+    keepSubject
+      ? subjects.filter((subject) =>
+          keepSubject(each.occurrence.tree, subject.base, each.occurrence.url),
+        )
+      : subjects;
   const inReach = (each: Stated) => {
-    const kept = each.subjects.filter((subject) => !isOutOfReach(subject, probed));
-    if (kept.length === 0 && each.subjects.length > 0) outOfReach.set(each, describe(each));
-    return kept;
+    const reached = reachableOf(each);
+    if (reached.length === 0 && each.subjects.length > 0) outOfReach.set(each, describe(each));
+    return kept(each, reached);
   };
 
   const touched = new Map<string, Map<string, { subject: Subject; tree: Tree }>>();
@@ -222,8 +260,11 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
   const layers = replayLayers("yesterfox-properties", builds.layers);
 
   const { kinds, apart } = reachable(probed);
-  const inDocument = `:where(${IN_DOCUMENT})${kinds}${apart}`;
-  const inTree = (tree: Tree) => (tree === "document" ? inDocument : "");
+  const inDocument = `:where(${area?.inArea ?? IN_DOCUMENT})${kinds}${apart}`;
+  // A document's rule stated among the elements of shadow trees' rules keeps
+  // to the document's elements; with an area, `nest` holds it to the area.
+  const inTree = (tree: Tree) =>
+    tree === "document" ? `:where(${IN_DOCUMENT})${kinds}${apart}` : "";
 
   // What a user stylesheet cannot say as Firefox's own sheets do:
   // - `env()` gives nothing there for the names Firefox keeps to itself.
@@ -341,16 +382,47 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
   };
 
   // Rules are written inside a rule that says which elements they are for at
-  // all, once for each layer and group of properties. Rules for different
-  // groups never compete, so only the order within a group has to be kept.
-  const nested = new Map<string, Map<string, { parent: string; lines: Line[] }>>();
-  const nest = (layer: string, group: string, parent: string, line: Line) => {
-    const rules = nested.get(layer) ?? new Map<string, { parent: string; lines: Line[] }>();
+  // all, once for each layer and group of properties, and for an area, once
+  // more under its container query. Rules for different groups never
+  // compete, so only the order within a group has to be kept.
+  type Nested = { parent: string; gate: string | undefined; lines: Line[] };
+  const nested = new Map<string, Map<string, Nested>>();
+  const nestOnce = (
+    layer: string,
+    group: string,
+    parent: string,
+    gate: string | undefined,
+    line: Line,
+  ) => {
+    const rules = nested.get(layer) ?? new Map<string, Nested>();
     nested.set(layer, rules);
-    const key = `${group}\n${parent}`;
-    const rule = rules.get(key) ?? { parent, lines: [] };
+    const key = `${group}\n${gate ?? ""}\n${parent}`;
+    const rule = rules.get(key) ?? { parent, gate, lines: [] };
     rules.set(key, rule);
     rule.lines.push(line);
+  };
+  /**
+   * Nests `line` in `parent`. A parent that `beyond` says reaches past the
+   * document's elements, among those of shadow trees' rules, is held to the
+   * area's elements of the document, and if `beyond` is a shadow tree's rule
+   * whose subject `gateSubject` lets through, written once more for elements
+   * of shadow trees, under the area's container query.
+   */
+  const nest = (
+    layer: string,
+    group: string,
+    parent: string,
+    line: Line,
+    beyond?: { readonly tree: Tree; readonly base: string },
+  ) => {
+    if (!area || !beyond) {
+      nestOnce(layer, group, parent, undefined, line);
+      return;
+    }
+    if (beyond.tree !== "document" && (gateSubject?.(beyond.tree, beyond.base) ?? true)) {
+      nestOnce(layer, group, `${parent}:where(:not(${IN_DOCUMENT}))`, area.gate, line);
+    }
+    nestOnce(layer, group, `${parent}:where(${area.inArea})`, undefined, line);
   };
 
   const differing = new Set(probed.longhandsDiffering);
@@ -372,12 +444,19 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
     for (const subject of inReach(each)) {
       refuseDiffering(each);
       cancelling++;
-      const parent = `${each.occurrence.tree === "document" ? inDocument : `:where(*)${apart}`}${except(group, subject.pseudo)}`;
-      nest(CANCEL, group, parent, {
-        wrappers,
-        selector: `${subject.base}&${subject.tail}`,
-        declaration: `${each.prop}: revert !important`,
-      });
+      const { tree } = each.occurrence;
+      const parent = `${tree === "document" ? inDocument : `:where(*)${apart}`}${except(group, subject.pseudo)}`;
+      nest(
+        CANCEL,
+        group,
+        parent,
+        {
+          wrappers,
+          selector: `${subject.base}&${subject.tail}`,
+          declaration: `${each.prop}: revert !important`,
+        },
+        tree === "document" ? undefined : { tree, base: subject.base },
+      );
     }
   }
 
@@ -400,11 +479,12 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
       each.important,
     );
     let written = 0;
-    const subjects = each.subjects.filter((subject) => !isOutOfReach(subject, probed));
+    const reached = reachableOf(each);
+    const subjects = kept(each, reached);
     const wouldMatter = each.subjects.some((subject) =>
       [...known.values()].some((other) => mayCoincide(subject, other.subject)),
     );
-    if (subjects.length === 0 && wouldMatter) outOfReach.set(each, describe(each));
+    if (reached.length === 0 && wouldMatter) outOfReach.set(each, describe(each));
     for (const subject of subjects) {
       const coinciding = [...known.values()].filter((other) => mayCoincide(subject, other.subject));
       for (const kind of new Set(coinciding.map((other) => kindOf(other.tree)))) {
@@ -415,17 +495,27 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
         const parent = `:where(${among.join(",\n")})${kind === "document" ? inDocument : apart}${except(group, subject.pseudo)}`;
         const own = kind === "document" ? "" : inTree(each.occurrence.tree);
         const selector = `${subject.base}&${own}${subject.tail}`;
-        nest(layer, group, parent, {
-          wrappers,
-          selector,
-          declaration: `${each.prop}: ${value} !important`,
-        });
+        const beyond =
+          kind === "document" ? undefined : { tree: each.occurrence.tree, base: subject.base };
+        nest(
+          layer,
+          group,
+          parent,
+          { wrappers, selector, declaration: `${each.prop}: ${value} !important` },
+          beyond,
+        );
         for (const variant of variants) {
-          nest(layer, group, parent, {
-            wrappers: [...wrappers, { name: "container", params: variant.query }],
-            selector,
-            declaration: `${each.prop}: ${variant.value} !important`,
-          });
+          nest(
+            layer,
+            group,
+            parent,
+            {
+              wrappers: [...wrappers, { name: "container", params: variant.query }],
+              selector,
+              declaration: `${each.prop}: ${variant.value} !important`,
+            },
+            beyond,
+          );
         }
         written++;
       }
@@ -454,8 +544,9 @@ export function derivePropertyRestore(builds: Builds, probed: PropertyProbe): Pr
 
   let css = "";
   for (const layer of order) {
-    for (const { parent, lines } of nested.get(layer)?.values() ?? []) {
-      css += `@layer ${layer} {\n${parent} {\n${writeRules(lines)}}\n}\n`;
+    for (const { parent, gate, lines } of nested.get(layer)?.values() ?? []) {
+      const rule = `${parent} {\n${writeRules(lines)}}\n`;
+      css += `@layer ${layer} {\n${gate === undefined ? rule : `@container ${gate} {\n${rule}}\n`}}\n`;
     }
   }
   return {

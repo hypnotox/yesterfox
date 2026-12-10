@@ -10,6 +10,7 @@ import { type PartSheets, packParts, selections } from "../../src/site/downloads
 import type { PartList, PartPieces, SelectionZip } from "../../src/site/model.ts";
 import {
   assembleSelection,
+  describeSelection,
   linkStateFor,
   normalise,
   pickerScript,
@@ -254,6 +255,34 @@ describe("linkStateFor", () => {
         disabled: true,
       });
     }
+  });
+});
+
+describe("describeSelection", () => {
+  const labels = {
+    colours: "Proton base",
+    tabs: "Tabs",
+    window: "Toolbars and window",
+    urlbar: "Address bar",
+    sidebar: "Sidebar",
+    menus: "Menus and panels",
+    icons: "Proton icons",
+  };
+
+  it("names what each zip holds, the base with any area, and the range of their sizes", () => {
+    expect(describeSelection(PARTS, labels, ["icons", "window"], [400 * 1024, 420 * 1024])).toBe(
+      "Each zip holds \u201cProton base\u201d, \u201cToolbars and window\u201d and \u201cProton icons\u201d: 400\u00a0KB to 420\u00a0KB.",
+    );
+    expect(describeSelection(PARTS, labels, ["colours"], [10 * 1024, 10 * 1024])).toBe(
+      "Each zip holds \u201cProton base\u201d: 10\u00a0KB.",
+    );
+  });
+
+  it("says the whole restore with everything ticked, and refuses nothing ticked", () => {
+    expect(describeSelection(PARTS, labels, ALL, [])).toBe(
+      "Each zip holds the whole restore, every part.",
+    );
+    expect(describeSelection(PARTS, labels, [], [])).toMatch(/^Tick at least one part/);
   });
 });
 

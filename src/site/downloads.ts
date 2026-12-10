@@ -1,14 +1,14 @@
 // The downloads: for a Firefox version and system, the zip of the whole
 // restore, holding the `chrome/` folder to put in a Firefox profile with the
-// licence that covers it, and the zips of one part each, which the download
-// picker assembles in the visitor's browser from the part files listed here.
-// `packParts` does the same for every selection of a list of parts.
+// licence that covers it, and the zip of every other selection of parts,
+// which the download picker assembles in the visitor's browser from the part
+// files listed here (`packParts`).
 
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import type { Platform } from "../firefox/pins.ts";
 import type { SystemRestore } from "./inputs.ts";
-import type { Assembled, Download, PartFile, PartList, PartPieces, SelectionZip } from "./model.ts";
+import type { Download, PartFile, PartList, PartPieces, SelectionZip } from "./model.ts";
 import { SYSTEMS } from "./model.ts";
 import { concatBytes, normalise, planZip, selectionKey, storedZip } from "./picker.ts";
 import { zip } from "./zip.ts";
@@ -26,7 +26,7 @@ export interface Packed {
   readonly download: Download;
   /** The zip of the whole restore, in `downloads/`. */
   readonly archive: Buffer;
-  /** The files the picker fetches for this download's zips of one part, named by content. */
+  /** The files the picker fetches for this download's other selections, named by content. */
   readonly parts: readonly SiteFile[];
 }
 
@@ -48,53 +48,48 @@ function byContent() {
   return { files, add };
 }
 
-/** Packs each system's restore for Firefox `version`, named after the release `tag`. */
+/**
+ * Packs each system's restore for Firefox `version`, named after the release
+ * `tag`: the zip of the whole restore, with every part of `parts`, and what
+ * the picker needs for every other selection (`packParts`).
+ */
 export function pack(
   version: string,
+  parts: PartList,
   restores: readonly SystemRestore[],
   licence: Buffer,
   tag: string,
 ): readonly Packed[] {
+  const packed = packParts(version, parts, restores, licence, tag);
+  return restores.map((restore, index) => {
+    const selections = packed[index] as PackedParts;
+    const content = restore.parts[parts.content];
+    if (!content) throw new Error(`No file for the part ${parts.content}`);
+    const archive = zip([
+      { name: "chrome/userChrome.css", data: restore.userChrome },
+      { name: "chrome/userContent.css", data: content },
+      { name: `chrome/${LICENCE_FILE}`, data: licence },
+    ]);
+    return {
+      download: {
+        platform: restore.platform,
+        file: `${fileStem(tag, version, restore.platform)}.zip`,
+        bytes: archive.length,
+        sha256: sha256(archive),
+        pieces: selections.pieces,
+        zips: selections.zips,
+        coloursShare: restore.coloursShare,
+      },
+      archive,
+      parts: selections.files,
+    };
+  });
+}
+
+/** What every zip of a release, version and system is named after. */
+function fileStem(tag: string, version: string, platform: Platform): string {
   if (!TAG.test(tag)) throw new Error(`Not a tag to name files after: ${tag}`);
-  return restores.map(
-    ({ platform, userChrome, userContent, emptyUserChrome, emptyUserContent }) => {
-      const named = `yesterfox-${tag}-firefox-${version}-${SYSTEMS[platform].slug}`;
-      const archive = zip([
-        { name: "chrome/userChrome.css", data: userChrome },
-        { name: "chrome/userContent.css", data: userContent },
-        { name: `chrome/${LICENCE_FILE}`, data: licence },
-      ]);
-      const { files: parts, add: part } = byContent();
-      // Both stylesheets are in every zip, the one of a part not chosen
-      // without rules, so that unpacking it replaces an older one.
-      const assembled = (file: string, chrome: Buffer, content: Buffer): Assembled => {
-        const entries = [
-          { name: "chrome/userChrome.css", ...part(chrome, "css") },
-          { name: "chrome/userContent.css", ...part(content, "css") },
-          { name: `chrome/${LICENCE_FILE}`, ...part(licence, "txt") },
-        ];
-        const stored = storedZip(entries);
-        return {
-          file,
-          sha256: sha256(stored),
-          bytes: stored.length,
-          entries: entries.map(({ name, href, sha256, bytes }) => ({ name, href, sha256, bytes })),
-        };
-      };
-      return {
-        download: {
-          platform,
-          file: `${named}.zip`,
-          bytes: archive.length,
-          sha256: sha256(archive),
-          look: assembled(`${named}-look.zip`, userChrome, emptyUserContent),
-          icons: assembled(`${named}-icons.zip`, emptyUserChrome, userContent),
-        },
-        archive,
-        parts,
-      };
-    },
-  );
+  return `yesterfox-${tag}-firefox-${version}-${SYSTEMS[platform].slug}`;
 }
 
 /** A system's restore as the files of its parts, which `packParts` packs. */
@@ -154,11 +149,10 @@ export function packParts(
   licence: Buffer,
   tag: string,
 ): readonly PackedParts[] {
-  if (!TAG.test(tag)) throw new Error(`Not a tag to name files after: ${tag}`);
   const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
   return restores.map((restore) => {
     normalise(parts, Object.keys(restore.parts));
-    const named = `yesterfox-${tag}-firefox-${version}-${SYSTEMS[restore.platform].slug}`;
+    const named = fileStem(tag, version, restore.platform);
     const { files, add } = byContent();
     const file = (data: Buffer, extension: string): PartFile => {
       const { href, sha256, bytes } = add(data, extension);

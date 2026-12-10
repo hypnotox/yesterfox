@@ -1,13 +1,14 @@
 // The site's pages: HTML and CSS with no images, and one script, the
 // download picker, which only shows the choice of parts and assembles the
-// zips of one part; without it, every download link gives the whole
-// restore. Everything that comes from data is escaped where it is written.
+// zips of other selections than the whole restore; without it, every
+// download link gives the whole restore. Everything that comes from data is
+// escaped where it is written.
 
 import type { Platform } from "../firefox/pins.ts";
-import { PARTS } from "../restore/choices.ts";
+import type { AreaId } from "../restore/choices.ts";
 import { LICENCE_FILE } from "./downloads.ts";
 import type { Download, FirefoxVersion, Item, Limitation, Site } from "./model.ts";
-import { PLATFORMS, SYSTEMS } from "./model.ts";
+import { PART_LABELS, PART_LIST, PLATFORMS, SYSTEMS } from "./model.ts";
 import { type PickerManifest, pickerScript } from "./picker.ts";
 
 export const REPOSITORY = "https://github.com/hypnotox/yesterfox";
@@ -70,33 +71,73 @@ ${footer(site)}
 }
 
 /**
- * The zips of one part, for the picker, as JSON that cannot end the element
- * it stands in.
+ * What the picker needs, the parts and each download's files and zips, as
+ * JSON that cannot end the element it stands in.
  */
 function manifest(site: Site): string {
   const data: PickerManifest = {
+    parts: PART_LIST,
+    labels: PART_LABELS,
     downloads: site.versions.flatMap(({ version, downloads }) =>
-      downloads.map(({ platform, look, icons }) => ({
+      downloads.map(({ platform, pieces, zips }) => ({
         version,
         system: SYSTEMS[platform].slug,
-        look,
-        icons,
+        pieces,
+        zips,
       })),
     ),
   };
   return JSON.stringify(data).replace(/</g, "\\u003c");
 }
 
+/**
+ * What each area holds, for its checkbox: where it is, and as examples kinds
+ * of property that its part changes on every system, outside layout, as the
+ * restore check's `partsOwn` lists them; no figure of one system.
+ */
+export const AREA_HINTS: Readonly<Record<AreaId, string>> = {
+  tabs: "the tab strip, including the spacing and shadows of its tabs. Vertical tabs belong here too.",
+  window:
+    "the toolbars and their buttons, the bookmarks toolbar, notification bars, the window frame, and whatever no other area holds, including their borders and shadows.",
+  urlbar: "the address bar and the search bar.",
+  sidebar: "the sidebar and the bar of sidebar buttons beside it, including their borders.",
+  menus: "menus, panels, pop-up notifications and tooltips, including their spacing.",
+};
+
+/**
+ * What choosing only some areas leaves, beside the boxes. The same item is
+ * published in the "not restorable" list from the project topic.
+ */
+export const SOME_AREAS =
+  "An area you leave unticked keeps Nova's layout but takes Proton's colours, rounded corners and spacings from Proton base, so it looks like neither Nova nor Proton as they were, and some of its colours may stay Nova's. A ticked area next to an unticked one can sit a little off, because it follows its neighbour's size. Inside a ticked area, a button you moved there from another area or into the overflow menu, and parts of Firefox built only when used, such as customize mode, may keep Nova's shapes. Menus and panels are checked less closely than the rest, since no checked view opens one, and vertical tabs are not checked, since no checked view shows them. With every area ticked you get the whole restore, which the list below describes.";
+
+/** Shares this far apart, in points, between systems call for the reason they differ. */
+const SHARES_DIFFER = 5;
+
 function versionDownloads(version: FirefoxVersion): string {
   const v = html(version.version);
+  const box = (id: string) =>
+    `<label><input type="checkbox" name="part" value="${id}" checked> <strong>${html(PART_LABELS[id as keyof typeof PART_LABELS])}</strong></label>`;
   return `<h3>For Firefox ${v}</h3>
 <fieldset class="parts" data-version="${v}" hidden>
 <legend>Choose what to download</legend>
+<div class="part">
+<p>${box(PART_LIST.base)}: Proton's colours for the whole window, and with them many of Proton's rounded corners and spacings. Included whenever you tick an area.</p>
+<p class="note">${html(baseShare(version))}</p>
+<p class="locked" hidden>Kept ticked while an area is ticked, since every area needs it.</p>
+</div>
+<fieldset class="areas">
+<legend>Proton's shapes, area by area</legend>
 <ul>
-<li><label><input type="checkbox" name="look" checked> <strong>${html(PARTS.look.label)}</strong></label>: the tabs, toolbars, address bar, sidebar, menus, and panels in Proton's shapes and colours, the stylesheet <code>userChrome.css</code>.</li>
-<li><label><input type="checkbox" name="icons" checked> <strong>${html(PARTS.icons.label)}</strong></label>: Proton's drawings in the icon files of Firefox ${v}, the stylesheet <code>userContent.css</code>.</li>
+${PART_LIST.areas.map((id) => `<li>${box(id)}: ${html(AREA_HINTS[id as AreaId])}</li>`).join("\n")}
 </ul>
-<p class="note">Each part is checked alone as well as with the other. A part you leave out stays as Firefox ${v} has it. Without the icons, the icon files show Nova's drawings. Without the look, everything else stays Nova's, including which icon file a button shows where Nova names another file than Proton. The list of what Yesterfox cannot bring back, below, is about both parts together. Each zip holds both stylesheets: the one of a part you leave out has no rules, so that it replaces an older one.</p>
+<p class="note">Each area also brings whatever colours of its own Proton base leaves as Nova's.</p>
+</fieldset>
+<div class="part">
+<p>${box(PART_LIST.content)}: Proton's drawings in the icon files of Firefox ${v}, the stylesheet <code>userContent.css</code>.</p>
+</div>
+<p class="note"><strong>Choosing only some areas.</strong> ${html(SOME_AREAS)}</p>
+<p class="note">Each zip holds both stylesheets, <code>userChrome.css</code> and <code>userContent.css</code>: one that holds none of the parts you ticked has no rules, so that it replaces an older one. The list of what Yesterfox cannot bring back, below, is about the whole restore.</p>
 <p class="status" role="status" aria-live="polite"></p>
 </fieldset>
 <table class="downloads">
@@ -106,6 +147,29 @@ ${version.downloads.map((download) => downloadRow(version.version, download)).jo
 </tbody>
 </table>
 <p class="note">Checked on Firefox ${html(version.version)} (build ${html(version.buildId)}) only. On any other version, including updates such as ${html(version.version)}.1, parts of the window may look wrong until a download for it is published here.</p>`;
+}
+
+/**
+ * What the base alone gives of the whole restore on each system, as the
+ * restore check measured it in the idle window, with the systems that
+ * share their values named together, and why they differ where they do.
+ */
+export function baseShare({ version, downloads }: FirefoxVersion): string {
+  const groups = new Map<string, Platform[]>();
+  for (const { platform, coloursShare: share } of downloads) {
+    const said = `${share.all}% (${share.colour}% of the colours, ${share.shape}% of the rest)`;
+    groups.set(said, [...(groups.get(said) ?? []), platform]);
+  }
+  const shares = [...groups].map(
+    ([said, platforms]) =>
+      `on ${listed(platforms.map((platform) => SYSTEMS[platform].label))} ${said}`,
+  );
+  const all = downloads.map(({ coloursShare }) => coloursShare.all);
+  const reason =
+    Math.max(...all) - Math.min(...all) > SHARES_DIFFER
+      ? " The share is higher where the restore also changes the default text and accent colours, which almost every element takes and the base brings."
+      : "";
+  return `On its own it gives Proton's value for this share of what the whole restore changes in the idle window of Firefox ${version}, sizes and positions aside: ${shares.join("; ")}.${reason}`;
 }
 
 function downloadRow(version: string, download: Download): string {
@@ -250,6 +314,11 @@ tbody th { white-space: nowrap; }
 .parts li { margin-bottom: 0.25rem; }
 .parts input { margin: 0 0.4rem 0 0; accent-color: var(--accent); }
 .parts .note { margin: 0.5rem 0 0; }
+.parts .part p { margin: 0.25rem 0; }
+.parts .part .note { margin-left: 1.5rem; }
+.parts .areas { margin: 0.75rem 0; padding: 0.5rem 0 0; border: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.parts .areas legend { padding: 0 0.25rem 0 0; }
+.parts .part .locked { margin: 0 0 0.25rem 1.5rem; color: var(--muted); font-size: 0.875rem; font-style: italic; }
 .status { margin: 0.5rem 0 0; font-weight: 600; }
 .status:empty { display: none; }
 .downloads a[aria-disabled="true"] { color: var(--muted); pointer-events: none; text-decoration: line-through; }

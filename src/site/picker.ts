@@ -1,13 +1,10 @@
 // The download picker: the site's one script, and the zip layout that the
-// site generator shares with it. With both parts of the restore ticked the
-// visitor gets the prebuilt zip; with one, the picker fetches files that the
-// pipeline checked, checks their SHA-256, and stores them in a zip whose
-// SHA-256 the site generator computed with these same functions. Nothing is
-// generated in the browser (docs/decisions/selectable-parts.md).
-//
-// For any list of parts (`PartList`), `planZip` says which checked files a
-// selection's zip joins into each of its stylesheets, and `assembleSelection`
-// puts it together the same way; `start` does not offer such selections yet.
+// site generator shares with it. With every part of the restore ticked the
+// visitor gets the prebuilt zip; with fewer, the picker fetches files that
+// the pipeline checked, checks their SHA-256, joins them as `planZip` says,
+// and stores them in a zip whose SHA-256 the site generator computed with
+// these same functions. Nothing is generated in the browser
+// (docs/decisions/selectable-parts.md).
 //
 // `pickerScript` ships the functions below as `picker.js`, from their source
 // text, as the scripts sent to Firefox are. So each must stand on its own: it
@@ -15,7 +12,7 @@
 // functions shipped beside it, and no import or constant of this module.
 // Their types are erased.
 
-import type { Assembled, PartList, PartPieces, PlannedEntry, SelectionZip } from "./model.ts";
+import type { ChromePieces, PartList, PartPieces, PlannedEntry, SelectionZip } from "./model.ts";
 
 /** One entry of a zip, as `zipContainer` lays it out. */
 export interface ZipRecord {
@@ -178,15 +175,6 @@ export async function assembleSelection(
   return zip;
 }
 
-/** Puts together a zip of one part, each of whose files is one checked file. */
-export function assemble(
-  wanted: Assembled,
-  fetchBytes: (href: string) => Promise<Uint8Array>,
-): Promise<Uint8Array> {
-  const entries = wanted.entries.map((entry) => ({ name: entry.name, pieces: [entry] }));
-  return assembleSelection(entries, wanted, fetchBytes);
-}
-
 /**
  * The ticked ids as a zip is made of them, in the part list's order: any
  * area ticks the base too. Empty when nothing is ticked; an id that is not
@@ -208,11 +196,35 @@ export function selectionKey(parts: PartList, ticked: Iterable<string>): string 
 }
 
 /**
- * What the zip of the selection holds, entry by entry: `userChrome.css` is
- * the whole restore's with every area, the head, the base and the ticked
- * areas' bodies with some, and the sheet without rules with no base;
- * `userContent.css` is the content part's when ticked and the sheet without
- * rules otherwise; then the licence. Nothing for nothing ticked.
+ * What the selection's `userChrome.css` is joined from, for ids as
+ * `normalise` gives them: the whole restore's with every area, the head, the
+ * base and the ticked areas' bodies with some, and the sheet without rules
+ * with no base. Whatever a piece is, files to fetch or their bytes, so that
+ * the site generator judges the very sheets the picker serves.
+ */
+export function planUserChrome<P>(
+  parts: PartList,
+  ids: readonly string[],
+  pieces: ChromePieces<P>,
+): P[] {
+  if (!ids.includes(parts.base)) return [pieces.emptyUserChrome];
+  const areas = parts.areas.filter((id) => ids.includes(id));
+  if (areas.length === parts.areas.length) return [pieces.userChrome];
+  return [
+    pieces.head,
+    ...[parts.base, ...areas].map((id) => {
+      const piece = pieces.parts[id];
+      if (piece === undefined) throw new Error(`No file for the part ${id}`);
+      return piece;
+    }),
+  ];
+}
+
+/**
+ * What the zip of the selection holds, entry by entry: `userChrome.css` as
+ * `planUserChrome` joins it; `userContent.css` is the content part's when
+ * ticked and the sheet without rules otherwise; then the licence. Nothing
+ * for nothing ticked.
  */
 export function planZip(
   parts: PartList,
@@ -221,33 +233,15 @@ export function planZip(
 ): PlannedEntry[] | undefined {
   const ids = normalise(parts, ticked);
   if (ids.length === 0) return undefined;
-  const fileOf = (id: string) => {
-    const file = pieces.parts[id];
-    if (!file) throw new Error(`No file for the part ${id}`);
-    return file;
-  };
-  const areas = parts.areas.filter((id) => ids.includes(id));
-  const userChrome = !ids.includes(parts.base)
-    ? [pieces.emptyUserChrome]
-    : areas.length === parts.areas.length
-      ? [pieces.userChrome]
-      : [pieces.head, fileOf(parts.base), ...areas.map(fileOf)];
   const userContent = ids.includes(parts.content)
-    ? [fileOf(parts.content)]
-    : [pieces.emptyUserContent];
+    ? pieces.parts[parts.content]
+    : pieces.emptyUserContent;
+  if (!userContent) throw new Error(`No file for the part ${parts.content}`);
   return [
-    { name: "chrome/userChrome.css", pieces: userChrome },
-    { name: "chrome/userContent.css", pieces: userContent },
+    { name: "chrome/userChrome.css", pieces: planUserChrome(parts, ids, pieces) },
+    { name: "chrome/userContent.css", pieces: [userContent] },
     { name: pieces.licence.name, pieces: [pieces.licence] },
   ];
-}
-
-/** Which zip the ticked parts ask for; with neither ticked, none is offered. */
-export function choiceOf(look: boolean, icons: boolean): "both" | "look" | "icons" | "none" {
-  if (look && icons) return "both";
-  if (look) return "look";
-  if (icons) return "icons";
-  return "none";
 }
 
 /** What a download link and its row show: the file's name, SHA-256 and size, and where the link points. */
@@ -262,35 +256,13 @@ export interface LinkState {
 }
 
 /**
- * What a download link shows for the choice. Only with both parts ticked does
- * it point to the zip of the whole restore; otherwise it points nowhere, so
- * that following it without a click, by a middle click, "Save Link As" or
- * dragging it, cannot fetch a zip other than the one the row names.
- */
-export function linkState(
-  choice: "both" | "look" | "icons" | "none",
-  whole: { file: string; sha256: string; size: string; href: string },
-  zips: { look: Assembled; icons: Assembled } | undefined,
-): LinkState {
-  if (choice === "both") return { ...whole, download: true, disabled: false };
-  const zip = choice === "none" ? undefined : zips?.[choice];
-  if (!zip) return { ...whole, href: "#", download: false, disabled: true };
-  return {
-    file: zip.file,
-    sha256: zip.sha256,
-    size: kilobytes(zip.bytes),
-    href: "#",
-    download: false,
-    disabled: false,
-  };
-}
-
-/**
  * What a download link shows for the ticked parts: the zip of the whole
  * restore with everything ticked, the selection's own zip otherwise, which
  * the picker assembles on a click, and nothing with nothing ticked or for a
- * selection the page has no zip for. As with `linkState`, a link to an
- * assembled zip points nowhere.
+ * selection the page has no zip for. A link to an assembled zip points
+ * nowhere, so that following it without a click, by a middle click, "Save
+ * Link As" or dragging it, cannot fetch a zip other than the one the row
+ * names.
  */
 export function linkStateFor(
   parts: PartList,
@@ -318,36 +290,65 @@ export function kilobytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`;
 }
 
-/** What the page tells the picker: for each version and system, the zips with one part. */
+/**
+ * What the status line says of the ticked parts: what each zip holds, by the
+ * parts' labels, and the sizes of the assembled zips, one per system, or why
+ * nothing is offered.
+ */
+export function describeSelection(
+  parts: PartList,
+  labels: Readonly<Record<string, string>>,
+  ticked: Iterable<string>,
+  sizes: readonly number[],
+): string {
+  const ids = normalise(parts, ticked);
+  if (ids.length === 0) return "Tick at least one part: a zip without any would change nothing.";
+  const every = [parts.base, ...parts.areas, parts.content];
+  if (ids.length === every.length) return "Each zip holds the whole restore, every part.";
+  const names = ids.map((id) => `\u201c${labels[id] ?? id}\u201d`);
+  const held =
+    names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  if (sizes.length === 0) return `Each zip holds ${held}.`;
+  const least = kilobytes(Math.min(...sizes));
+  const most = kilobytes(Math.max(...sizes));
+  return `Each zip holds ${held}: ${least === most ? least : `${least} to ${most}`}.`;
+}
+
+/** What the page tells the picker: the parts, their labels, and for each version and system the files and zips of its selections. */
 export interface PickerManifest {
+  readonly parts: PartList;
+  readonly labels: Readonly<Record<string, string>>;
   readonly downloads: readonly {
     readonly version: string;
     /** As in the download's `data-system`. */
     readonly system: string;
-    readonly look: Assembled;
-    readonly icons: Assembled;
+    readonly pieces: PartPieces;
+    readonly zips: readonly SelectionZip[];
   }[];
 }
 
 /**
  * Shows the checkboxes of each version and makes its download links follow
- * them. Runs in the browser only; without it the links give the whole
- * restore, as they do with both boxes ticked.
+ * them: ticking an area ticks the base and keeps it ticked, with a note, as
+ * every area needs it. Runs in the browser only; without it the links give
+ * the whole restore, as they do with everything ticked.
  */
 export function start(): void {
   const data = document.getElementById("yesterfox-manifest");
   if (!data) return;
-  const manifest = JSON.parse(data.textContent ?? "") as PickerManifest;
+  const { parts, labels, downloads } = JSON.parse(data.textContent ?? "") as PickerManifest;
+  const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
   const fetchBytes = async (href: string) => {
     const response = await fetch(href);
     if (!response.ok) throw new Error(`${href} could not be loaded (${response.status})`);
     return new Uint8Array(await response.arrayBuffer());
   };
   for (const form of document.querySelectorAll<HTMLFieldSetElement>("fieldset.parts")) {
-    const look = form.querySelector<HTMLInputElement>('input[name="look"]');
-    const icons = form.querySelector<HTMLInputElement>('input[name="icons"]');
+    const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name="part"]')];
+    const base = boxes.find((box) => box.value === parts.base);
+    const locked = form.querySelector<HTMLElement>(".locked");
     const status = form.querySelector<HTMLElement>(".status");
-    if (!look || !icons || !status) continue;
+    if (!base || !locked || !status) continue;
     const links = [...document.querySelectorAll<HTMLAnchorElement>("a.download")].filter(
       (link) => link.dataset.version === form.dataset.version,
     );
@@ -355,7 +356,7 @@ export function start(): void {
       const row = link.closest("tr");
       const hash = row?.querySelector<HTMLElement>(".hash code");
       const size = row?.querySelector<HTMLElement>(".size");
-      const entry = manifest.downloads.find(
+      const entry = downloads.find(
         (each) => each.version === link.dataset.version && each.system === link.dataset.system,
       );
       const whole = {
@@ -366,34 +367,41 @@ export function start(): void {
       };
       return { link, hash, size, entry, whole };
     });
-    const chosen = () => choiceOf(look.checked, icons.checked);
+    const ticked = () => boxes.filter((box) => box.checked).map((box) => box.value);
     const show = () => {
-      const choice = chosen();
+      const anyArea = boxes.some((box) => box.checked && parts.areas.includes(box.value));
+      if (anyArea) base.checked = true;
+      base.disabled = anyArea;
+      locked.hidden = !anyArea;
+      const chosen = ticked();
+      const key = selectionKey(parts, chosen);
+      const sizes: number[] = [];
       for (const { link, hash, size, entry, whole } of rows) {
-        const state = linkState(choice, whole, entry);
+        const state = linkStateFor(parts, chosen, whole, entry?.zips);
         link.textContent = state.file;
         link.setAttribute("href", state.href);
         link.toggleAttribute("download", state.download);
         link.setAttribute("aria-disabled", String(state.disabled));
         if (hash) hash.textContent = state.sha256;
         if (size) size.textContent = state.size;
+        const zip = entry?.zips.find((each) => each.key === key);
+        if (zip) sizes.push(zip.bytes);
       }
-      status.textContent =
-        choice === "none"
-          ? "Tick at least one part: a download without either changes nothing."
-          : "";
+      status.textContent = describeSelection(parts, labels, chosen, sizes);
     };
     for (const { link, entry } of rows) {
       link.addEventListener("click", async (event) => {
-        const choice = chosen();
-        if (choice === "both") return;
+        const chosen = ticked();
+        const key = selectionKey(parts, chosen);
+        if (key === everything) return;
         event.preventDefault();
-        const zip = choice === "none" ? undefined : entry?.[choice];
-        if (!zip || link.dataset.busy) return;
+        const zip = entry?.zips.find((each) => each.key === key);
+        const planned = entry && planZip(parts, chosen, entry.pieces);
+        if (!zip || !planned || link.dataset.busy) return;
         link.dataset.busy = "true";
-        status.textContent = `Putting ${zip.file} together…`;
+        status.textContent = `Putting ${zip.file} together\u2026`;
         try {
-          const bytes = await assemble(zip, fetchBytes);
+          const bytes = await assembleSelection(planned, zip, fetchBytes);
           const url = URL.createObjectURL(
             new Blob([new Uint8Array(bytes)], { type: "application/zip" }),
           );
@@ -412,8 +420,7 @@ export function start(): void {
         }
       });
     }
-    look.addEventListener("change", show);
-    icons.addEventListener("change", show);
+    for (const box of boxes) box.addEventListener("change", show);
     form.hidden = false;
     show();
   }
@@ -433,14 +440,13 @@ export function pickerScript(): string {
     sha256Hex,
     concatBytes,
     assembleSelection,
-    assemble,
     normalise,
     selectionKey,
+    planUserChrome,
     planZip,
-    choiceOf,
-    linkState,
     linkStateFor,
     kilobytes,
+    describeSelection,
     start,
   ];
   return `${SCRIPT_HEADER}"use strict";\n\n${functions.map(String).join("\n\n")}\n\nstart();\n`;

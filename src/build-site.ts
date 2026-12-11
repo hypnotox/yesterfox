@@ -7,7 +7,7 @@
 // each Firefox version that the run's restore check judged a restore on, with
 // that version's own restore for each system: the zip of the whole restore in
 // downloads/, and in parts/ the checked files that the download picker
-// assembles the zips of one part from.
+// assembles the zip of every other selection of parts from.
 // `--out` is deleted and rebuilt, so it must be a folder inside out/.
 // `--serve` then serves the site on 127.0.0.1, since the picker fetches its
 // files and a page opened from disk cannot.
@@ -18,6 +18,7 @@ import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { pack } from "./site/downloads.ts";
 import { checkRuns, readRuns } from "./site/inputs.ts";
+import { PART_LIST } from "./site/model.ts";
 import { acceptedOn, cannotBringBack } from "./site/not-restorable.ts";
 import { renderSite } from "./site/site.ts";
 import { ACCEPTED } from "./verify/accepted.ts";
@@ -47,7 +48,7 @@ const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
 const versions = release.targets.map(({ version, buildId, restores }) => ({
   version,
   buildId,
-  packed: pack(version, restores, licence, values.tag),
+  packed: pack(version, PART_LIST, restores, licence, values.tag),
 }));
 const files = renderSite({
   tag: values.tag,

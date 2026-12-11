@@ -1,25 +1,28 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { HEADER } from "../../src/restore/restore.ts";
 import { LICENCE_FILE, pack } from "../../src/site/downloads.ts";
-import type { SystemRestore } from "../../src/site/inputs.ts";
-import type { FirefoxVersion, Site } from "../../src/site/model.ts";
-import { CONTENT_SECURITY_POLICY, renderSite } from "../../src/site/site.ts";
+import { checkRuns } from "../../src/site/inputs.ts";
+import { type FirefoxVersion, PART_LIST, type Site } from "../../src/site/model.ts";
+import {
+  AREA_HINTS,
+  baseShare,
+  CONTENT_SECURITY_POLICY,
+  escapeHtml,
+  renderSite,
+  SOME_AREAS,
+} from "../../src/site/site.ts";
+import { unzip } from "../helpers/zip.ts";
+import { foundRun } from "./fixture.ts";
 
-const restores: readonly SystemRestore[] = (["linux", "win32", "darwin"] as const).map(
-  (platform) => ({
-    platform,
-    userChrome: Buffer.from(`${HEADER}/* chrome ${platform} */`),
-    userContent: Buffer.from(`${HEADER}/* content ${platform} */`),
-    emptyUserChrome: Buffer.from(`${HEADER}/* no look */`),
-    emptyUserContent: Buffer.from(`${HEADER}/* no icons */`),
-  }),
-);
+const [target] = checkRuns([foundRun("linux"), foundRun("win32"), foundRun("darwin")]).targets;
+if (!target) throw new Error("The fixture offers no target.");
+const { restores } = target;
+const packed = pack("162.0", PART_LIST, restores, Buffer.from("MPL"), "v0.1.0");
 
 const version = (overrides: Partial<FirefoxVersion> = {}): FirefoxVersion => ({
   version: "162.0",
   buildId: "20261202184225",
-  downloads: pack("162.0", restores, Buffer.from("MPL"), "v0.1.0").map(({ download }) => download),
+  downloads: packed.map(({ download }) => download),
   limitations: [],
   ...overrides,
 });
@@ -41,56 +44,46 @@ const index = (value: Site) => renderSite(value)["index.html"] ?? "";
 
 describe("pack", () => {
   it("names each system's zip after the tag, version, and system", () => {
-    const files = pack("162.0", restores, Buffer.from("MPL"), "v0.1.0").map(
-      ({ download }) => download.file,
-    );
-    expect(files).toEqual([
+    expect(packed.map(({ download }) => download.file)).toEqual([
       "yesterfox-v0.1.0-firefox-162.0-linux.zip",
       "yesterfox-v0.1.0-firefox-162.0-windows.zip",
       "yesterfox-v0.1.0-firefox-162.0-macos.zip",
     ]);
   });
 
-  it("puts both stylesheets and the licence in the chrome folder", () => {
-    const [linux] = pack("162.0", restores, Buffer.from("MPL"), "v0.1.0");
-    const names = linux?.archive.toString("latin1") ?? "";
-    for (const name of [
-      "chrome/userChrome.css",
-      "chrome/userContent.css",
-      `chrome/${LICENCE_FILE}`,
-    ]) {
-      expect(names).toContain(name);
-    }
+  it("puts the whole restore's two stylesheets and the licence in the chrome folder", () => {
+    const [linux] = packed;
+    const [restore] = restores;
+    expect(unzip(linux?.archive ?? Buffer.alloc(0)).map(({ name, data }) => [name, data])).toEqual([
+      ["chrome/userChrome.css", restore?.userChrome],
+      ["chrome/userContent.css", restore?.parts.icons],
+      [`chrome/${LICENCE_FILE}`, Buffer.from("MPL")],
+    ]);
   });
 
-  it("assembles each zip of one part from part files named by their content", () => {
-    const [linux] = pack("162.0", restores, Buffer.from("MPL"), "v0.1.0");
-    const look = linux?.download.look;
-    const icons = linux?.download.icons;
-    expect(look?.file).toBe("yesterfox-v0.1.0-firefox-162.0-linux-look.zip");
-    expect(icons?.file).toBe("yesterfox-v0.1.0-firefox-162.0-linux-icons.zip");
-    const data = new Map(linux?.parts.map(({ path, data }) => [path, data]));
-    const contents = (zip: typeof look) =>
-      zip?.entries.map(({ name, href }) => [name, data.get(href)?.toString()]);
-    expect(contents(look)).toEqual([
-      ["chrome/userChrome.css", `${HEADER}/* chrome linux */`],
-      ["chrome/userContent.css", `${HEADER}/* no icons */`],
-      [`chrome/${LICENCE_FILE}`, "MPL"],
-    ]);
-    expect(contents(icons)).toEqual([
-      ["chrome/userChrome.css", `${HEADER}/* no look */`],
-      ["chrome/userContent.css", `${HEADER}/* content linux */`],
-      [`chrome/${LICENCE_FILE}`, "MPL"],
-    ]);
+  it("lists every other selection's zip with the files it is assembled from, named by content", () => {
+    const [linux] = packed;
+    expect(linux?.download.zips).toHaveLength(64);
+    expect(linux?.download.zips.map(({ key }) => key)).not.toContain(
+      "colours+tabs+window+urlbar+sidebar+menus+icons",
+    );
+    expect(linux?.download.pieces.head.href).toBe(
+      `parts/${createHash("sha256")
+        .update(restores[0]?.head ?? "")
+        .digest("hex")}.css`,
+    );
     for (const { path, data } of linux?.parts ?? []) {
       expect(path).toBe(
         `parts/${createHash("sha256").update(data).digest("hex")}.${path.endsWith(".txt") ? "txt" : "css"}`,
       );
     }
+    expect(linux?.download.coloursShare).toEqual(restores[0]?.coloursShare);
   });
 
   it("refuses a tag that is no file name", () => {
-    expect(() => pack("162.0", restores, Buffer.from("MPL"), "feature/x")).toThrow(/tag/);
+    expect(() => pack("162.0", PART_LIST, restores, Buffer.from("MPL"), "feature/x")).toThrow(
+      /tag/,
+    );
   });
 });
 
@@ -173,37 +166,87 @@ describe("renderSite", () => {
     expect(renderSite(site())["picker.js"]).toMatch(/^\/\/ Yesterfox's download picker/);
   });
 
-  it("gives the picker every zip of one part, as data that cannot end its element", () => {
+  it("gives the picker the parts and every selection's zip, as data that cannot end its element", () => {
     const tagged = version({
       downloads: version().downloads.map((download) => ({
         ...download,
-        look: { ...download.look, file: "</script><b>.zip" },
+        zips: download.zips.map((zip) => ({ ...zip, file: "</script><b>.zip" })),
       })),
     });
     const page = index(site({ versions: [tagged] }));
     const data = /id="yesterfox-manifest">([^<]*)<\/script>/.exec(page)?.[1] ?? "";
     const manifest = JSON.parse(data);
+    expect(manifest.parts).toEqual(PART_LIST);
+    expect(manifest.labels.colours).toBe("Proton base");
     expect(manifest.downloads.map((d: { system: string }) => d.system)).toEqual([
       "linux",
       "windows",
       "macos",
     ]);
-    expect(manifest.downloads[0].look.file).toBe("</script><b>.zip");
-    expect(manifest.downloads[0].icons).toEqual(tagged.downloads[0]?.icons);
+    expect(manifest.downloads[0].zips[0].file).toBe("</script><b>.zip");
+    expect(manifest.downloads[2].pieces).toEqual(tagged.downloads[2]?.pieces);
   });
 
-  it("offers the two parts, both ticked, only to a browser that runs the picker", () => {
+  it("offers every part, all ticked, only to a browser that runs the picker", () => {
     const page = index(site());
     expect(page).toContain('<fieldset class="parts" data-version="162.0" hidden>');
-    expect(page).toContain(
-      '<input type="checkbox" name="look" checked> <strong>Proton look</strong>',
-    );
-    expect(page).toContain(
-      '<input type="checkbox" name="icons" checked> <strong>Proton icons</strong>',
-    );
+    const boxes = [
+      ...page.matchAll(
+        /<input type="checkbox" name="part" value="(\w+)" checked> <strong>([^<]+)<\/strong>/g,
+      ),
+    ];
+    expect(boxes.map(([, id, label]) => [id, label])).toEqual([
+      ["colours", "Proton base"],
+      ["tabs", "Tabs"],
+      ["window", "Toolbars and window"],
+      ["urlbar", "Address bar"],
+      ["sidebar", "Sidebar"],
+      ["menus", "Menus and panels"],
+      ["icons", "Proton icons"],
+    ]);
+    expect(page).toContain("<legend>Proton's shapes, area by area</legend>");
+    expect(page).toContain('<p class="locked" hidden>');
     // Without the script, every link gives the whole restore.
     for (const download of version().downloads) {
       expect(page).toContain(`href="downloads/${download.file}" download`);
     }
+  });
+
+  it("describes each area without a figure, and says what choosing only some leaves", () => {
+    const page = index(site());
+    for (const hint of Object.values(AREA_HINTS)) {
+      expect(page).toContain(hint.replace(/'/g, "&#39;"));
+      expect(hint).not.toMatch(/\d/);
+    }
+    // Vertical tabs count as tabs, but the whole restore leaves them Nova's, as the
+    // project topic's list, published on the page, says; the hint must not promise them.
+    expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*keep Nova's look/);
+    expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*no check looks at them/);
+    expect(page).toContain(`<strong>Choosing only some areas.</strong> ${escapeHtml(SOME_AREAS)}`);
+    // A limit of the whole restore belongs in that list, not among those of some areas.
+    expect(SOME_AREAS).not.toMatch(/vertical tabs/i);
+    // The same text is published in that list, so it cannot point at it.
+    expect(SOME_AREAS).not.toMatch(/\blist\b/);
+    expect(SOME_AREAS).toMatch(/every area and Proton icons/);
+  });
+});
+
+describe("baseShare", () => {
+  it("states each system's share, with the systems that share one named together, and why they differ", () => {
+    expect(baseShare(version())).toBe(
+      "On its own it gives Proton's value for this share of what the whole restore changes in the idle window of Firefox 162.0, sizes and positions aside: on Linux 68.5% (39.9% of the colours, 86.3% of the rest); on Windows and macOS 99.2% (99.9% of the colours, 88.3% of the rest). The share is higher where the restore also changes the default text and accent colours, which almost every element takes and the base brings.",
+    );
+  });
+
+  it("names every system once, and gives no reason where the shares are close", () => {
+    const close = version({
+      downloads: version().downloads.map((download) => ({
+        ...download,
+        coloursShare: { all: 70, colour: 40, shape: 86 },
+      })),
+    });
+    expect(baseShare(close)).toMatch(
+      /: on Linux, Windows and macOS 70% \(40% of the colours, 86% of the rest\)\.$/,
+    );
   });
 });

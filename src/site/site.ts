@@ -92,15 +92,15 @@ function manifest(site: Site): string {
 
 /**
  * What each area holds, for its checkbox: where it is, and as examples kinds
- * of property outside layout that its part changed on every system in the
- * `partsOwn` lists of a run before the area roots were settled; to be
- * checked against the restore check's own lists before a release
+ * of property outside layout that are among the ten its part changes most
+ * on every system, in the restore check's `owned` lists of its parts
+ * (`partsOwn`); check them against the run a release is built from
  * (docs/topics/publication.md). No figure of one system.
  */
 export const AREA_HINTS: Readonly<Record<AreaId, string>> = {
   tabs: "the tab strip, including the spacing and shadows of its tabs. Vertical tabs count as tabs too, but no check looks at them, and they keep Nova's look, as the list below says.",
   window:
-    "the toolbars and their buttons, the bookmarks toolbar, notification bars, the window frame, and whatever no other area holds, including their borders and shadows.",
+    "the toolbars and their buttons, the bookmarks toolbar, notification bars, the window frame, and whatever no other area holds, including their borders and rounded corners.",
   urlbar: "the address bar and the search bar.",
   sidebar: "the sidebar and the bar of sidebar buttons beside it, including their borders.",
   menus: "menus, panels, pop-up notifications and tooltips, including their spacing.",

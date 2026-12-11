@@ -213,18 +213,25 @@ const partsDir = join(targetDir, "parts");
 await mkdir(partsDir, { recursive: true });
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const measured = (text: string) => ({ sha256: sha256(text), bytes: Buffer.byteLength(text) });
+// Each file is named by its path from the target's folder, as the site
+// reads it.
 const partEntry = async (id: ChromePartId | "head", file: PartFile) => {
   await writeFile(join(partsDir, partFile(id)), file.text);
-  return { file: partFile(id), ...measured(file.text), marker: file.marker };
+  return { file: `parts/${partFile(id)}`, ...measured(file.text), marker: file.marker };
 };
+const chromeFiles = Object.fromEntries(
+  await Promise.all(
+    CHROME_PARTS.map(async (id) => [id, await partEntry(id, parts.bodies[id])] as const),
+  ),
+);
 const partFiles = {
   order: SELECTABLE.map((part) => part.id),
   head: await partEntry("head", parts.head),
-  files: Object.fromEntries(
-    await Promise.all(
-      CHROME_PARTS.map(async (id) => [id, await partEntry(id, parts.bodies[id])] as const),
-    ),
-  ),
+  // The icons' part is the whole restore's userContent.css.
+  files: {
+    ...chromeFiles,
+    icons: { file: "chrome/userContent.css", ...measured(writtenContent) },
+  },
   // Of the whole restore's own token part, so that the base can be held to
   // it without being compared with itself.
   tokenPart: measured(tokenPart),
@@ -258,7 +265,10 @@ const allButOne = Object.fromEntries(
 );
 const sizes = sizeLimits(
   Object.fromEntries(
-    [partFiles.head, ...Object.values(partFiles.files)].map((entry) => [entry.file, entry.bytes]),
+    [partFiles.head, ...Object.values(chromeFiles)].map((entry) => [
+      basename(entry.file),
+      entry.bytes,
+    ]),
   ),
   allButOne,
 );

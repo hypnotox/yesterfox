@@ -1,7 +1,7 @@
 ---
 type: Architecture Decision
 title: Selectable parts of the restore
-description: How the restore is offered as selectable parts, a Proton base that always applies, five areas of Proton shapes, and Proton icons, which the pipeline checks in every combination it offers and the visitor's browser assembles from checked files; the agent's design of the area parts (pending until built), the look and the icons built now with their markers and check, and why exact parts per area were rejected; read before changing the parts, their checks, the markers, or the picker.
+description: How the restore is offered as selectable parts, a Proton base that always applies, five areas of Proton shapes, and Proton icons, which the pipeline checks in every combination it offers and the visitor's browser assembles from checked files; the agent's design of the area parts, each stylesheet alone with its markers and check, built first as the look and the icons, and why exact parts per area were rejected; read before changing the parts, their checks, the markers, or the picker.
 decision_status: pending
 status: draft
 ---
@@ -10,7 +10,7 @@ status: draft
 
 The owner decided on 2026-12-10 that visitors can choose parts of the restore, and that their browser assembles the download from finished files the pipeline checked ([distribution](distribution.md)). Later that day the owner chose which parts: a shared Proton base and five areas of Proton shapes, beside Proton icons. That choice and its checks are the owner's.
 
-How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed it. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11); it is pending until that reaches `main`. Until then the site offers the two parts built first, "Proton look" and "Proton icons", described under [Built now](#built-now-the-look-and-the-icons).
+How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed it. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11); it is pending until that reaches `main`. The two parts built before them, "Proton look" and "Proton icons", were never released; their stylesheets and checks remain as described under [Each stylesheet alone](#each-stylesheet-alone-built-first-as-the-look-and-the-icons).
 
 ## The owner's decision (2026-12-10)
 
@@ -64,7 +64,7 @@ Each system's restore of a target gets a `parts/` folder beside `chrome/`:
 - `colours.userChrome.css`: the whole restore's token part byte for byte, plus its marker.
 - One file per area: that area's property rules, contained and pruned, plus its marker. An area file holds only `@-moz-document` and `@layer` blocks.
 
-The site serves the whole restore's `userChrome.css` when every area is ticked, an empty sheet when neither the base nor an area is, and otherwise the head, the base, and the ticked areas joined in the order of the table above. `userContent.css` is whole when "Proton icons" is ticked and empty otherwise, and nothing ticked is refused. That makes 33 sheets and 65 zips per system and version. Combinations are judged with an empty `userContent.css`: the look-alone check showed on all three systems that `userContent.css` leaves the captured window unchanged, so the icons are checked apart.
+The site serves the whole restore's `userChrome.css` when every area is ticked, an empty sheet when neither the base nor an area is, and otherwise the head, the base, and the ticked areas joined in the order of the table above. `userContent.css` is whole when "Proton icons" is ticked and empty otherwise, and nothing ticked is refused. That makes 33 sheets and 65 zips per system and version. Combinations are judged with an empty `userContent.css`: the check of `userChrome.css` alone showed on all three systems that `userContent.css` leaves the captured window unchanged, so the icons are checked apart.
 
 ### Containment
 
@@ -144,44 +144,44 @@ The parts are not merged while any system's L2 or L3 is within 0.1 of its limit;
 
 The part checks were estimated to add 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. Measured in Reference runs 48671368487, 48676052381, and 48681771746, the jobs took 17.0, 14.7, and 13.0 minutes on Linux, 15.0, 14.3, and 23.4 on Windows, and 28.1, 32.2, and 33.2 on macOS, with 153 browsers each ([automation](../topics/automation.md)). If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
 
-## Built now: the look and the icons
+## Each stylesheet alone, built first as the look and the icons
 
-The first two parts, "Proton look" (`userChrome.css`) and "Proton icons" (`userContent.css`), are built and passed on Linux, Windows, and macOS in Reference run 48632973159. The area parts replace them; their two checks stay as the combinations `colours+tabs+window+urlbar+sidebar+menus` and `icons`.
+The first two parts, "Proton look" (`userChrome.css`) and "Proton icons" (`userContent.css`), were built and passed on Linux, Windows, and macOS in Reference run 48632973159 (PR #10). The area parts replaced them before a release offered them, and their folders `chrome-look/` and `chrome-icons/` and the list of choices were removed (2026-12-11). Each stylesheet alone remains what the site serves for every area without "Proton icons" and for "Proton icons" alone, and its check stays, recorded as the combinations `colours+tabs+window+urlbar+sidebar+menus` and `icons` ([restore check](../topics/restore-check.md#each-stylesheet-alone)).
 
-### The choices
+### The two stylesheets alone
 
-| Choice | `userChrome.css` | `userContent.css` | Folder of the check |
-|---|---|---|---|
-| Both, the default | the whole restore's | the whole restore's | `chrome/` |
-| Proton look | the whole restore's | without rules | `chrome-look/` |
-| Proton icons | without rules | the whole restore's | `chrome-icons/` |
+| Ticked | `userChrome.css` | `userContent.css` |
+|---|---|---|
+| Everything, the default | the whole restore's | the whole restore's |
+| Every area, without "Proton icons" | the whole restore's | without rules |
+| "Proton icons" alone | without rules | the whole restore's |
 
-- **A part is one stylesheet.** The look is `userChrome.css` byte for byte, and the icons are `userContent.css`. So a choice of one part needs no new rules, only a sheet left empty. `src/restore/choices.ts` holds the parts, their labels, and the choices.
-- **A sheet without rules** keeps the licence header and one comment naming the part not chosen. `userChrome.css` also keeps the `@layer` statement and both marker layers, so the canary of the layer order stays in every download. Every zip holds both sheets, so that unpacking it replaces an older one.
-- **Neither ticked is refused** by the site, since such a zip would change nothing.
+- **Each is one of the whole restore's stylesheets byte for byte,** with the other left empty, so it needs no new rules.
+- **A sheet without rules** keeps the licence header and one comment naming the part not chosen, "Proton base" or "Proton icons". `userChrome.css` also keeps the `@layer` statement and both marker layers, so the canary of the layer order stays in every download. Every zip holds both sheets, so that unpacking it replaces an older one.
+- **Nothing ticked is refused** by the site, since such a zip would change nothing.
 
 ### Markers
 
-- **The marker names `userChrome.css` alone.** It used to hash both sheets. A download of one part would then carry a marker that names a file it does not ship.
+- **The marker names `userChrome.css` alone.** It used to hash both sheets. A download with one stylesheet without rules would then carry a marker that names a file it does not ship.
 - **No marker in `userContent.css`.** Firefox applies that sheet to web pages too, so a property there would let any site detect Yesterfox. Reading one from chrome also proved unreliable on 161.0 and 162.0 (Linux, 2026-12-10). SVG documents loaded into a non-remote `<browser type="content">` got `userContent.css` on some loads and `userChrome.css` on others in the same session. Which URL worked changed with the order of the loads, for no reason found. HTML and `data:` pages never fired their load event.
 - **So `userContent.css` proves itself otherwise:**
   - by its SHA-256 in the check's summary, which the site compares;
-  - by what it does: the icons alone must pass rule (ii), and the look alone must draw every icon as 162.0 does.
-- **The look and the whole restore share a marker,** and so do the icons alone and any `userChrome.css` without rules. A capture cannot tell those apart by the marker. What tells them apart is the icon drawings, judged in browsers of their own.
+  - by what it does: `userContent.css` alone must pass rule (ii), and `userChrome.css` alone must draw every icon as 162.0 does.
+- **`userChrome.css` alone and the whole restore share a marker,** and so do `userContent.css` alone and any `userChrome.css` without rules. A capture cannot tell those apart by the marker. What tells them apart is the icon drawings, judged in browsers of their own.
 
 ### The check
 
-The whole restore keeps its full check, unchanged. Each choice of one part is judged within the target only, in `src/verify/choices.ts`:
+The whole restore keeps its full check, unchanged. Each stylesheet alone is judged within the target only, in `src/verify/choices.ts`:
 
-- **The look alone, in the window:** in the default state of every scene, the window equals the target with the whole restore exactly: the same elements, properties, values, boxes, and window size (`sameWindow`).
-- **The look alone, in the icons:** at every URL the icon check draws in the target, the drawing equals the target's without a restore exactly (`leftAlone`). A URL that the target draws blank or not at all fails, since nothing would be measured there.
-- **The icons alone, in the window:** in the default state of every scene, the window equals the target without a restore exactly.
-- **The icons alone, in the icons:** rules (i) to (v) and (vi) of the icon check, with the drawings of the icons alone in place of the whole restore's. Accepted entries apply as for the whole restore.
+- **`userChrome.css` alone, in the window:** in the default state of every scene, the window equals the target with the whole restore exactly: the same elements, properties, values, boxes, and window size (`sameWindow`).
+- **`userChrome.css` alone, in the icons:** at every URL the icon check draws in the target, the drawing equals the target's without a restore exactly (`leftAlone`). A URL that the target draws blank or not at all fails, since nothing would be measured there.
+- **`userContent.css` alone, in the window:** in the default state of every scene, the window equals the target without a restore exactly.
+- **`userContent.css` alone, in the icons:** rules (i) to (v) and (vi) of the icon check, with its drawings in place of the whole restore's. Accepted entries apply as for the whole restore.
 - **No vacuous pass:** `sameWindow` also requires that the whole restore changes the window in that scene. Without it, two captures that both show nothing would pass.
 
 **Why default states and the target only:**
 
-- The look's `userChrome.css` is the whole restore's byte for byte. The icons' `userChrome.css` holds only marker rules.
+- `userChrome.css` alone is the whole restore's byte for byte. The `userChrome.css` beside `userContent.css` alone holds only marker rules.
 - `userContent.css` reaches the main window only through the drawings of images and their intrinsic sizes. The icon rules never touch the root `svg` element's size. The drawings are judged by the icon batches, and the sizes by the window captures.
 - The other states differ only in what `userChrome.css` does, which is the whole restore's or nothing, and in nothing the icons see: the document that an icon is knows nothing of the window's density, and asks for the colour scheme only for what is not drawn ([restore check](../topics/restore-check.md#icons-and-image-urls)).
 - For the same reasons the No-op on 161, the load check of `userChrome.css`, and the check that every image URL loads carry over from the whole restore. Each covers the same files.
@@ -195,7 +195,7 @@ The whole restore keeps its full check, unchanged. Each choice of one part is ju
 
 ### The site
 
-- **Without script, every link gives the whole restore,** as before. The checkboxes are hidden until the picker shows them, both ticked.
+- **Without script, every link gives the whole restore,** as before. The checkboxes are hidden until the picker shows them, all ticked.
 - **The picker** is `picker.js`, generated from functions in `src/site/picker.ts`, as the scripts sent to Firefox are, so there is no build step and no dependency.
   - It fetches the chosen files from `parts/<sha256>.css` and the licence from `parts/<sha256>.txt`, and checks each file's SHA-256.
   - It stores them uncompressed in a zip, which the visitor's browser offers as a download.
@@ -241,4 +241,4 @@ What the costs come from:
 
 - **"Proton icons" covers only drawings inside files.** Where Nova names another file than Proton through a `url()` in a chrome rule, `userChrome.css` brings Proton's file back, and the icons alone keep 162.0's choice there. The site says so beside the checkboxes.
 - **The "not restorable" list describes the whole restore.** For example, "icons that Nova redrew are Proton's again" is untrue without the icons. The site says so beside the checkboxes instead of changing the list.
-- **A stored zip is larger** than a deflated one: about 3.1 MB for the look on Linux, against about 0.28 MB for the deflated zip of the whole restore. The browser assembles it locally; what it fetches is the stylesheets and the licence.
+- **A stored zip is larger** than a deflated one: about 3.1 MB for every area without the icons on Linux, against about 0.28 MB for the deflated zip of the whole restore. The browser assembles it locally; what it fetches is the stylesheets and the licence.

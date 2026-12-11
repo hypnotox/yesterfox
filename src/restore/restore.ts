@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import postcss, { type AtRule, type ChildNode } from "postcss";
-import { CHROME_PARTS, type ChromePartId, PARTS, type PartId } from "./choices.ts";
+import { CHROME_PARTS, type ChromePartId, SELECTABLE, type SelectableId } from "./choices.ts";
 
 /** The custom property that the restore sets on the root element, so that its presence can be measured. */
 export const MARKER_PROPERTY = "--yesterfox-restore";
@@ -88,7 +88,7 @@ export function assembleStylesheets(sheets: RestoreSheets): {
   userContent: string;
   marker: string;
 } {
-  const chrome = joinParts(sheets.chrome, [MARKER_LOW, MARKER_HIGH], "look");
+  const chrome = joinParts(sheets.chrome, [MARKER_LOW, MARKER_HIGH], "colours");
   const content = joinParts(sheets.content, [], "icons");
   const marker = markerOf(chrome);
   return {
@@ -100,19 +100,21 @@ export function assembleStylesheets(sheets: RestoreSheets): {
 
 /**
  * Joins the parts of one stylesheet, with `topLayers` above the layers they
- * use. `holds` is the part of the restore the sheet holds, which an empty
- * sheet names as not chosen.
+ * use. `lacks` is the part whose absence leaves the sheet without rules,
+ * which an empty sheet names as not chosen: the base for `userChrome.css`,
+ * since every area comes with it, and the icons for `userContent.css`.
  */
 function joinParts(
   parts: readonly RestorePart[],
   topLayers: readonly string[],
-  holds: PartId,
+  lacks: SelectableId,
 ): string {
   const layers = parts.flatMap((part) => part.layers).concat(topLayers);
+  const label = SELECTABLE.find((part) => part.id === lacks)?.label;
   const rules =
     parts.length > 0
       ? parts.map((each) => each.css).join("\n\n")
-      : `/* No rules: "${PARTS[holds].label}" was not chosen. */`;
+      : `/* No rules: "${label}" was not chosen. */`;
   return refuseNovaPref(`${declare(parts, layers)}${rules}\n`);
 }
 

@@ -511,7 +511,13 @@ function isCustom(d: Difference): boolean {
 }
 
 // The captures are large and each is compared with the same few others for
-// every combination; a capture never changes once taken.
+// every combination; a capture never changes once taken. What is cached for
+// a capture, its copy without Yesterfox's own properties and its
+// comparisons, lives as long as that capture object does, which is about
+// twice the capture's size. A caller that keeps a capture after it needs
+// these, as the judge in `src/verify/part-batches.ts` keeps the default
+// states for R6, must keep a new object with the same contents instead
+// (`forR6` there), or the run's heap holds them all to the end.
 const owned = new WeakMap<Capture, Capture>();
 function own(capture: Capture): Capture {
   let result = owned.get(capture);

@@ -15,15 +15,11 @@ import type { Platform } from "../firefox/pins.ts";
 import { SCENES } from "../firefox/scenes.ts";
 import { allEnded } from "../firefox/session.ts";
 import { AREA_IDS, type AreaId, CHROME_PARTS } from "../restore/choices.ts";
-import {
-  AREA_PROPERTY,
-  assembleStylesheets,
-  type JoinedSelection,
-  type Restore,
-} from "../restore/restore.ts";
+import { assembleStylesheets, type JoinedSelection, type Restore } from "../restore/restore.ts";
 import { askJoined, assessContainment, type JoinedAnswers } from "./containment.ts";
 import { checkLoaded } from "./loaded.ts";
 import {
+  areaLabels,
   assessAll,
   assessCombination,
   type ColoursShare,
@@ -376,16 +372,15 @@ function forR6(held: NonNullable<StateRecord["evidence"]>): NonNullable<StateRec
 
 /** How many elements of a capture name each area, and how many none. */
 function census(capture: Capture): Record<string, number> {
-  const index = capture.properties.indexOf(AREA_PROPERTY);
   const counts: Record<string, number> = {};
-  for (const element of capture.elements) {
-    const area = (capture.values[element.style[index] as number] ?? "").trim() || "none";
+  for (const label of areaLabels(capture).values()) {
+    const area = label || "none";
     counts[area] = (counts[area] ?? 0) + 1;
   }
   return counts;
 }
 
-/** The `userContent.css` of every combination: without rules, as the look alone ships it. */
+/** The `userContent.css` of every combination: without rules, as a zip without the icons ships it. */
 const NO_ICONS = assembleStylesheets({ chrome: [], content: [] }).userContent;
 
 /**

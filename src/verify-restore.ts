@@ -10,6 +10,7 @@
 // target-<version>/, whose summary says whether it passed.
 
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -46,15 +47,7 @@ import {
   rootCounts,
 } from "./generate/locate.ts";
 import { BUILT_DIFFERENTLY } from "./generate/structure.ts";
-import {
-  AREA_IDS,
-  CHOICES,
-  CHROME_PARTS,
-  type ChoiceId,
-  type ChromePartId,
-  SELECTABLE,
-  sheetsOf,
-} from "./restore/choices.ts";
+import { AREA_IDS, CHROME_PARTS, type ChromePartId, SELECTABLE } from "./restore/choices.ts";
 import {
   checkPartFiles,
   type JoinedSelection,
@@ -125,21 +118,25 @@ const probe = {
 await writeFile(join(targetDir, "probe.json"), JSON.stringify(probe));
 const targetIcons = probe.target.icons;
 const derived = deriveRestore(probe);
-// Every choice of parts that the site offers, each in its own folder, which
-// is what the check installs and what the site ships. `chrome/` is the whole
-// restore, which the scenes judge in full.
-const restores = Object.fromEntries(
-  await Promise.all(
-    CHOICES.map(
-      async (choice) =>
-        [
-          choice.id,
-          await writeRestore(join(targetDir, choice.folder), sheetsOf(choice, derived.sheets)),
-        ] as const,
-    ),
-  ),
-) as Record<ChoiceId, Restore>;
-const restore = restores.both;
+// The whole restore, which the scenes judge in full and the site ships.
+const restore = await writeRestore(join(targetDir, "chrome"), derived.sheets);
+// What the check installs but the site does not ship: the joins of the
+// parts, and each of the whole restore's two stylesheets with the other
+// left without rules, which are the site's zips of every area without the
+// icons and of the icons alone. The folder is deleted however the run ends,
+// so that the artifact does not carry it.
+const combosDir = join(outDir, "combos");
+process.on("exit", () => rmSync(combosDir, { recursive: true, force: true }));
+const alone = {
+  userChrome: await writeRestore(join(combosDir, "whole-userChrome"), {
+    chrome: derived.sheets.chrome,
+    content: [],
+  }),
+  userContent: await writeRestore(join(combosDir, "whole-userContent"), {
+    chrome: [],
+    content: derived.sheets.content,
+  }),
+};
 await writeFile(join(targetDir, "derivation.json"), JSON.stringify(derived.report, null, 2));
 const { tokens, properties, icons: redraws } = derived.report;
 
@@ -159,8 +156,6 @@ const summary: Record<string, unknown> = {
   version: targetVersion,
   buildId: undefined,
   reference: pin.version,
-  // Filled in once every choice is judged.
-  choices: undefined,
   tokensPutBack: tokens.restored,
   tokensOnlyNovaHas: tokens.novaOnly.length,
   tokenRulesNotCarriedOver: tokens.unsupported.length,
@@ -236,9 +231,8 @@ const partFiles = {
 };
 await writeFile(join(partsDir, "parts.json"), JSON.stringify(partFiles, null, 2));
 // Every userChrome.css joined from the parts that the check installs: the
-// base alone and every mix of areas, every area included. They are deleted
-// once checked and timed; the site joins its own from the part files.
-const combosDir = join(outDir, "combos");
+// base alone and every mix of areas, every area included. The site joins
+// its own from the part files.
 // Of each join only its SHA-256 and size are kept, and of every part joined
 // its text and lines as well, which R7 and the load check read.
 const joins = new Map<string, { sha256: string; bytes: number }>();
@@ -471,27 +465,28 @@ problems.push(
 );
 const movedUrls = aliasesThatLoad(generatorAliases, inTargetRestored.loading);
 
-// The choices of one part. The look alone must leave every icon as the
-// target draws it, and the icons alone must pass what the whole restore's
-// icons pass in the target, drawn with them alone.
-const [inTargetLook, inTargetIcons] = await allEnded([
+// Each stylesheet alone. userChrome.css alone, which the site serves for
+// every area without the icons, must leave every icon as the target draws
+// it, and userContent.css alone, the icons alone, must pass what the whole
+// restore's icons pass in the target, drawn with it alone.
+const [inTargetUserChrome, inTargetUserContent] = await allEnded([
   askAboutIcons(
     targetBinary,
     platform,
-    { ...novaOn, restore: restores.look },
+    { ...novaOn, restore: alone.userChrome },
     { urls: targetUrls },
   ),
   askAboutIcons(
     targetBinary,
     platform,
-    { ...novaOn, restore: restores.icons },
+    { ...novaOn, restore: alone.userContent },
     { urls: targetUrls },
   ),
 ]);
-const lookIcons = leftAlone({
+const userChromeIcons = leftAlone({
   urls: targetUrls,
   target: inTarget.urls,
-  restored: inTargetLook.urls,
+  restored: inTargetUserChrome.urls,
   unsteady: new Set(
     [...targetFiles, ...targetIcons.added, ...drifted]
       .filter((file) => file.unsteady)
@@ -499,9 +494,11 @@ const lookIcons = leftAlone({
   ),
 });
 problems.push(
-  ...lookIcons.problems.map((problem) => `look only, icons in ${targetVersion}: ${problem}`),
+  ...userChromeIcons.problems.map(
+    (problem) => `userChrome.css alone, icons in ${targetVersion}: ${problem}`,
+  ),
 );
-const iconsAloneDrawn = byUrl(inTargetIcons.urls);
+const iconsAloneDrawn = byUrl(inTargetUserContent.urls);
 const iconsAlone = checkTargetIcons({ ...targetIconEvidence, restored: iconsAloneDrawn });
 const iconsAloneDrift = checkPlainDrift(
   { ...driftEvidence, restored: iconsAloneDrawn },
@@ -510,7 +507,7 @@ const iconsAloneDrift = checkPlainDrift(
 for (const use of iconsAloneDrift.used) usedAccepted.add(use);
 problems.push(
   ...[...iconsAlone.problems, ...iconsAloneDrift.problems].map(
-    (problem) => `icons only, icons in ${targetVersion}: ${problem}`,
+    (problem) => `userContent.css alone, icons in ${targetVersion}: ${problem}`,
   ),
 );
 
@@ -575,7 +572,7 @@ const isTarget = (capture: Capture) => {
   }
 };
 // The target's window in each scene's default state, without the whole
-// restore and with it, which the choices of one part are judged against.
+// restore and with it, which each stylesheet alone is judged against.
 const wholeWindows = new Map<string, WholeWindow>();
 // The target's captures in the states that the parts are judged in, and
 // Proton in the idle window, on which the base alone must change nothing.
@@ -683,92 +680,70 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
 if (targetBuildId === undefined) throw new Error(`No scene captured ${targetVersion}.`);
 summary.buildId = targetBuildId;
 
-// The choices of one part, in each scene's default state, two scenes at a
-// time: the look alone must give the window of the whole restore, and the
-// icons alone the window of the target. What the icons sheet does to the
-// window shows only in drawings, judged above, and in the sizes of images,
-// which these captures hold; the other states differ only in the look,
-// which is the whole restore's sheet byte for byte.
-const windowChoices: Record<string, { look: WindowReport; icons: WindowReport }> = {};
+// Each stylesheet alone, in each scene's default state, two scenes at a
+// time: userChrome.css alone must give the window of the whole restore, and
+// userContent.css alone the window of the target. What userContent.css does
+// to the window shows only in drawings, judged above, and in the sizes of
+// images, which these captures hold; the other states differ only in what
+// userChrome.css does, which is the whole restore's sheet byte for byte.
+const windowsAlone: Record<string, { userChrome: WindowReport; userContent: WindowReport }> = {};
 const sceneNames = Object.keys(SCENES);
 const defaultState = STATES.default;
-if (!defaultState) throw new Error("No default state to judge the choices in.");
+if (!defaultState) throw new Error("No default state to judge each stylesheet alone in.");
 for (let first = 0; first < sceneNames.length; first += 2) {
   const batch = sceneNames.slice(first, first + 2);
-  const captureChoice = (sceneName: string, choice: Restore) => {
+  const captureAlone = (sceneName: string, sheet: Restore) => {
     const scene = SCENES[sceneName];
     return captureWindow(
       targetBinary,
       platform,
-      { ...defaultState, nova: true, ...(scene ? { scene } : {}), restore: choice },
+      { ...defaultState, nova: true, ...(scene ? { scene } : {}), restore: sheet },
       recorded,
       BUILT_DIFFERENTLY.join(", "),
     );
   };
   const captured = await allEnded(
     batch.flatMap((sceneName) => [
-      captureChoice(sceneName, restores.look),
-      captureChoice(sceneName, restores.icons),
+      captureAlone(sceneName, alone.userChrome),
+      captureAlone(sceneName, alone.userContent),
     ]),
   );
   for (const [index, sceneName] of batch.entries()) {
     const whole = wholeWindows.get(sceneName);
-    const [look, icons] = [captured[2 * index], captured[2 * index + 1]];
-    if (!whole || !look || !icons) throw new Error(`No default state captured in ${sceneName}.`);
-    isTarget(look);
-    isTarget(icons);
-    const lookWindow = sameWindow(whole.restored, look, whole);
-    const iconsWindow = sameWindow(whole.target, icons, whole);
+    const [userChrome, userContent] = [captured[2 * index], captured[2 * index + 1]];
+    if (!whole || !userChrome || !userContent) {
+      throw new Error(`No default state captured in ${sceneName}.`);
+    }
+    isTarget(userChrome);
+    isTarget(userContent);
+    const userChromeWindow = sameWindow(whole.restored, userChrome, whole);
+    const userContentWindow = sameWindow(whole.target, userContent, whole);
     problems.push(
-      ...lookWindow.problems.map((problem) => `look only, ${sceneName}, default: ${problem}`),
-      ...iconsWindow.problems.map((problem) => `icons only, ${sceneName}, default: ${problem}`),
+      ...userChromeWindow.problems.map(
+        (problem) => `userChrome.css alone, ${sceneName}, default: ${problem}`,
+      ),
+      ...userContentWindow.problems.map(
+        (problem) => `userContent.css alone, ${sceneName}, default: ${problem}`,
+      ),
     );
-    windowChoices[sceneName] = { look: lookWindow.report, icons: iconsWindow.report };
+    windowsAlone[sceneName] = {
+      userChrome: userChromeWindow.report,
+      userContent: userContentWindow.report,
+    };
   }
 }
 await writeFile(
-  join(targetDir, "choices.json"),
+  join(targetDir, "alone.json"),
   JSON.stringify(
     {
       icons: {
-        look: lookIcons.report,
-        icons: { problems: iconsAlone.problems, drift: iconsAloneDrift.report },
+        userChrome: userChromeIcons.report,
+        userContent: { problems: iconsAlone.problems, drift: iconsAloneDrift.report },
       },
-      windows: windowChoices,
+      windows: windowsAlone,
     },
     null,
     1,
-  ),
-);
-// Each choice as the site ships it, and how much of it was judged.
-const sheet = async (file: string) => {
-  const text = await readFile(file, "utf8");
-  return { sha256: sha256(text), bytes: Buffer.byteLength(text) };
-};
-const stateCount = sceneNames.reduce(
-  (count, sceneName) => count + Object.keys(statesIn(sceneName)).length,
-  0,
-);
-const judged: Record<ChoiceId, { windows: number; iconUrls: number }> = {
-  both: { windows: stateCount, iconUrls: targetUrls.length },
-  look: { windows: Object.keys(windowChoices).length, iconUrls: lookIcons.report.urls },
-  icons: { windows: Object.keys(windowChoices).length, iconUrls: targetUrls.length },
-};
-summary.choices = Object.fromEntries(
-  await Promise.all(
-    CHOICES.map(async ({ id, folder }) => {
-      const { dir, marker } = restores[id];
-      return [
-        id,
-        {
-          folder,
-          marker,
-          userChrome: await sheet(join(dir, "userChrome.css")),
-          userContent: await sheet(join(dir, "userContent.css")),
-          judged: judged[id],
-        },
-      ] as const;
-    }),
   ),
 );
 
@@ -825,7 +800,7 @@ const timedRounds = await timeVariants(
   targetBinary,
   platform,
   [
-    { name: "whole", restore: restores.look },
+    { name: "whole", restore: alone.userChrome },
     ...timedAllButOne(allButOne).map((key) => {
       const timed = selections.get(key);
       if (!timed) throw new Error(`The join ${key} was not written.`);
@@ -840,7 +815,6 @@ await writeFile(
   join(targetDir, "timing.json"),
   JSON.stringify({ rounds: timedRounds, ...timing, sizes }, null, 1),
 );
-await rm(combosDir, { recursive: true, force: true });
 
 const joinedSheet = (key: string) => {
   const sheet = joins.get(key);
@@ -852,7 +826,7 @@ summary.parts = {
   // Every userChrome.css the site can serve, by key, and the states it was
   // judged in: the whole restore's for every area, which the full check
   // judges in every state, the sheet without rules for the icons alone,
-  // and the joins of the others.
+  // judged with userContent.css alone, and the joins of the others.
   checked: [
     ...Object.entries(partsResult.checked).map(([key, states]) => ({
       key,
@@ -862,7 +836,7 @@ summary.parts = {
     { key: ALL_AREAS, userChrome: measured(written), states: fullStates },
     {
       key: "icons",
-      userChrome: measured(await readFile(join(restores.icons.dir, "userChrome.css"), "utf8")),
+      userChrome: measured(await readFile(join(alone.userContent.dir, "userChrome.css"), "utf8")),
       states: Object.keys(SCENES).map((scene) => `${scene}/default`),
     },
   ],

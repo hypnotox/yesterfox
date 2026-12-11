@@ -414,8 +414,8 @@ describe("readRuns", () => {
     }
     await writeFile(join(targetDir, "summary.json"), JSON.stringify(judged.summary));
     // Only chrome/ and parts/ hold what the site ships.
-    await mkdir(join(targetDir, "chrome-look"));
-    await writeFile(join(targetDir, "chrome-look", "userChrome.css"), "/* look */");
+    await mkdir(join(targetDir, "shots"));
+    await writeFile(join(targetDir, "shots", "idle-default-162.0.png"), "png");
     await writeFile(join(targetDir, "probe.json"), "{}");
     await mkdir(join(artifact, "restore", "target-163.0"));
     await mkdir(join(dir, "reference-windows-2025"));

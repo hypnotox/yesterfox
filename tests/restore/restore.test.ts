@@ -93,7 +93,7 @@ describe("assembleStylesheets", () => {
         .map(String);
     expect(rulesOf(empty.userContent)).toEqual([]);
     expect(empty.userContent).toContain('"Proton icons" was not chosen');
-    expect(empty.userChrome).toContain('"Proton look" was not chosen');
+    expect(empty.userChrome).toContain('"Proton base" was not chosen');
     // userChrome.css keeps its marker and with it the canary of layer order.
     const markers = declarationsOf(empty.userChrome).filter((d) => d.prop === MARKER_PROPERTY);
     expect(markers.map((d) => d.value)).toEqual([empty.marker + LAYERS_REVERSED, empty.marker]);

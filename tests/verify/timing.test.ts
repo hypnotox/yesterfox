@@ -115,20 +115,20 @@ describe("assessTiming", () => {
   });
 
   it("passes a ratio at the limit and fails one above it", () => {
-    const atLimit = [{ whole: at(10, 10, 10), a: at(20, 20, 15) }];
+    const atLimit = [{ whole: at(10, 10, 10), a: at(25, 20, 15) }];
     expect(assessTiming(atLimit, "whole").problems).toEqual([]);
-    const above = [{ whole: at(10, 10, 10), a: at(20.1, 20, 15) }];
+    const above = [{ whole: at(10, 10, 10), a: at(25.1, 20, 15) }];
     const { problems } = assessTiming(above, "whole");
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(/^L2: a .*2\.01 times as long as whole, above the limit of 2\./);
+    expect(problems[0]).toMatch(/^L2: a .*2\.51 times as long as whole, above the limit of 2\.5\./);
   });
 
   it("names every variant over a limit, not only the worst", () => {
-    const timed = [{ whole: at(10, 10, 10), a: at(25, 10, 10), b: at(30, 10, 10) }];
+    const timed = [{ whole: at(10, 10, 10), a: at(26, 10, 10), b: at(30, 10, 10) }];
     const { worst, problems } = assessTiming(timed, "whole");
     expect(worst.L2?.variant).toBe("b");
     expect(problems).toHaveLength(2);
-    expect(problems.some((problem) => /^L2: a .*2\.50 times/.test(problem))).toBe(true);
+    expect(problems.some((problem) => /^L2: a .*2\.60 times/.test(problem))).toBe(true);
     expect(problems.some((problem) => /^L2: b .*3\.00 times/.test(problem))).toBe(true);
   });
 

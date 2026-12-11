@@ -3,14 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LICENCE_FILE, pack } from "../../src/site/downloads.ts";
 import { checkRuns } from "../../src/site/inputs.ts";
 import { type FirefoxVersion, PART_LIST, type Site } from "../../src/site/model.ts";
-import {
-  AREA_HINTS,
-  baseShare,
-  CONTENT_SECURITY_POLICY,
-  escapeHtml,
-  renderSite,
-  SOME_AREAS,
-} from "../../src/site/site.ts";
+import { AREA_HINTS, CONTENT_SECURITY_POLICY, renderSite } from "../../src/site/site.ts";
 import { unzip } from "../helpers/zip.ts";
 import { foundRun } from "./fixture.ts";
 
@@ -94,14 +87,15 @@ describe("renderSite", () => {
       expect(page).toContain(`href="downloads/${download.file}"`);
       expect(page).toContain(download.sha256);
     }
-    expect(page).toContain("For Firefox 162.0");
+    expect(page).toContain("<h3>Firefox 162.0</h3>");
   });
 
   it("offers each version given, so that a later target is data", () => {
     const later = version({ version: "163.0", buildId: "20270101000000" });
     const page = index(site({ versions: [version(), later] }));
-    expect(page).toContain("For Firefox 162.0");
-    expect(page).toContain("For Firefox 163.0");
+    expect(page).toContain("<h3>Firefox 162.0</h3>");
+    expect(page).toContain("<h3>Firefox 163.0</h3>");
+    expect(page).toContain('data-version="163.0" data-system="linux"');
   });
 
   it("escapes text from the data", () => {
@@ -141,7 +135,7 @@ describe("renderSite", () => {
     const page = index(site());
     expect(page).not.toMatch(/copy the <code>chrome<\/code> folder/);
     expect(page).toContain(
-      "create a folder <code>chrome</code> in the profile folder if it has none",
+      "Create a folder <code>chrome</code> in the profile folder if it has none",
     );
   });
 
@@ -178,6 +172,10 @@ describe("renderSite", () => {
     const manifest = JSON.parse(data);
     expect(manifest.parts).toEqual(PART_LIST);
     expect(manifest.labels.colours).toBe("Proton base");
+    expect(manifest.systems).toEqual({ linux: "Linux", windows: "Windows", macos: "macOS" });
+    expect(manifest.downloads[1].file).toBe(tagged.downloads[1]?.file);
+    expect(manifest.downloads[1].sha256).toBe(tagged.downloads[1]?.sha256);
+    expect(manifest.downloads[1].bytes).toBe(tagged.downloads[1]?.bytes);
     expect(manifest.downloads.map((d: { system: string }) => d.system)).toEqual([
       "linux",
       "windows",
@@ -189,10 +187,10 @@ describe("renderSite", () => {
 
   it("offers every part, all ticked, only to a browser that runs the picker", () => {
     const page = index(site());
-    expect(page).toContain('<fieldset class="parts" data-version="162.0" hidden>');
+    expect(page).toContain('<details class="customise" hidden>');
     const boxes = [
       ...page.matchAll(
-        /<input type="checkbox" name="part" value="(\w+)" checked> <strong>([^<]+)<\/strong>/g,
+        /<input type="checkbox" name="part" value="(\w+)" checked><span><strong>([^<]+)<\/strong>/g,
       ),
     ];
     expect(boxes.map(([, id, label]) => [id, label])).toEqual([
@@ -206,13 +204,19 @@ describe("renderSite", () => {
     ]);
     expect(page).toContain("<legend>Proton's shapes, area by area</legend>");
     expect(page).toContain('<p class="locked" hidden>');
-    // Without the script, every link gives the whole restore.
+  });
+
+  it("lists every download of the whole restore, open, for a browser that runs no script", () => {
+    const page = index(site());
+    // The download for the visitor's own browser is only put first by the picker.
+    expect(page).toContain('<div class="pick" hidden>');
+    expect(page).toContain('<details class="others" open>');
     for (const download of version().downloads) {
-      expect(page).toContain(`href="downloads/${download.file}" download`);
+      expect(page).toContain(`href="downloads/${download.file}" download data-version="162.0"`);
     }
   });
 
-  it("describes each area without a figure, and says what choosing only some leaves", () => {
+  it("describes where each area is, without a figure, and points at what choosing only some leaves", () => {
     const page = index(site());
     for (const hint of Object.values(AREA_HINTS)) {
       expect(page).toContain(hint.replace(/'/g, "&#39;"));
@@ -222,31 +226,9 @@ describe("renderSite", () => {
     // project topic's list, published on the page, says; the hint must not promise them.
     expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*keep Nova's look/);
     expect(AREA_HINTS.tabs).toMatch(/[Vv]ertical tabs[^.]*no check looks at them/);
-    expect(page).toContain(`<strong>Choosing only some areas.</strong> ${escapeHtml(SOME_AREAS)}`);
-    // A limit of the whole restore belongs in that list, not among those of some areas.
-    expect(SOME_AREAS).not.toMatch(/vertical tabs/i);
-    // The same text is published in that list, so it cannot point at it.
-    expect(SOME_AREAS).not.toMatch(/\blist\b/);
-    expect(SOME_AREAS).toMatch(/every area and Proton icons/);
-  });
-});
-
-describe("baseShare", () => {
-  it("states each system's share, with the systems that share one named together, and why they differ", () => {
-    expect(baseShare(version())).toBe(
-      "On its own it gives Proton's value for this share of what the whole restore changes in the idle window of Firefox 162.0, sizes and positions aside: on Linux 68.5% (39.9% of the colours, 86.3% of the rest); on Windows and macOS 99.2% (99.9% of the colours, 88.3% of the rest). The share is higher where the restore also changes the default text and accent colours, which almost every element takes and the base brings.",
+    expect(page).toContain(
+      '“Choosing only some areas” under <a href="#limits">What stays Nova</a>',
     );
-  });
-
-  it("names every system once, and gives no reason where the shares are close", () => {
-    const close = version({
-      downloads: version().downloads.map((download) => ({
-        ...download,
-        coloursShare: { all: 70, colour: 40, shape: 86 },
-      })),
-    });
-    expect(baseShare(close)).toMatch(
-      /: on Linux, Windows and macOS 70% \(40% of the colours, 86% of the rest\)\.$/,
-    );
+    expect(page).toContain('<section id="limits">');
   });
 });

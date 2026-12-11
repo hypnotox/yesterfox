@@ -314,116 +314,257 @@ export function describeSelection(
   return `Each zip holds ${held}: ${least === most ? least : `${least} to ${most}`}.`;
 }
 
-/** What the page tells the picker: the parts, their labels, and for each version and system the files and zips of its selections. */
+/** What the visitor's browser says of itself: its system as a download's `data-system`, and its Firefox major version. */
+export interface Detected {
+  /** `linux`, `windows`, or `macos`; undefined for any other or a phone. */
+  readonly system: string | undefined;
+  /** Undefined when the browser is not Firefox. */
+  readonly firefox: number | undefined;
+  /** Whether it runs on a phone or tablet, where Firefox loads no user stylesheets. */
+  readonly mobile: boolean;
+}
+
+/**
+ * Reads the user agent string. A guess, since a browser may say anything:
+ * the page always offers every download beside it.
+ */
+export function detectBrowser(userAgent: string): Detected {
+  const mobile = /Android|iPhone|iPad|iPod|Mobile/.test(userAgent);
+  const firefox = /\bFirefox\/(\d+)/.exec(userAgent)?.[1];
+  let system: string | undefined;
+  if (mobile) system = undefined;
+  else if (/Windows/.test(userAgent)) system = "windows";
+  else if (/Macintosh|Mac OS X/.test(userAgent)) system = "macos";
+  else if (/Linux|X11/.test(userAgent)) system = "linux";
+  return { system, firefox: firefox === undefined ? undefined : Number(firefox), mobile };
+}
+
+/** Which download the page puts first for the visitor, if any, and what it says about the guess. */
+export interface Recommendation {
+  readonly pick: { readonly version: string; readonly system: string } | undefined;
+  /** Said beside the download, or in its place; empty when the guess fits a download exactly. */
+  readonly notice: string;
+}
+
+/**
+ * The download for the visitor's system and Firefox version: the version
+ * whose major number they run, or else the newest offered, and a notice
+ * whenever the guess does not fit a download exactly.
+ */
+export function recommend(
+  offered: readonly { readonly version: string; readonly system: string }[],
+  systems: Readonly<Record<string, string>>,
+  detected: Detected,
+): Recommendation {
+  const major = (version: string) => Number(version.split(".")[0]);
+  const versions = [...new Set(offered.map(({ version }) => version))].sort(
+    (a, b) => major(b) - major(a),
+  );
+  const newest = versions[0];
+  if (newest === undefined) return { pick: undefined, notice: "" };
+  if (detected.mobile) {
+    return {
+      pick: undefined,
+      notice:
+        "Firefox on phones and tablets cannot load these stylesheets. Open this page on a computer, or choose a download below.",
+    };
+  }
+  const version = versions.find((each) => major(each) === detected.firefox) ?? newest;
+  const system = offered.find(
+    (each) => each.version === version && each.system === detected.system,
+  )?.system;
+  if (system === undefined) {
+    return { pick: undefined, notice: "Choose your system below." };
+  }
+  const pick = { version, system };
+  if (detected.firefox === undefined) {
+    return {
+      pick,
+      notice: `This browser is not Firefox. Here is the download for Firefox ${version} on ${systems[system] ?? system}.`,
+    };
+  }
+  if (major(version) !== detected.firefox) {
+    return {
+      pick,
+      notice: `You are running Firefox ${detected.firefox}, but this download was checked on Firefox ${version}. On another version, parts of the window may look wrong.`,
+    };
+  }
+  return { pick, notice: "" };
+}
+
+/** What the page tells the picker: the parts, their labels, the systems' names, and for each version and system the whole restore's zip and the files and zips of its other selections. */
 export interface PickerManifest {
   readonly parts: PartList;
   readonly labels: Readonly<Record<string, string>>;
+  /** Each system's name by its `data-system`. */
+  readonly systems: Readonly<Record<string, string>>;
   readonly downloads: readonly {
     readonly version: string;
     /** As in the download's `data-system`. */
     readonly system: string;
+    /** The whole restore's zip, which needs no script. */
+    readonly file: string;
+    readonly sha256: string;
+    readonly bytes: number;
     readonly pieces: PartPieces;
     readonly zips: readonly SelectionZip[];
   }[];
 }
 
 /**
- * Shows the checkboxes of each version and makes its download links follow
- * them: ticking an area ticks the base and keeps it ticked, with a note, as
- * every area needs it. Runs in the browser only; without it the links give
- * the whole restore, as they do with everything ticked.
+ * Puts the download for the visitor's browser first, shows the choice of
+ * parts, and makes every download link follow it: ticking an area ticks the
+ * base and keeps it ticked, with a note, as every area needs it. Runs in the
+ * browser only; without it the page lists every download of the whole
+ * restore, as it gives with everything ticked.
  */
 export function start(): void {
   const data = document.getElementById("yesterfox-manifest");
   if (!data) return;
-  const { parts, labels, downloads } = JSON.parse(data.textContent ?? "") as PickerManifest;
+  const { parts, labels, systems, downloads } = JSON.parse(
+    data.textContent ?? "",
+  ) as PickerManifest;
   const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
   const fetchBytes = async (href: string) => {
     const response = await fetch(href);
     if (!response.ok) throw new Error(`${href} could not be loaded (${response.status})`);
     return new Uint8Array(await response.arrayBuffer());
   };
-  for (const form of document.querySelectorAll<HTMLFieldSetElement>("fieldset.parts")) {
-    const boxes = [...form.querySelectorAll<HTMLInputElement>('input[name="part"]')];
-    const base = boxes.find((box) => box.value === parts.base);
-    const locked = form.querySelector<HTMLElement>(".locked");
-    const status = form.querySelector<HTMLElement>(".status");
-    if (!base || !locked || !status) continue;
-    const links = [...document.querySelectorAll<HTMLAnchorElement>("a.download")].filter(
-      (link) => link.dataset.version === form.dataset.version,
-    );
-    const rows = links.map((link) => {
-      const row = link.closest("tr");
-      const hash = row?.querySelector<HTMLElement>(".hash code");
-      const size = row?.querySelector<HTMLElement>(".size");
+  const pickBox = document.querySelector<HTMLElement>(".pick");
+  const others = document.querySelector<HTMLDetailsElement>("details.others");
+  const progress = document.querySelector<HTMLElement>(".progress");
+  const { pick, notice } = recommend(downloads, systems, detectBrowser(navigator.userAgent));
+  const noticeBox = document.querySelector<HTMLElement>(".pick-notice");
+  if (noticeBox) {
+    noticeBox.textContent = notice;
+    noticeBox.hidden = notice === "";
+  }
+  const primary = pickBox?.querySelector<HTMLAnchorElement>("a.download");
+  const picked = pick
+    ? downloads.find((each) => each.version === pick.version && each.system === pick.system)
+    : undefined;
+  if (pickBox && primary && picked) {
+    primary.dataset.version = picked.version;
+    primary.dataset.system = picked.system;
+    primary.setAttribute("href", `downloads/${picked.file}`);
+    const target = pickBox.querySelector<HTMLElement>(".pick-target");
+    if (target) {
+      target.textContent = `Firefox ${picked.version} · ${systems[picked.system] ?? picked.system}`;
+    }
+    // A notice already says when the visitor's version is not the one checked.
+    const checked = pickBox.querySelector<HTMLElement>(".pick-checked");
+    if (checked && notice === "")
+      checked.textContent = `Checked on Firefox ${picked.version} only.`;
+    pickBox.hidden = false;
+    if (others) {
+      others.open = false;
+      const summary = others.querySelector("summary");
+      if (summary) summary.textContent = "Other systems and versions";
+    }
+  } else if (pickBox && noticeBox) {
+    // No download fits: the notice stands where the button would, above the list.
+    pickBox.hidden = false;
+    primary?.closest(".pick-main")?.setAttribute("hidden", "");
+  }
+
+  const rows = [...document.querySelectorAll<HTMLAnchorElement>("a.download")]
+    .filter((link) => link.dataset.version && link.dataset.system)
+    .map((link) => {
+      const row = link.closest<HTMLElement>(".dl, .pick-main");
       const entry = downloads.find(
         (each) => each.version === link.dataset.version && each.system === link.dataset.system,
       );
       const whole = {
-        file: link.textContent ?? "",
-        sha256: hash?.textContent ?? "",
-        size: size?.textContent ?? "",
+        file: entry?.file ?? "",
+        sha256: entry?.sha256 ?? "",
+        size: kilobytes(entry?.bytes ?? 0),
         href: link.getAttribute("href") ?? "",
       };
-      return { link, hash, size, entry, whole };
+      return {
+        link,
+        file: row?.querySelector<HTMLElement>(".file"),
+        hash: row?.querySelector<HTMLElement>(".hash"),
+        size: row?.querySelector<HTMLElement>(".size"),
+        entry,
+        whole,
+      };
     });
-    const ticked = () => boxes.filter((box) => box.checked).map((box) => box.value);
-    const show = () => {
-      const anyArea = boxes.some((box) => box.checked && parts.areas.includes(box.value));
+
+  const form = document.querySelector<HTMLFieldSetElement>("fieldset.parts");
+  const boxes = form ? [...form.querySelectorAll<HTMLInputElement>('input[name="part"]')] : [];
+  const base = boxes.find((box) => box.value === parts.base);
+  const locked = form?.querySelector<HTMLElement>(".locked");
+  const selection = form?.querySelector<HTMLElement>(".selection");
+  const all = [parts.base, ...parts.areas, parts.content];
+  const chosenNow = () =>
+    boxes.length > 0 ? boxes.filter((box) => box.checked).map((box) => box.value) : all;
+  const show = () => {
+    const anyArea = boxes.some((box) => box.checked && parts.areas.includes(box.value));
+    if (base) {
       if (anyArea) base.checked = true;
       base.disabled = anyArea;
-      locked.hidden = !anyArea;
-      const chosen = ticked();
-      const key = selectionKey(parts, chosen);
-      const sizes: number[] = [];
-      for (const { link, hash, size, entry, whole } of rows) {
-        const state = linkStateFor(parts, chosen, whole, entry?.zips);
-        link.textContent = state.file;
-        link.setAttribute("href", state.href);
-        link.toggleAttribute("download", state.download);
-        link.setAttribute("aria-disabled", String(state.disabled));
-        if (hash) hash.textContent = state.sha256;
-        if (size) size.textContent = state.size;
-        const zip = entry?.zips.find((each) => each.key === key);
-        if (zip) sizes.push(zip.bytes);
-      }
-      status.textContent = describeSelection(parts, labels, chosen, sizes);
-    };
-    for (const { link, entry } of rows) {
-      link.addEventListener("click", async (event) => {
-        const chosen = ticked();
-        const key = selectionKey(parts, chosen);
-        if (key === everything) return;
-        event.preventDefault();
-        const zip = entry?.zips.find((each) => each.key === key);
-        const planned = entry && planZip(parts, chosen, entry.pieces);
-        if (!zip || !planned || link.dataset.busy) return;
-        link.dataset.busy = "true";
-        status.textContent = `Putting ${zip.file} together\u2026`;
-        try {
-          const bytes = await assembleSelection(planned, zip, fetchBytes);
-          const url = URL.createObjectURL(
-            new Blob([new Uint8Array(bytes)], { type: "application/zip" }),
-          );
-          const save = document.createElement("a");
-          save.href = url;
-          save.download = zip.file;
-          document.body.append(save);
-          save.click();
-          save.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 60_000);
-          status.textContent = `${zip.file} is ready: its SHA-256 is the one shown.`;
-        } catch (error) {
-          status.textContent = `Nothing was downloaded: ${error instanceof Error ? error.message : String(error)}.`;
-        } finally {
-          delete link.dataset.busy;
-        }
-      });
     }
-    for (const box of boxes) box.addEventListener("change", show);
-    form.hidden = false;
-    show();
+    if (locked) locked.hidden = !anyArea;
+    const chosen = chosenNow();
+    const key = selectionKey(parts, chosen);
+    const sizes: number[] = [];
+    for (const { link, file, hash, size, entry, whole } of rows) {
+      const state = linkStateFor(parts, chosen, whole, entry?.zips);
+      link.setAttribute("href", state.href);
+      link.toggleAttribute("download", state.download);
+      link.setAttribute("aria-disabled", String(state.disabled));
+      if (file) file.textContent = state.file;
+      if (hash) hash.textContent = state.sha256;
+      if (size) size.textContent = state.size;
+      const zip = entry?.zips.find((each) => each.key === key);
+      if (zip && link !== primary) sizes.push(zip.bytes);
+    }
+    if (selection) selection.textContent = describeSelection(parts, labels, chosen, sizes);
+    const custom = document.querySelector<HTMLElement>(".pick-custom");
+    if (custom) custom.hidden = key === everything;
+    const primaryFile = pickBox?.querySelector<HTMLElement>(".file");
+    if (primaryFile) primaryFile.hidden = key !== everything;
+    if (progress) progress.textContent = "";
+  };
+
+  for (const { link, entry } of rows) {
+    link.addEventListener("click", async (event) => {
+      const chosen = chosenNow();
+      const key = selectionKey(parts, chosen);
+      if (key === everything) return;
+      event.preventDefault();
+      const zip = entry?.zips.find((each) => each.key === key);
+      const planned = entry && planZip(parts, chosen, entry.pieces);
+      if (!zip || !planned || link.dataset.busy) return;
+      link.dataset.busy = "true";
+      const say = (text: string) => {
+        if (progress) progress.textContent = text;
+      };
+      say(`Putting ${zip.file} together…`);
+      try {
+        const bytes = await assembleSelection(planned, zip, fetchBytes);
+        const url = URL.createObjectURL(
+          new Blob([new Uint8Array(bytes)], { type: "application/zip" }),
+        );
+        const save = document.createElement("a");
+        save.href = url;
+        save.download = zip.file;
+        document.body.append(save);
+        save.click();
+        save.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        say(`${zip.file} is ready: its SHA-256 is the one the page lists for it.`);
+      } catch (error) {
+        say(`Nothing was downloaded: ${error instanceof Error ? error.message : String(error)}.`);
+      } finally {
+        delete link.dataset.busy;
+      }
+    });
   }
+  for (const box of boxes) box.addEventListener("change", show);
+  const customise = document.querySelector<HTMLElement>("details.customise");
+  if (customise && form) customise.hidden = false;
+  show();
 }
 
 /** Names the licence of the script and its source, for whoever reads `picker.js`. */
@@ -447,6 +588,8 @@ export function pickerScript(): string {
     linkStateFor,
     kilobytes,
     describeSelection,
+    detectBrowser,
+    recommend,
     start,
   ];
   return `${SCRIPT_HEADER}"use strict";\n\n${functions.map(String).join("\n\n")}\n\nstart();\n`;

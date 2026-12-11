@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { acceptedOn, cannotBringBack } from "../../src/site/not-restorable.ts";
-import { SOME_AREAS } from "../../src/site/site.ts";
 import { ACCEPTED, type Added, type Gone, type NotRestored } from "../../src/verify/accepted.ts";
 
 const claim = {
@@ -75,9 +74,9 @@ describe("cannotBringBack", () => {
       const text = item.map(({ text }) => text).join("");
       expect(text).not.toMatch(/\]\(|src\/|\.ts\b/);
     }
-    // The site says the same beside the boxes.
+    // The choice of parts points at this item by its name.
     const texts = items.map((item) => item.map(({ text }) => text).join(""));
-    expect(texts).toContain(`Choosing only some areas. ${SOME_AREAS}`);
+    expect(texts.some((text) => text.startsWith("Choosing only some areas. "))).toBe(true);
   });
 });
 

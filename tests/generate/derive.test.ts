@@ -1,6 +1,27 @@
+import postcss from "postcss";
 import { describe, expect, it } from "vitest";
-import { deriveRestore, type RestoreProbe } from "../../src/generate/derive.ts";
-import type { SheetProbe } from "../../src/generate/sheets.ts";
+import {
+  AREAS,
+  type AreaId,
+  areaRules,
+  areaScope,
+  type Located,
+  subjectKey,
+} from "../../src/generate/areas.ts";
+import {
+  deriveParts,
+  deriveRestore,
+  propertySubjects,
+  type RestoreProbe,
+} from "../../src/generate/derive.ts";
+import type { SheetProbe, Tree } from "../../src/generate/sheets.ts";
+import { AREA_IDS, CHROME_PARTS } from "../../src/restore/choices.ts";
+import {
+  assembleHead,
+  assembleStylesheets,
+  checkPartFiles,
+  partBody,
+} from "../../src/restore/restore.ts";
 import { probeOf, type SheetSpec } from "../helpers/sheets.ts";
 
 const NOVA = '-moz-pref("browser.nova.enabled")';
@@ -120,5 +141,139 @@ describe("deriveRestore", () => {
       onlyInReference: ["split-view-footer"],
       onlyInTarget: ["address-footer"],
     });
+  });
+});
+
+describe("the restore in parts", () => {
+  // Nova's rules for subjects of each kind the locate pass may report.
+  const SPEC: SheetSpec = {
+    document: ["a.css"],
+    shadow: { "moz-button": ["b.css"], "moz-toggle": ["c.css"] },
+    texts: {
+      "a.css": `:root { --gap: 1px; } #tab-x, .win-y, .gone, .dead-row { padding: 1px; }
+        @media ${NOVA} { :root { --gap: 2px; } #tab-x, .win-y, .gone, .dead-row { padding: 0; } }`,
+      "b.css": `:host { width: 1px; } @media ${NOVA} { :host { width: 2px; } }`,
+      "c.css": `:host { width: 1px; } @media ${NOVA} { :host { width: 2px; } }`,
+    },
+  };
+  const kinds = { elementKinds: ["hbox", "moz-button", "moz-toggle"] };
+  const probe = probeFor(SPEC, SPEC, { reference: kinds, target: kinds });
+  const button: Tree = { hosts: ["moz-button"] };
+  const toggle: Tree = { hosts: ["moz-toggle"] };
+  const at = (document: AreaId[], shadow: AreaId[] = []) => ({ document, shadow });
+  /** `#tab-x` in tabs, `.win-y` in the window, the button's host in the window and inside a shadow tree in tabs; the rest found nowhere, `.dead-row` only in what is left to Nova. */
+  const LOCATED: Located = {
+    placed: new Map([
+      [subjectKey("document", "#tab-x"), at(["tabs"])],
+      [subjectKey("document", ".win-y"), at(["window"])],
+      [subjectKey(button, ":is(moz-button)"), at(["window"], ["tabs"])],
+    ]),
+    unplaced: new Set([
+      subjectKey("document", ".gone"),
+      subjectKey("document", ".dead-row"),
+      subjectKey(toggle, ":is(moz-toggle)"),
+    ]),
+    dead: new Set([subjectKey("document", ".dead-row")]),
+  };
+  const parts = deriveParts(probe, LOCATED);
+  const whole = deriveRestore(probe);
+
+  /** The subjects of an area's body, apart for its rules under its container query and the others. */
+  const subjectsOf = (id: AreaId) => {
+    const found = { gated: new Set<string>(), held: new Set<string>() };
+    postcss.parse(parts.bodies[id].text).walkRules((rule) => {
+      if (!rule.selector.includes("&")) return;
+      const gated =
+        rule.parent?.parent?.type === "atrule" && rule.parent.parent.name === "container";
+      found[gated ? "gated" : "held"].add(rule.selector.slice(0, rule.selector.indexOf("&")));
+    });
+    return { gated: [...found.gated].sort(), held: [...found.held].sort() };
+  };
+
+  it("lists every subject the property part asks about, once", () => {
+    expect(
+      propertySubjects(probe)
+        .map(({ tree, base }) => subjectKey(tree, base))
+        .sort(),
+    ).toEqual([...LOCATED.placed.keys(), ...LOCATED.unplaced].sort());
+  });
+
+  it("keeps in each area what was found there and what was found nowhere, but not what can only be in a part left to Nova", () => {
+    expect(subjectsOf("tabs").held).toEqual([
+      "#tab-x",
+      ".gone",
+      ":is(moz-button)",
+      ":is(moz-toggle)",
+    ]);
+    expect(subjectsOf("window").held).toEqual([
+      ".gone",
+      ".win-y",
+      ":is(moz-button)",
+      ":is(moz-toggle)",
+    ]);
+    for (const id of ["urlbar", "sidebar", "menus"] as const) {
+      expect(subjectsOf(id).held).toEqual([".gone", ":is(moz-toggle)"]);
+    }
+    expect(Object.values(parts.bodies).some((body) => body.text.includes(".dead-row"))).toBe(false);
+    // Blocks are gated, one for the undoing and one for the replay, whatever subjects they hold.
+    expect(parts.stats).toEqual({
+      tabs: { subjects: 4, gated: 2 },
+      window: { subjects: 4, gated: 2 },
+      urlbar: { subjects: 2, gated: 2 },
+      sidebar: { subjects: 2, gated: 2 },
+      menus: { subjects: 2, gated: 2 },
+    });
+  });
+
+  it("gates a shadow tree's rules on the area only for a subject found inside a shadow tree there, or found nowhere", () => {
+    expect(subjectsOf("tabs").gated).toEqual([":is(moz-button)", ":is(moz-toggle)"]);
+    for (const id of ["window", "urlbar", "sidebar", "menus"] as const) {
+      expect(subjectsOf(id).gated).toEqual([":is(moz-toggle)"]);
+    }
+  });
+
+  it("holds every rule of an area's body to that area", () => {
+    for (const id of AREA_IDS) {
+      const { inArea, gate } = areaScope(id);
+      const parents: postcss.Rule[] = [];
+      postcss.parse(parts.bodies[id].text).walkRules((rule) => {
+        if (rule.parent?.type === "atrule" && rule.selector !== ":root") parents.push(rule);
+      });
+      expect(parents.length).toBeGreaterThan(0);
+      for (const rule of parents) {
+        const query = rule.parent as postcss.AtRule;
+        if (query.name === "container") {
+          expect(query.params).toBe(gate);
+          expect(rule.selector.endsWith(":where(:not(:root, :root *))")).toBe(true);
+        } else {
+          expect(rule.selector).toContain(`:where(${inArea})`);
+        }
+      }
+    }
+  });
+
+  it("makes the colours the whole restore's token part and the head the whole restore's layers and namespaces", () => {
+    const [tokens] = whole.sheets.chrome;
+    expect(tokens?.css).toContain("--gap: 1px");
+    expect(parts.bodies.colours).toEqual(partBody("colours", tokens?.css ?? ""));
+    expect(parts.head).toEqual(assembleHead(whole.sheets.chrome, areaRules()));
+    const layersOf = (text: string) => /^@layer ([^{;]+);$/m.exec(text)?.[1]?.split(", ") ?? [];
+    const monolith = assembleStylesheets({ chrome: whole.sheets.chrome, content: [] }).userChrome;
+    expect(layersOf(parts.head.text)).toEqual(["yesterfox-area", ...layersOf(monolith)]);
+    const files = {
+      head: parts.head.text,
+      bodies: Object.fromEntries(CHROME_PARTS.map((id) => [id, parts.bodies[id].text])) as Record<
+        (typeof CHROME_PARTS)[number],
+        string
+      >,
+    };
+    expect(checkPartFiles(files, tokens?.css ?? "")).toEqual([]);
+    expect(AREAS.map(({ id }) => id)).toEqual(Object.keys(parts.stats));
+  });
+
+  it("refuses subjects that were not located, which belong to another probe", () => {
+    const unplaced = new Set(LOCATED.unplaced);
+    unplaced.delete(subjectKey("document", ".gone"));
+    expect(() => deriveParts(probe, { ...LOCATED, unplaced })).toThrow(/\.gone/);
   });
 });

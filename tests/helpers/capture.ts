@@ -1,4 +1,5 @@
 import type { Capture } from "../../src/capture/model.ts";
+import { MARKER_NAMES } from "../../src/restore/restore.ts";
 
 type Box = [number, number, number, number];
 
@@ -48,7 +49,7 @@ export function makeCapture(
       novaEnabled: false,
       density: "normal",
       darkScheme: false,
-      restoreMarker: "",
+      markers: Object.fromEntries(MARKER_NAMES.map((name) => [name, ""])),
       theme: "default-theme@mozilla.org",
       width: spec.width ?? 1280,
       height: 800,

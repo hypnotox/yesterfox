@@ -71,6 +71,9 @@ interface Instance {
 // interrupted or terminated, or ends while another browser is still open,
 // as happens when one of several at once fails.
 const running = new Set<Instance>();
+// Folders that this process writes but nothing may find after it, removed
+// the same way.
+const leftovers = new Set<string>();
 let signalsHandled = false;
 
 function handleSignals(): void {
@@ -82,6 +85,8 @@ function handleSignals(): void {
       removeProfile(instance.profile);
     }
     running.clear();
+    for (const path of leftovers) rmSync(path, { recursive: true, force: true });
+    leftovers.clear();
   };
   process.once("exit", endAll);
   for (const [signal, code] of [
@@ -94,6 +99,17 @@ function handleSignals(): void {
       process.exit(code);
     });
   }
+}
+
+/**
+ * Removes the folder `path` when this process ends: when it exits, also on
+ * an uncaught error, and when it is interrupted, terminated, or hung up on,
+ * as a cancelled or timed-out job is. Only a process killed outright leaves
+ * it behind.
+ */
+export function removeWhenEnded(path: string): void {
+  handleSignals();
+  leftovers.add(path);
 }
 
 /**

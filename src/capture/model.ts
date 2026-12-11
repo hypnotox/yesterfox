@@ -6,8 +6,12 @@ export interface Capture {
     readonly novaEnabled: boolean;
     readonly density: string;
     readonly darkScheme: boolean;
-    /** The marker of the restore the browser has loaded; empty if it has loaded none. */
-    readonly restoreMarker: string;
+    /**
+     * The value on the root element of every name of `MARKER_NAMES`: the
+     * markers of what the browser has loaded of the restore, and empty for
+     * the others.
+     */
+    readonly markers: Readonly<Record<string, string>>;
     /** The id of the theme the window shows, as Firefox states it on the root element. */
     readonly theme: string;
     readonly width: number;

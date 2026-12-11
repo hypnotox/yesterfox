@@ -1,5 +1,8 @@
+import postcss from "postcss";
 import { describe, expect, it } from "vitest";
-import { derivePropertyRestore } from "../../src/generate/properties.ts";
+import type { AreaScope } from "../../src/generate/areas.ts";
+import { derivePropertyRestore, type PropertyScope } from "../../src/generate/properties.ts";
+import type { Tree } from "../../src/generate/sheets.ts";
 import { buildsOf, nestedDeclarationsOf, type SheetSpec } from "../helpers/sheets.ts";
 
 const NOVA = '-moz-pref("browser.nova.enabled")';
@@ -638,5 +641,155 @@ describe("derivePropertyRestore", () => {
     const { report } = deriveFor(reference, target, reserved);
     expect(report.queried).toEqual([]);
     expect(report.leftAlone.map((each) => each.selector)).toEqual(["#a"]);
+  });
+});
+
+describe("derivePropertyRestore held to an area", () => {
+  // Nova's rules of the document and of a shadow tree, whose host is in the document.
+  const SPEC: SheetSpec = {
+    document: ["browser.css"],
+    shadow: { "moz-button": ["button.css"] },
+    texts: {
+      "browser.css": `
+        #nav-bar { padding: 4px; }
+        moz-button { padding: 1px; }
+        @media ${NOVA} { #nav-bar { padding: 0; } moz-button { padding: 0; } }
+      `,
+      "button.css": `:host { display: inline-block; } @media ${NOVA} { :host { display: grid; } }`,
+    },
+  };
+  const PROBED: Probed = { elementKinds: ["toolbar", "moz-button"], builtDifferently: [".view"] };
+  const AREA: AreaScope = { id: "tabs", inArea: "#in-area", gate: "style(--area: tabs)" };
+  const whole = derive(SPEC, [], PROBED);
+  const scoped = (scope: PropertyScope) =>
+    derivePropertyRestore(
+      buildsOf(SPEC, SPEC, { longhands: LONGHANDS }),
+      {
+        documentUrl: "chrome://test/content/window.xhtml",
+        unprobedHosts: [],
+        longhands: LONGHANDS,
+        reservedColors: [],
+        longhandsDiffering: [],
+        elementKinds: PROBED.elementKinds ?? [],
+        builtDifferently: PROBED.builtDifferently ?? [],
+      },
+      scope,
+    );
+  const keepAll = { keepSubject: () => true, gateSubject: () => false };
+  /** The declarations with their layer, conditions and own selector, without the rule that holds them. */
+  const declared = (css: string) =>
+    nestedDeclarationsOf(css).map(
+      (d) => `${d.layer} | ${[...d.conditions, d.selector].join(" ")} { ${d.prop}: ${d.value} }`,
+    );
+  /** The CSS without the blocks held to the area's elements inside shadow trees. */
+  const ungated = (css: string) => {
+    const root = postcss.parse(css);
+    root.walkAtRules("container", (rule) => {
+      if (rule.params === AREA.gate) rule.parent?.remove();
+    });
+    return root.toString();
+  };
+
+  it("is the whole part without a scope, or with one that keeps everything and holds to no area", () => {
+    expect(whole.css).toContain(":is(moz-button)&");
+    expect(scoped({}).css).toBe(whole.css);
+    expect(scoped(keepAll).css).toBe(whole.css);
+  });
+
+  it("holds every rule to the area, and is the whole part with that taken out again", () => {
+    const { css } = scoped({ ...keepAll, area: AREA });
+    // The document's own rules start with the elements they are among; a
+    // shadow tree's rules among the document's elements end with the area.
+    // Either way the area is held to the document's elements, so that it
+    // does not reach an element like one of its roots inside a shadow tree.
+    const held = `${IN_DOCUMENT}:where(${AREA.inArea})`;
+    const parents = [...new Set(nestedDeclarationsOf(css).map((d) => d.among))];
+    expect(parents.length).toBeGreaterThan(0);
+    for (const parent of parents) expect(parent).toContain(held);
+    const stripped = css.replaceAll(`${held} {\n`, " {\n").replaceAll(held, IN_DOCUMENT);
+    expect(stripped).toBe(whole.css);
+  });
+
+  it("leaves out the subjects it does not keep, and nothing else", () => {
+    const { css } = scoped({
+      ...keepAll,
+      area: AREA,
+      keepSubject: (_, base) => base !== "#nav-bar",
+    });
+    expect(css).not.toContain("#nav-bar&");
+    expect(declared(css)).toEqual(
+      declared(whole.css).filter((line) => !line.includes("#nav-bar&")),
+    );
+    // A subject left out is someone else's, not out of reach.
+    expect(scoped({ keepSubject: () => false }).report.outOfReach).toEqual([]);
+  });
+
+  it("fills the subjects it keeps as the whole part does, also where the undone subject that makes the fill is not kept", () => {
+    // Nova's `#x` is undone, so the target's `.f` is a fill; Proton's lost
+    // `#y` may be the same element as `.f`, so the fill is stated there too.
+    const reference: SheetSpec = {
+      document: ["a.css"],
+      texts: {
+        "a.css": `@media not ${NOVA} { #y { color: blue; } } @media ${NOVA} { #x { color: black; } }`,
+      },
+    };
+    const target: SheetSpec = {
+      document: ["a.css"],
+      texts: { "a.css": `.f { color: green; } @media ${NOVA} { #x { color: black; } }` },
+    };
+    const restore = (scope: PropertyScope) =>
+      derivePropertyRestore(
+        buildsOf(reference, target, { longhands: LONGHANDS }),
+        {
+          documentUrl: "chrome://test/content/window.xhtml",
+          elementKinds: [],
+          unprobedHosts: [],
+          builtDifferently: [],
+          longhands: LONGHANDS,
+          reservedColors: [],
+          longhandsDiffering: [],
+        },
+        scope,
+      );
+    const all = restore({});
+    expect(lines(all.css)).toContain(`${FILL} | .f& { color: green !important }`);
+    const withoutX = restore({ ...keepAll, keepSubject: (_, base) => base !== "#x" });
+    expect(declared(withoutX.css)).toEqual(
+      declared(all.css).filter((line) => !line.includes("#x&")),
+    );
+    expect(nestedDeclarationsOf(withoutX.css).find((d) => d.selector === ".f&")?.among).toBe(
+      `:where(#y)${IN_DOCUMENT}`,
+    );
+  });
+
+  it("writes a shadow tree's rules for elements of shadow trees under the area's query only where it is asked to", () => {
+    const asked: [Tree, string][] = [];
+    const gated = scoped({
+      ...keepAll,
+      area: AREA,
+      gateSubject: (tree, base) => {
+        asked.push([tree, base]);
+        return true;
+      },
+    }).css;
+    expect(asked.length).toBeGreaterThan(0);
+    for (const [tree, base] of asked)
+      expect([tree, base]).toEqual([{ hosts: ["moz-button"] }, ":is(moz-button)"]);
+    const queried = postcss.parse(gated).nodes.flatMap((node) => {
+      const found: string[] = [];
+      if (node.type === "atrule") {
+        node.walkAtRules("container", (rule) => {
+          if (rule.params === AREA.gate) found.push(rule.toString());
+        });
+      }
+      return found;
+    });
+    expect(queried.length).toBeGreaterThan(0);
+    for (const block of queried) {
+      expect(block).toContain(`:where(:not(${IN_DOCUMENT.slice(":where(".length, -1)})) {`);
+      expect(block).toContain(":is(moz-button)&");
+    }
+    expect(ungated(gated)).toBe(scoped({ ...keepAll, area: AREA }).css);
+    expect(scoped({ ...keepAll, area: AREA }).css).not.toContain("@container");
   });
 });

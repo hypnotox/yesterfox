@@ -21,7 +21,7 @@ export async function snapshotWhenStable(
   intervalMs: number,
   repeats: number,
   budgetMs: number,
-  markerProperty: string,
+  markerNames: string[],
   alsoRecord: string[],
   mark: string,
 ): Promise<Capture> {
@@ -162,7 +162,9 @@ export async function snapshotWhenStable(
         novaEnabled: Services.prefs.getBoolPref("browser.nova.enabled"),
         density: document.documentElement.getAttribute("uidensity") ?? "normal",
         darkScheme: matchMedia("(prefers-color-scheme: dark)").matches,
-        restoreMarker: rootStyle.getPropertyValue(markerProperty).trim(),
+        markers: Object.fromEntries(
+          markerNames.map((name) => [name, rootStyle.getPropertyValue(name).trim()]),
+        ),
         theme: document.documentElement.getAttribute("theme-effective-id") ?? "",
         width: innerWidth,
         height: innerHeight,

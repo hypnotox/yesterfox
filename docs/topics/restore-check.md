@@ -176,9 +176,10 @@ On the hosted runners, in Reference run 48671368487 (55bee2b, 2026-12-11), the r
 | The page beside an unticked sidebar, with the window alone | 10 px further left | 7 px | 4.25 px |
 | Share of the base alone: all, colours, other values | 68.5, 39.9, 86.3 % | 99.2, 99.9, 88.3 % | 99.2, 99.9, 88.3 % |
 | L2, L3, L4 of the worst all-but-one | 1.74, 0.94, 1.21 | 1.83, 1.00, 1.18 | 1.49, 0.93, 1.09 |
+| The same in Reference run 48676052381 (21a6567) | 1.87, 1.05, 1.22 | 1.84, 1.01, 1.23 | 1.58, 1.03, 1.22 |
 | Largest part (window) and worst join | 1.09 and 3.91 MB | 1.09 and 3.90 MB | 1.07 and 3.87 MB |
 
-R5 held in every scene, R3 needed no exemption, 702 or 703 elements of closed popups are in no area, and the base alone changed nothing on 161.0. On Windows and macOS the base alone gives nearly every value, since there the tokens also change Nova's default text colour, which most elements inherit ([selectable parts](../decisions/selectable-parts.md)). macOS's rounds varied most: L2 per round from 1.04 to 1.68. Windows' L2 of 1.83 is the highest so far, 0.17 below the limit.
+R5 held in every scene, R3 needed no exemption, 702 or 703 elements of closed popups are in no area, and the base alone changed nothing on 161.0. On Windows and macOS the base alone gives nearly every value, since there the tokens also change Nova's default text colour, which most elements inherit ([selectable parts](../decisions/selectable-parts.md)). macOS's rounds varied most: L2 per round from 1.04 to 2.12 over the two runs. Linux's L2 of 1.87 is the highest median so far, 0.13 below the limit.
 
 Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
 

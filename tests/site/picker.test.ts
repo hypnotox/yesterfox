@@ -3,7 +3,14 @@ import { runInNewContext } from "node:vm";
 import { crc32 as zlibCrc32 } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import type { PlannedEntry } from "../../src/site/model.ts";
-import { assembleSelection, crc32, pickerScript, storedZip } from "../../src/site/picker.ts";
+import {
+  assembleSelection,
+  crc32,
+  detectBrowser,
+  pickerScript,
+  recommend,
+  storedZip,
+} from "../../src/site/picker.ts";
 import { unzip } from "../helpers/zip.ts";
 
 const files = [
@@ -106,5 +113,74 @@ describe("pickerScript", () => {
       context,
     );
     expect(sha256(zip)).toBe(wanted.sha256);
+  });
+});
+
+describe("detectBrowser", () => {
+  it("reads the system and Firefox's major version from a desktop Firefox", () => {
+    expect(
+      detectBrowser("Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0"),
+    ).toEqual({ system: "linux", firefox: 162, mobile: false });
+    expect(
+      detectBrowser(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
+      ),
+    ).toEqual({ system: "windows", firefox: 162, mobile: false });
+    expect(
+      detectBrowser(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:163.0) Gecko/20100101 Firefox/163.0",
+      ),
+    ).toEqual({ system: "macos", firefox: 163, mobile: false });
+  });
+
+  it("knows no Firefox in another browser, and no system on a phone", () => {
+    expect(
+      detectBrowser(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+      ),
+    ).toEqual({ system: "windows", firefox: undefined, mobile: false });
+    expect(
+      detectBrowser("Mozilla/5.0 (Android 15; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0"),
+    ).toEqual({ system: undefined, firefox: 162, mobile: true });
+  });
+});
+
+describe("recommend", () => {
+  const systems = { linux: "Linux", windows: "Windows", macos: "macOS" };
+  const offered = ["162.0", "163.0"].flatMap((version) =>
+    Object.keys(systems).map((system) => ({ version, system })),
+  );
+  const firefox = (system: string | undefined, version: number | undefined) => ({
+    system,
+    firefox: version,
+    mobile: false,
+  });
+
+  it("puts the visitor's own version and system first, with nothing to say", () => {
+    expect(recommend(offered, systems, firefox("macos", 162))).toEqual({
+      pick: { version: "162.0", system: "macos" },
+      notice: "",
+    });
+  });
+
+  it("offers the newest version to any other, saying that it was checked on another", () => {
+    const { pick, notice } = recommend(offered, systems, firefox("linux", 170));
+    expect(pick).toEqual({ version: "163.0", system: "linux" });
+    expect(notice).toMatch(/Firefox 170.*checked on Firefox 163\.0/);
+  });
+
+  it("says so when the browser is not Firefox", () => {
+    const { pick, notice } = recommend(offered, systems, firefox("windows", undefined));
+    expect(pick).toEqual({ version: "163.0", system: "windows" });
+    expect(notice).toBe(
+      "This browser is not Firefox. Here is the download for Firefox 163.0 on Windows.",
+    );
+  });
+
+  it("puts nothing first for a system it has no download for, or a phone", () => {
+    expect(recommend(offered, systems, firefox(undefined, 162)).pick).toBeUndefined();
+    const phone = recommend(offered, systems, { system: undefined, firefox: 162, mobile: true });
+    expect(phone.pick).toBeUndefined();
+    expect(phone.notice).toMatch(/phones and tablets/);
   });
 });

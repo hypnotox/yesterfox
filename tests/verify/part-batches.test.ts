@@ -240,6 +240,20 @@ describe("partsJudge", () => {
     expect(() => judge.add(at(["tabs"]), partsWindow({ ticked: ["tabs"] }))).toThrow(/came before/);
   });
 
+  it("checks in the idle window that Firefox loaded every part joined as written", () => {
+    const judge = partsJudge(evidence(), SAMPLE);
+    judge.add(at([]), partsWindow({ ticked: [] }));
+    const capture = joinedCapture();
+    const found = judge.add(at(AREA_IDS), {
+      ...capture,
+      after: { ...capture.after, loaded: null },
+    });
+    expect(found).toEqual([
+      `parts ${ALL_AREAS}, idle, default: loaded: Firefox has not loaded the restore's stylesheet.`,
+    ]);
+    expect(judge.finish().states["idle/default"]?.allJoined?.loaded).toHaveLength(1);
+  });
+
   it("refuses every part joined captured without its rules", () => {
     const judge = partsJudge(evidence(), SAMPLE);
     judge.add(at([]), partsWindow({ ticked: [] }));

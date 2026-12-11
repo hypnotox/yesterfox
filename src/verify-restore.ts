@@ -10,7 +10,6 @@
 // target-<version>/, whose summary says whether it passed.
 
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,6 +26,7 @@ import type { Capture } from "./capture/model.ts";
 import type { MovedUrl, Used } from "./compare/across.ts";
 import { countElements } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
+import { removeWhenEnded } from "./firefox/launch.ts";
 import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
@@ -123,10 +123,11 @@ const restore = await writeRestore(join(targetDir, "chrome"), derived.sheets);
 // What the check installs but the site does not ship: the joins of the
 // parts, and each of the whole restore's two stylesheets with the other
 // left without rules, which are the site's zips of every area without the
-// icons and of the icons alone. The folder is deleted however the run ends,
-// so that the artifact does not carry it.
+// icons and of the icons alone. The folder is deleted when the run ends,
+// also when it throws or is interrupted or terminated, so that the artifact
+// does not carry it.
 const combosDir = join(outDir, "combos");
-process.on("exit", () => rmSync(combosDir, { recursive: true, force: true }));
+removeWhenEnded(combosDir);
 const alone = {
   userChrome: await writeRestore(join(combosDir, "whole-userChrome"), {
     chrome: derived.sheets.chrome,
@@ -147,6 +148,14 @@ const userChromeFile = join(restore.dir, "userChrome.css");
 const userContentFile = join(restore.dir, "userContent.css");
 const written = await readFile(userChromeFile, "utf8");
 const writtenContent = await readFile(userContentFile, "utf8");
+// Each stylesheet alone stands for the whole restore's own, so it must be it
+// byte for byte, as the site's entries of both assume.
+if ((await readFile(join(alone.userChrome.dir, "userChrome.css"), "utf8")) !== written) {
+  throw new Error("userChrome.css alone is not the whole restore's userChrome.css.");
+}
+if ((await readFile(join(alone.userContent.dir, "userContent.css"), "utf8")) !== writtenContent) {
+  throw new Error("userContent.css alone is not the whole restore's userContent.css.");
+}
 // What every capture of a window records beside the standard properties:
 // the tokens, and the area the head of the parts names, empty without it,
 // so that the captures of the parts compare with those of the whole restore.

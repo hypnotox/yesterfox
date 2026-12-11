@@ -364,6 +364,22 @@ describe("checkRuns", () => {
     );
   });
 
+  it("refuses the icons alone judged with another userChrome.css than the sheet without rules", () => {
+    // As with a rule added to the sheet without rules beside userContent.css alone.
+    expect(() =>
+      checkRuns(
+        withLinux((output) => {
+          for (const each of partsOf(output).checked) {
+            if (each.key === "icons") {
+              const text = "#nav-bar { margin-top: 3px !important; }\n";
+              each.userChrome = { sha256: sha256(text), bytes: Buffer.byteLength(text) };
+            }
+          }
+        }),
+      ),
+    ).toThrow(/serves for icons, the sheet without rules/);
+  });
+
   it("refuses a checked selection without the states it was judged in", () => {
     expect(() =>
       checkRuns(

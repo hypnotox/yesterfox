@@ -2,7 +2,7 @@
 type: Architecture Decision
 title: Selectable parts of the restore
 description: How the restore is offered as selectable parts, a Proton base that always applies, five areas of Proton shapes, and Proton icons, which the pipeline checks in every combination it offers and the visitor's browser assembles from checked files; the agent's design of the area parts, each stylesheet alone with its markers and check, built first as the look and the icons, and why exact parts per area were rejected; read before changing the parts, their checks, the markers, or the picker.
-decision_status: accepted
+decision_status: pending
 status: draft
 ---
 
@@ -10,7 +10,7 @@ status: draft
 
 The owner decided on 2026-12-10 that visitors can choose parts of the restore, and that their browser assembles the download from finished files the pipeline checked ([distribution](distribution.md)). Later that day the owner chose which parts: a shared Proton base and five areas of Proton shapes, beside Proton icons. That choice and its checks are the owner's.
 
-How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed its details. The owner told the agent to build it (2026-12-10) and raised L2's limit once it was built (2026-12-11), so the decision is accepted; it governs once it reaches `main`. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11) and, with the choices of one part removed, in Reference runs 48752977242 and 48758132802 (branch `o2-close`, 2026-12-11). The two parts built before them, "Proton look" and "Proton icons", were never released; their stylesheets and checks remain as described under [Each stylesheet alone](#each-stylesheet-alone-built-first-as-the-look-and-the-icons).
+How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed its details, so the decision is pending until the owner accepts it. The owner told the agent to build it (2026-12-10) and raised L2's limit once it was built (2026-12-11); reading these as acceptance of the whole design would be the agent's reading, which it does not take, since the first came before the design and the second approved one limit. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11) and, with the choices of one part removed, in Reference runs 48752977242 and 48758132802 (branch `o2-close`, 2026-12-11). The two parts built before them, "Proton look" and "Proton icons", were never released; their stylesheets and checks remain as described under [Each stylesheet alone](#each-stylesheet-alone-built-first-as-the-look-and-the-icons).
 
 ## The owner's decision (2026-12-10)
 
@@ -52,9 +52,9 @@ Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area))
 - **What the base leaves:** an unticked area keeps Nova's layout under Proton's colours, corners, and spacings, so it looks like neither design; and some of its text, border, and fill colours stay unlike Proton's, because they come from property rules, not tokens. In screenshots the base alone looked close to the whole restore in the idle window, and the open sidebar read as Nova's in Proton's colours.
 - **What the spike left thin:** L2's margin, and Windows and macOS, which it did not measure. The design below measures both before the parts are built.
 
-## Design of the area parts (agent)
+## Design of the area parts (agent, pending)
 
-The agent's design, 2026-12-10, built and checked on all three systems on 2026-12-11. Its limits and the rule that chooses the pruning were fixed before anything was built.
+The agent's design, 2026-12-10, built and checked on all three systems on 2026-12-11, and pending until the owner accepts it. Its limits and the rule that chooses the pruning were fixed before anything was built.
 
 ### Files and what the site serves
 

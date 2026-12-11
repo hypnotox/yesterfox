@@ -1,3 +1,9 @@
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseProcessTable, parseProcessText, runningFrom } from "../../src/firefox/launch.ts";
 
@@ -147,5 +153,54 @@ describe("parseProcessTable", () => {
   it("refuses what is not a list of processes", () => {
     expect(() => parseProcessTable('[{"ProcessId":"11"}]')).toThrow("process");
     expect(() => parseProcessTable("")).toThrow();
+  });
+});
+
+// A folder handed to removeWhenEnded is removed however a process ends that
+// is not killed outright: when it exits, and when it is interrupted or
+// terminated, as a cancelled or timed-out job is.
+describe.skipIf(process.platform === "win32")("removeWhenEnded", () => {
+  const launch = pathToFileURL(join(import.meta.dirname, "../../src/firefox/launch.ts")).href;
+
+  async function endWith(signal: NodeJS.Signals | undefined): Promise<{
+    code: number | null;
+    left: boolean;
+  }> {
+    const dir = await mkdtemp(join(tmpdir(), "yesterfox-ended-"));
+    const folder = join(dir, "combos");
+    const script = [
+      `import { mkdirSync, writeFileSync } from "node:fs";`,
+      `import { removeWhenEnded } from ${JSON.stringify(launch)};`,
+      `mkdirSync(${JSON.stringify(folder)});`,
+      `writeFileSync(${JSON.stringify(join(folder, "join.css"))}, "x");`,
+      `removeWhenEnded(${JSON.stringify(folder)});`,
+      `console.log("ready");`,
+      signal ? "setInterval(() => {}, 1000);" : "",
+    ].join("\n");
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = new Promise<number | null>((resolve) => child.on("exit", resolve));
+    const ready = new Promise<void>((resolve) => {
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (chunk.toString().includes("ready")) resolve();
+      });
+    });
+    await Promise.race([ready, exited]);
+    if (signal) child.kill(signal);
+    const code = await exited;
+    return { code, left: existsSync(folder) };
+  }
+
+  it("removes the folder when the process exits", async () => {
+    expect(await endWith(undefined)).toEqual({ code: 0, left: false });
+  });
+
+  it("removes the folder when the process is interrupted", async () => {
+    expect(await endWith("SIGINT")).toEqual({ code: 130, left: false });
+  });
+
+  it("removes the folder when the process is terminated", async () => {
+    expect(await endWith("SIGTERM")).toEqual({ code: 143, left: false });
   });
 });

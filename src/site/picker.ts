@@ -352,7 +352,7 @@ export interface Recommendation {
  * whenever the guess does not fit a download exactly.
  */
 export function recommend(
-  offered: readonly { readonly version: string; readonly system: string }[],
+  offered: readonly { readonly version: string; readonly name: string; readonly system: string }[],
   systems: Readonly<Record<string, string>>,
   detected: Detected,
 ): Recommendation {
@@ -377,16 +377,17 @@ export function recommend(
     return { pick: undefined, notice: "Choose your system below." };
   }
   const pick = { version, system };
+  const name = offered.find((each) => each.version === version)?.name ?? `Firefox ${version}`;
   if (detected.firefox === undefined) {
     return {
       pick,
-      notice: `This browser is not Firefox. Here is the download for Firefox ${version} on ${systems[system] ?? system}.`,
+      notice: `This browser is not Firefox. Here is the download for ${name} on ${systems[system] ?? system}.`,
     };
   }
   if (major(version) !== detected.firefox) {
     return {
       pick,
-      notice: `You are running Firefox ${detected.firefox}, but this download was checked on Firefox ${version}. On another version, parts of the window may look wrong.`,
+      notice: `You are running Firefox ${detected.firefox}, but this download is made for ${name}. On another version, parts of the window may look wrong.`,
     };
   }
   return { pick, notice: "" };
@@ -400,6 +401,8 @@ export interface PickerManifest {
   readonly systems: Readonly<Record<string, string>>;
   readonly downloads: readonly {
     readonly version: string;
+    /** The version as the page names it, `firefoxName` in `site.ts`. */
+    readonly name: string;
     /** As in the download's `data-system`. */
     readonly system: string;
     /** The whole restore's zip, which needs no script. */
@@ -449,12 +452,12 @@ export function start(): void {
     primary.setAttribute("href", `downloads/${picked.file}`);
     const target = pickBox.querySelector<HTMLElement>(".pick-target");
     if (target) {
-      target.textContent = `Firefox ${picked.version} · ${systems[picked.system] ?? picked.system}`;
+      target.textContent = `${picked.name} · ${systems[picked.system] ?? picked.system}`;
     }
     // A notice already says when the visitor's version is not the one checked.
     const checked = pickBox.querySelector<HTMLElement>(".pick-checked");
     if (checked && notice === "")
-      checked.textContent = `Checked on Firefox ${picked.version} only.`;
+      checked.textContent = `Made for ${picked.name}, checked on ${picked.version}.`;
     pickBox.hidden = false;
     if (others) {
       others.open = false;

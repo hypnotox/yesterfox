@@ -23,7 +23,8 @@ The restore for Firefox 162.0, the first target, passes the checks on Linux, Win
 ## Next, in order
 
 1. **Developer Edition and Nightly** ([later targets](decisions/later-targets.md), [distribution](decisions/distribution.md)). They need the moving-target question answered. The URLs that the check draws beside the files' own are a fixed list for 161 and have to be established anew, not from what the generator finds. 163 has an icon that 161 does not have, `chrome://browser/skin/controlcenter/flame.svg`, for which there is no Proton drawing. Without 161's Nova drawings, three things about the icons are no longer checked: the icons beside the files with Nova showing, 162.0's files that do not ask for the pref and are not located as unchanged by the restore, and the 9 such files that moved byte for byte, which no alias table holds ([restore check](topics/restore-check.md#icons-and-image-urls)).
-2. **Scheduled runs against Beta and Nightly** that open an issue on a regression, with a keepalive ([later targets](decisions/later-targets.md)).
+2. **Scheduled runs against Beta and Nightly** that open an issue on a regression, with a keepalive ([later targets](decisions/later-targets.md)). They also measure how far a published restore holds on the next major version, so that the site's notice for another version can say what works there instead of that parts may look wrong.
+3. **Check 162's point releases** once one is out: the site offers the 162.0 restore as made for Firefox 162 (the owner, 2026-12-11), on the expectation that a point release rarely changes how Firefox looks, which no check has tested. Pin the point release and run the restore check against it ([publication](topics/publication.md)).
 
 ## Open questions
 

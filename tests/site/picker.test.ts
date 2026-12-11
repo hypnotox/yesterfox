@@ -148,7 +148,11 @@ describe("detectBrowser", () => {
 describe("recommend", () => {
   const systems = { linux: "Linux", windows: "Windows", macos: "macOS" };
   const offered = ["162.0", "163.0"].flatMap((version) =>
-    Object.keys(systems).map((system) => ({ version, system })),
+    Object.keys(systems).map((system) => ({
+      version,
+      name: `Firefox ${version.split(".")[0]}`,
+      system,
+    })),
   );
   const firefox = (system: string | undefined, version: number | undefined) => ({
     system,
@@ -166,14 +170,14 @@ describe("recommend", () => {
   it("offers the newest version to any other, saying that it was checked on another", () => {
     const { pick, notice } = recommend(offered, systems, firefox("linux", 170));
     expect(pick).toEqual({ version: "163.0", system: "linux" });
-    expect(notice).toMatch(/Firefox 170.*checked on Firefox 163\.0/);
+    expect(notice).toMatch(/Firefox 170.*made for Firefox 163\./);
   });
 
   it("says so when the browser is not Firefox", () => {
     const { pick, notice } = recommend(offered, systems, firefox("windows", undefined));
     expect(pick).toEqual({ version: "163.0", system: "windows" });
     expect(notice).toBe(
-      "This browser is not Firefox. Here is the download for Firefox 163.0 on Windows.",
+      "This browser is not Firefox. Here is the download for Firefox 163 on Windows.",
     );
   });
 

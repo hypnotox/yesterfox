@@ -32,8 +32,20 @@ export function escapeHtml(text: string): string {
 
 const html = (text: string) => escapeHtml(text);
 
+/**
+ * How the page names a version for visitors: by its major version, as people
+ * know Firefox, since a point release rarely changes how Firefox looks; by
+ * the whole version where another offered version has the same major one.
+ */
+export function firefoxName(version: string, offered: readonly string[]): string {
+  const major = version.split(".")[0] ?? version;
+  const shared = offered.some((other) => other !== version && other.split(".")[0] === major);
+  return `Firefox ${shared ? version : major}`;
+}
+
 function page(site: Site): string {
-  const versions = site.versions.map(({ version }) => `Firefox ${version}`);
+  const offered = site.versions.map(({ version }) => version);
+  const versions = offered.map((version) => firefoxName(version, offered));
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -70,7 +82,7 @@ function page(site: Site): string {
 ${customise()}
 <details class="others" open>
 <summary>Downloads</summary>
-${site.versions.map(versionDownloads).join("\n")}
+${site.versions.map((version) => versionDownloads(version, offered)).join("\n")}
 </details>
 </div>
 ${showcase()}
@@ -109,6 +121,7 @@ function showcase(): string {
  * zip, files and zips, as JSON that cannot end the element it stands in.
  */
 function manifest(site: Site): string {
+  const offered = site.versions.map(({ version }) => version);
   const data: PickerManifest = {
     parts: PART_LIST,
     labels: PART_LABELS,
@@ -118,6 +131,7 @@ function manifest(site: Site): string {
     downloads: site.versions.flatMap(({ version, downloads }) =>
       downloads.map(({ platform, file, sha256, bytes, pieces, zips }) => ({
         version,
+        name: firefoxName(version, offered),
         system: SYSTEMS[platform].slug,
         file,
         sha256,
@@ -161,20 +175,21 @@ ${box(PART_LIST.content, "Proton's drawings in Firefox's icon files.")}
 </details>`;
 }
 
-function versionDownloads(version: FirefoxVersion): string {
+function versionDownloads(version: FirefoxVersion, offered: readonly string[]): string {
   const v = html(version.version);
+  const name = html(firefoxName(version.version, offered));
   return `<div class="version">
-<h3>Firefox ${v}</h3>
+<h3>${name}</h3>
 <ul class="dls">
-${version.downloads.map((download) => downloadRow(version.version, download)).join("\n")}
+${version.downloads.map((download) => downloadRow(version.version, name, download)).join("\n")}
 </ul>
-<p class="checked-on" data-version="${v}">Checked on Firefox ${v} (build ${html(version.buildId)}) only. On any other version, including updates such as ${v}.1, parts of the window may look wrong until a download for it is published here.</p>
+<p class="checked-on">Made for ${name} and checked on Firefox ${v} (build ${html(version.buildId)}). Updates such as ${v}.1 rarely change how Firefox looks, but are not checked yet. On other versions, parts of the window may look wrong until a download for them is published here.</p>
 </div>`;
 }
 
-function downloadRow(version: string, download: Download): string {
+function downloadRow(version: string, name: string, download: Download): string {
   const system = SYSTEMS[download.platform];
-  return `<li class="dl"><span class="sys">${system.label}</span><span class="what"><span class="file">${html(download.file)}</span><code class="hash">${html(download.sha256)}</code></span><span class="size">${kilobytes(download.bytes)}</span><a class="download" href="downloads/${html(download.file)}" download data-version="${html(version)}" data-system="${system.slug}">Download<span class="sr"> for ${system.label}, Firefox ${html(version)}</span></a></li>`;
+  return `<li class="dl"><span class="sys">${system.label}</span><span class="what"><span class="file">${html(download.file)}</span><code class="hash">${html(download.sha256)}</code></span><span class="size">${kilobytes(download.bytes)}</span><a class="download" href="downloads/${html(download.file)}" download data-version="${html(version)}" data-system="${system.slug}">Download<span class="sr"> for ${system.label}, ${name}</span></a></li>`;
 }
 
 const kilobytes = (bytes: number) => `${Math.round(bytes / 1024)}&nbsp;KB`;
@@ -218,6 +233,7 @@ function install(): string {
 }
 
 function notRestorable(site: Site): string {
+  const offered = site.versions.map(({ version }) => version);
   const accepted = site.versions.filter(({ limitations }) => limitations.length > 0);
   return `<section id="limits">
 <details class="limits">
@@ -228,7 +244,7 @@ ${site.cannotBringBack.map((item) => `<li>${inline(item)}</li>`).join("\n")}
 </ul>
 ${accepted
   .map(
-    ({ version, limitations }) => `<p>Also on Firefox ${html(version)}:</p>
+    ({ version, limitations }) => `<p>Also on ${html(firefoxName(version, offered))}:</p>
 <ul>
 ${limitations.map((limitation) => `<li>${html(limitation.what)}${onSystems(limitation)}</li>`).join("\n")}
 </ul>`,

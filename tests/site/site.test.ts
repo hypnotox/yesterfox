@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { LICENCE_FILE, pack } from "../../src/site/downloads.ts";
 import { checkRuns } from "../../src/site/inputs.ts";
 import { type FirefoxVersion, PART_LIST, type Site } from "../../src/site/model.ts";
-import { AREA_HINTS, CONTENT_SECURITY_POLICY, renderSite } from "../../src/site/site.ts";
+import {
+  AREA_HINTS,
+  CONTENT_SECURITY_POLICY,
+  firefoxName,
+  renderSite,
+} from "../../src/site/site.ts";
 import { unzip } from "../helpers/zip.ts";
 import { foundRun } from "./fixture.ts";
 
@@ -87,14 +92,17 @@ describe("renderSite", () => {
       expect(page).toContain(`href="downloads/${download.file}"`);
       expect(page).toContain(download.sha256);
     }
-    expect(page).toContain("<h3>Firefox 162.0</h3>");
+    expect(page).toContain("<h3>Firefox 162</h3>");
+    expect(page).toContain(
+      "Made for Firefox 162 and checked on Firefox 162.0 (build 20261202184225).",
+    );
   });
 
   it("offers each version given, so that a later target is data", () => {
     const later = version({ version: "163.0", buildId: "20270101000000" });
     const page = index(site({ versions: [version(), later] }));
-    expect(page).toContain("<h3>Firefox 162.0</h3>");
-    expect(page).toContain("<h3>Firefox 163.0</h3>");
+    expect(page).toContain("<h3>Firefox 162</h3>");
+    expect(page).toContain("<h3>Firefox 163</h3>");
     expect(page).toContain('data-version="163.0" data-system="linux"');
   });
 
@@ -124,7 +132,7 @@ describe("renderSite", () => {
         ],
       }),
     );
-    expect(page).toContain("Also on Firefox 162.0:");
+    expect(page).toContain("Also on Firefox 162:");
     expect(page).toContain('Higher icon. <span class="systems">(Windows and macOS)</span>');
     expect(page).toContain("<li>Everywhere.</li>");
   });
@@ -230,5 +238,12 @@ describe("renderSite", () => {
       '“Choosing only some areas” under <a href="#limits">What stays Nova</a>',
     );
     expect(page).toContain('<section id="limits">');
+  });
+});
+
+describe("firefoxName", () => {
+  it("names a version by its major version, or in full where another offered one shares it", () => {
+    expect(firefoxName("162.0", ["162.0", "163.0"])).toBe("Firefox 162");
+    expect(firefoxName("162.0.1", ["162.0", "162.0.1"])).toBe("Firefox 162.0.1");
   });
 });

@@ -21,7 +21,9 @@ export type TimedLimit = "L2" | "L3" | "L4";
  * and of the largest join that leaves one area out (MB of 10^6 bytes).
  */
 export const LIMITS = {
-  L2: 2.0,
+  // 2.5 by the owner's choice of 2026-12-11, after the parts as built
+  // measured 1.49 to 1.87 against the 2.0 planned (selectable-parts.md).
+  L2: 2.5,
   L3: 2.0,
   L4: 1.5,
   partBytes: 3_500_000,

@@ -2,7 +2,7 @@
 type: Architecture Decision
 title: Selectable parts of the restore
 description: How the restore is offered as selectable parts, a Proton base that always applies, five areas of Proton shapes, and Proton icons, which the pipeline checks in every combination it offers and the visitor's browser assembles from checked files; the agent's design of the area parts, each stylesheet alone with its markers and check, built first as the look and the icons, and why exact parts per area were rejected; read before changing the parts, their checks, the markers, or the picker.
-decision_status: pending
+decision_status: accepted
 status: draft
 ---
 
@@ -10,7 +10,7 @@ status: draft
 
 The owner decided on 2026-12-10 that visitors can choose parts of the restore, and that their browser assembles the download from finished files the pipeline checked ([distribution](distribution.md)). Later that day the owner chose which parts: a shared Proton base and five areas of Proton shapes, beside Proton icons. That choice and its checks are the owner's.
 
-How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed it. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11); it is pending until that reaches `main`. The two parts built before them, "Proton look" and "Proton icons", were never released; their stylesheets and checks remain as described under [Each stylesheet alone](#each-stylesheet-alone-built-first-as-the-look-and-the-icons).
+How the area parts are built and checked is the agent's design, recorded here on 2026-12-10; the owner has not confirmed its details. The owner told the agent to build it (2026-12-10) and raised L2's limit once it was built (2026-12-11), so the decision is accepted; it governs once it reaches `main`. The pipeline builds and checks it, and passed on Linux, Windows, and macOS in Reference run 48671368487 (branch `o2-pipeline`, 2026-12-11) and, with the choices of one part removed, in Reference runs 48752977242 and 48758132802 (branch `o2-close`, 2026-12-11). The two parts built before them, "Proton look" and "Proton icons", were never released; their stylesheets and checks remain as described under [Each stylesheet alone](#each-stylesheet-alone-built-first-as-the-look-and-the-icons).
 
 ## The owner's decision (2026-12-10)
 
@@ -52,9 +52,9 @@ Exact parts per area failed the limits ([below](#rejected-exact-parts-per-area))
 - **What the base leaves:** an unticked area keeps Nova's layout under Proton's colours, corners, and spacings, so it looks like neither design; and some of its text, border, and fill colours stay unlike Proton's, because they come from property rules, not tokens. In screenshots the base alone looked close to the whole restore in the idle window, and the open sidebar read as Nova's in Proton's colours.
 - **What the spike left thin:** L2's margin, and Windows and macOS, which it did not measure. The design below measures both before the parts are built.
 
-## Design of the area parts (agent, pending)
+## Design of the area parts (agent)
 
-The agent's design, 2026-12-10. It takes effect when the pipeline builds and checks it on all three systems. Its limits and the rule that chooses the pruning were fixed before anything was built.
+The agent's design, 2026-12-10, built and checked on all three systems on 2026-12-11. Its limits and the rule that chooses the pruning were fixed before anything was built.
 
 ### Files and what the site serves
 
@@ -97,7 +97,7 @@ The target is that L2 and L3 of the worst all-but-one stay at most 1.8 times the
 - **macOS is noisy:** its per-round L2 ranged from 1.05 to 2.05 within one attempt, and the whole restore's restyle took 24.9 ms in one attempt and 42.9 ms in the other.
 - **No owner question arose from this run.** Neither the routing of unlocated subjects nor the inherited text values on the root were needed: the rules for ticked and unticked areas passed in the idle window on all three systems, with no cell on `font`, `color`, or the address bar's font size.
 - **No widening for customization** (the agent's, by the rule fixed in the plan: take it only if its L2 on Linux is at most 1.8 and within 0.05 of P2s). Keeping every subject found in a customization target in every area that has one grows the tabs' part from 1,478 to 1,662 subjects, the window's from 1,631 to 1,956, and the menus' from 2,109 to 2,643, and the two largest all-but-one to 4.39 and 4.38 MB. Timed in the same seven rounds on a Linux desktop (2026-12-10), L2 was 1.92 and 1.96 widened against 1.75 and 1.80 without, so it is not taken. A widget moved into another area may therefore keep Nova's shapes there under a partial selection, which the site says.
-- **As built, on all three systems** (Reference runs 48671368487, 48676052381, and 48681771746, 2026-12-11), the worst all-but-one measured L2 1.74 to 1.87 on Linux, 1.70 to 1.84 on Windows, and 1.49 to 1.81 on macOS; L3 at most 1.05 and L4 at most 1.23 anywhere. Single rounds reached L2 2.11 and L3 2.51 on Linux and L2 2.12 on macOS. Every system's L2 went above the 1.8 that chose P2s in at least one run, where the run that chose it measured 1.58 to 1.66. Why it rose is not known: the roots fix (5ab09c5) and the parts as finally built both came after that run, and neither was timed on its own. Applied to these numbers, the rule above left the choice to the owner. **The owner raised L2's limit to 2.5 times (2026-12-11)**, keeping P2s and the five areas: the absolute cost is small (a density change restyled in about 40 ms against 22 ms on Linux and 70 ms against 42 ms on Windows), and 2.0 left runner noise a single round's reach from a red run. L3 and L4 keep their limits. If a run brings any system within 0.1 of a limit, the owner chooses again as above. The routing of unlocated subjects (P3) measured 1.03 to 1.22 in the run that chose P2s.
+- **As built, on all three systems** (Reference runs 48671368487, 48676052381, and 48681771746, 2026-12-11), the worst all-but-one measured L2 1.74 to 1.87 on Linux, 1.70 to 1.84 on Windows, and 1.49 to 1.81 on macOS; L3 at most 1.05 and L4 at most 1.23 anywhere. In the two runs after the choices of one part were removed (48752977242 and 48758132802) it measured L2 1.78 and 1.82 on Linux, 1.80 and 1.69 on Windows, and 1.67 and 1.66 on macOS, L3 at most 1.10, and L4 at most 1.30, on macOS. Single rounds reached L2 2.11 and L3 2.51 on Linux and L2 2.12 on macOS. Every system's L2 went above the 1.8 that chose P2s in at least one run, where the run that chose it measured 1.58 to 1.66. Why it rose is not known: the roots fix (5ab09c5) and the parts as finally built both came after that run, and neither was timed on its own. Applied to these numbers, the rule above left the choice to the owner. **The owner raised L2's limit to 2.5 times (2026-12-11)**, keeping P2s and the five areas: the absolute cost is small (a density change restyled in about 40 ms against 22 ms on Linux and 70 ms against 42 ms on Windows), and 2.0 left runner noise a single round's reach from a red run. L3 and L4 keep their limits. If a run brings any system within 0.1 of a limit, the owner chooses again as above. The routing of unlocated subjects (P3) measured 1.03 to 1.22 in the run that chose P2s.
 - **What the pipeline builds** on Linux 162.0: 2,791 of 3,721 subjects placed, 930 found nowhere, 209 of them dead; the areas keep 1,120 (sidebar) to 2,109 (menus) subjects, and no part has a gated block.
 
 ### The checks
@@ -142,7 +142,7 @@ The parts are not merged while any system's L2 or L3 is within 0.1 of its limit;
 
 ### CI time
 
-The part checks were estimated to add 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. Measured in Reference runs 48671368487, 48676052381, and 48681771746, the jobs took 17.0, 14.7, and 13.0 minutes on Linux, 15.0, 14.3, and 23.4 on Windows, and 28.1, 32.2, and 33.2 on macOS, with 153 browsers each ([automation](../topics/automation.md)). If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
+The part checks were estimated to add 9 to 15 minutes per system: about 18 minutes for Linux, 19 for Windows, and 34 of the 45 allowed for macOS, against 8.9, 9.3, and 19.0 minutes in Reference run 48632973159. Measured in Reference runs 48671368487, 48676052381, 48681771746, 48752977242, and 48758132802, the jobs took 17.0, 14.7, 13.0, 16.3, and 14.8 minutes on Linux, 15.0, 14.3, 23.4, 18.5, and 22.9 on Windows, and 28.1, 32.2, 33.2, 30.3, and 22.1 on macOS, with 153 browsers each ([automation](../topics/automation.md)). If macOS takes more than 35 minutes in two consecutive runs, the agent raises the job's limit to 60 minutes. Beyond that the owner decides between checking only the base, each area alone, every all-but-one, and all together (12 of the 32 sheets), and a second job per system, which `main`'s protection would have to require.
 
 ## Each stylesheet alone, built first as the look and the icons
 

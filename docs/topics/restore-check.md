@@ -178,9 +178,13 @@ On the hosted runners, in Reference run 48671368487 (55bee2b, 2026-12-11), the r
 | L2, L3, L4 of the worst all-but-one | 1.74, 0.94, 1.21 | 1.83, 1.00, 1.18 | 1.49, 0.93, 1.09 |
 | The same in Reference run 48676052381 (21a6567) | 1.87, 1.05, 1.22 | 1.84, 1.01, 1.23 | 1.58, 1.03, 1.22 |
 | The same in Reference run 48681771746 (43ccff2) | 1.80, 1.05, 1.21 | 1.70, 1.00, 1.15 | 1.81, 0.98, 1.06 |
+| The same in Reference run 48752977242 (4580343) | 1.78, 1.00, 1.21 | 1.80, 1.01, 1.24 | 1.67, 1.10, 1.07 |
+| The same in Reference run 48758132802 (3a95206) | 1.82, 0.96, 1.24 | 1.69, 1.01, 1.18 | 1.66, 1.02, 1.30 |
 | Largest part (window) and worst join | 1.09 and 3.91 MB | 1.09 and 3.90 MB | 1.07 and 3.87 MB |
 
-R5 held in every scene, R3 needed no exemption, 702 or 703 elements of closed popups are in no area, and the base alone changed nothing on 161.0. On Windows and macOS the base alone gives nearly every value, since there the tokens also change Nova's default text colour, which most elements inherit ([selectable parts](../decisions/selectable-parts.md)). macOS's rounds varied most: L2 per round from 0.97 to 2.12 over the three runs. Single rounds also went over a limit on Linux, L2 2.11 and L3 2.51 in one round of the third run, whose medians stayed 1.80 and 1.05. Linux's L2 of 1.87 is the highest median so far, 0.13 below the limit.
+R5 held in every scene, R3 needed no exemption, 702 or 703 elements of closed popups are in no area, and the base alone changed nothing on 161.0. On Windows and macOS the base alone gives nearly every value, since there the tokens also change Nova's default text colour, which most elements inherit ([selectable parts](../decisions/selectable-parts.md)). macOS's rounds varied most: L2 per round from 0.97 to 2.12 over the first three runs, and L3 from 0.51 to 1.71 in the last two. Single rounds also went over a limit on Linux, L2 2.11 and L3 2.51 in one round of the third run, whose medians stayed 1.80 and 1.05. Linux's L2 of 1.87 is the highest median so far, 0.63 below the limit of 2.5 that the owner set on 2026-12-11; the highest L3 is 1.10 and the highest L4 1.30, 0.90 and 0.20 below theirs.
+
+With the choices of one part removed, in Reference runs 48752977242 (4580343) and 48758132802 (3a95206, 2026-12-11), the restore check again passed with no problem on every system, with 153 browsers each, and with the same subjects, shares of the base alone, and sizes as in the table. Neither run's artifact holds `out/restore/combos/`.
 
 Tried on the real run on Linux (2026-12-10), each fails `verify:restore`:
 

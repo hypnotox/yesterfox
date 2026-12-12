@@ -274,7 +274,7 @@ export function linkStateFor(
   const everything = selectionKey(parts, [parts.base, ...parts.areas, parts.content]);
   if (key === everything) return { ...whole, download: true, disabled: false };
   const zip = zips?.find((each) => each.key === key);
-  if (!zip) return { ...whole, href: "#", download: false, disabled: true };
+  if (!zip) return { file: "", sha256: "", size: "", href: "#", download: false, disabled: true };
   return {
     file: zip.file,
     sha256: zip.sha256,
@@ -415,6 +415,8 @@ export interface PickerManifest {
     readonly release: boolean;
     /** The version as the page names it, `firefoxName` in `site.ts`. */
     readonly name: string;
+    /** Short build and compatibility note for the recommended download. */
+    readonly checked: string;
     /** As in the download's `data-system`. */
     readonly system: string;
     /** The whole restore's zip, which needs no script. */
@@ -464,12 +466,11 @@ export function start(): void {
     primary.setAttribute("href", `downloads/${picked.file}`);
     const target = pickBox.querySelector<HTMLElement>(".pick-target");
     if (target) {
-      target.textContent = `${picked.name} · ${systems[picked.system] ?? picked.system}`;
+      target.textContent = `${picked.name}\u00a0·\u00a0${systems[picked.system] ?? picked.system}`;
     }
     // A notice already says when the visitor's version is not the one checked.
     const checked = pickBox.querySelector<HTMLElement>(".pick-checked");
-    if (checked && notice === "")
-      checked.textContent = `Made for ${picked.name}, checked on ${picked.version}.`;
+    if (checked && notice === "") checked.textContent = picked.checked;
     pickBox.hidden = false;
     if (others) {
       others.open = false;
@@ -539,7 +540,9 @@ export function start(): void {
     if (custom) custom.hidden = key === everything;
     const primaryFile = pickBox?.querySelector<HTMLElement>(".file");
     if (primaryFile) primaryFile.hidden = key !== everything;
-    if (progress) progress.textContent = "";
+    if (progress)
+      progress.textContent =
+        key === "none" ? "Choose at least one part under “Customise parts”." : "";
   };
 
   for (const { link, entry } of rows) {

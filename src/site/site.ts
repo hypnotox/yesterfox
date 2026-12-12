@@ -51,22 +51,33 @@ export function firefoxName(
   return name;
 }
 
-/**
- * What the page says a version's restore was checked on, and how far it may
- * hold beyond that build. A Nightly is named by the day it was built, from
- * its build id, since every Nightly of a cycle has the same version.
- */
-export function checkedOn(version: FirefoxVersion, name: string): string {
-  const build = html(version.buildId);
+/** A Nightly's version is shared by every build in the cycle. Use its build day. */
+function checkedBuild(version: FirefoxVersion): string {
   if (version.channel === "nightly") {
     const day = version.buildId.replace(/^(\d{4})(\d{2})(\d{2}).*$/, "$1-$2-$3");
-    return `Made for ${name} and checked on the Nightly build of ${html(day)} (build ${build}). Nightly changes every day, so newer builds may differ.`;
+    return `the Nightly build of ${day}`;
+  }
+  return `Firefox ${version.channel === "beta" ? version.build : version.version}`;
+}
+
+/** Short note below the recommended download. */
+function checkedNote(version: FirefoxVersion): string {
+  const checked = `Checked on ${checkedBuild(version)}.`;
+  if (version.channel === "nightly") return `${checked} Newer builds may differ.`;
+  if (version.channel === "beta") return `${checked} Later betas may differ.`;
+  return checked;
+}
+
+/** What the full download list says about compatibility beyond the checked build. */
+export function checkedOn(version: FirefoxVersion, name: string): string {
+  const checked = `Made for ${name} and checked on ${html(checkedBuild(version))} (build ${html(version.buildId)}).`;
+  if (version.channel === "nightly") {
+    return `${checked} Nightly changes every day, so newer builds may differ.`;
   }
   if (version.channel === "beta") {
-    return `Made for ${name} and checked on Firefox ${html(version.build)} (build ${build}). Later betas may differ until a download for them is published here.`;
+    return `${checked} Later betas may differ until a download for them is published here.`;
   }
-  const v = html(version.version);
-  return `Made for ${name} and checked on Firefox ${v} (build ${build}). Updates such as ${v}.1 rarely change how Firefox looks, but are not checked yet. On other versions, parts of the window may look wrong until a download for them is published here.`;
+  return `${checked} Updates such as ${html(version.version)}.1 rarely change how Firefox looks, but are not checked yet. On other versions, parts of the window may look wrong until a download for them is published here.`;
 }
 
 function page(site: Site): string {
@@ -88,13 +99,13 @@ function page(site: Site): string {
 <body>
 <nav class="top">
 <span class="brand">Yesterfox</span>
-<span class="links"><a href="#install">Install</a><a href="${REPOSITORY}">GitHub</a></span>
+<span class="links"><a href="#compare">Compare</a><a href="#install">Install</a><a href="${REPOSITORY}">GitHub</a></span>
 </nav>
 <main>
 <section class="hero" id="download">
-<p class="eyebrow">For ${html(versions.join(", "))} on Linux, Windows and macOS</p>
+<p class="eyebrow">${html(versions.join(" · "))}</p>
 <h1><span class="from">Nova</span> <span class="arrow" aria-label="to">→</span> <span class="to">Proton</span></h1>
-<p class="lead">Firefox's previous look, back on the Nova redesign: two stylesheets for your profile folder, no extension.</p>
+<p class="lead">Bring back Firefox’s previous look on Linux, Windows and macOS with two stylesheets. No extension needed.</p>
 <div class="get">
 <div class="pick" hidden>
 <p class="pick-notice" role="note" hidden></p>
@@ -128,7 +139,7 @@ ${footer(site)}
  * check show them, switched with two radio buttons and no script.
  */
 function showcase(): string {
-  return `<div class="showcase">
+  return `<div class="showcase" id="compare" role="group" aria-label="Compare Firefox designs">
 <input type="radio" name="look" id="look-nova" class="sr">
 <input type="radio" name="look" id="look-proton" class="sr" checked>
 <div class="switch"><label for="look-nova">Nova</label><label for="look-proton">Proton</label></div>
@@ -159,6 +170,7 @@ function manifest(site: Site): string {
         version: each.version,
         release: each.channel === "release",
         name: firefoxName(each, offered),
+        checked: checkedNote(each),
         system: SYSTEMS[platform].slug,
         file,
         sha256,
@@ -215,7 +227,7 @@ ${version.downloads.map((download) => downloadRow(version.version, name, downloa
 
 function downloadRow(version: string, name: string, download: Download): string {
   const system = SYSTEMS[download.platform];
-  return `<li class="dl"><span class="sys">${system.label}</span><span class="what"><span class="file">${html(download.file)}</span><code class="hash">${html(download.sha256)}</code></span><span class="size">${kilobytes(download.bytes)}</span><a class="download" href="downloads/${html(download.file)}" download data-version="${html(version)}" data-system="${system.slug}">Download<span class="sr"> for ${system.label}, ${name}</span></a></li>`;
+  return `<li class="dl"><span class="sys">${system.label}</span><div class="what"><span class="file">${html(download.file)}</span><details><summary>SHA-256<span class="sr"> for ${system.label}, ${name}</span></summary><code class="hash">${html(download.sha256)}</code></details></div><span class="size">${kilobytes(download.bytes)}</span><a class="download" href="downloads/${html(download.file)}" download data-version="${html(version)}" data-system="${system.slug}">Download<span class="sr"> for ${system.label}, ${name}</span></a></li>`;
 }
 
 const kilobytes = (bytes: number) => `${Math.round(bytes / 1024)}&nbsp;KB`;
@@ -225,9 +237,11 @@ function install(): string {
 <h2>Install in four steps</h2>
 <ol class="steps">
 <li><h3>Allow custom stylesheets</h3>
-<p>Open <code>about:config</code> in the address bar and accept the warning. Search for <code>${PREF.replace(/\./g, ".<wbr>")}</code> and set it to <code>true</code>.</p></li>
+<p>In the Firefox profile you want to change, open <code>about:config</code> and accept the warning. Search for this preference and set it to <code>true</code>.</p>
+<pre><code>${PREF.replace(/\./g, ".<wbr>")}</code></pre></li>
 <li><h3>Open your profile folder</h3>
-<p>Open <code>about:support</code>. In <em>Application Basics</em>, the row <em>Profile Folder</em> (<em>Profile Directory</em> on Linux) has a button that opens it: <em>Open Folder</em> on Windows, <em>Show in Finder</em> on macOS, <em>Open Directory</em> on Linux. Do this in the Firefox you want to change: every profile has its own folder, and so do Developer Edition and Nightly.</p>
+<p>Open <code>about:support</code> in the same browser. Under <em>Application Basics</em>, find <em>Profile Folder</em> (<em>Profile Directory</em> on Linux).</p>
+<p>Click <em>Open Folder</em> on Windows, <em>Show in Finder</em> on macOS or <em>Open Directory</em> on Linux. Keep this folder open.</p>
 <details><summary>Where it usually is</summary>
 <table class="paths">
 <tbody>
@@ -240,20 +254,25 @@ function install(): string {
 </table>
 </details></li>
 <li><h3>Add the files</h3>
-<p>Quit Firefox completely, on macOS with Firefox → Quit Firefox. Unzip the download: it holds a folder <code>chrome</code> with the two stylesheets and their licence, <code class="nowrap">${LICENCE_FILE}</code>. Create a folder <code>chrome</code> in the profile folder if it has none, and put the three files in it.</p>
-<p class="warn">Do not copy the zip's folder over one that is already there: on macOS that replaces the whole folder, with anything else you keep in it.</p>
-<details><summary>Already have your own <code>userChrome.css</code>?</summary>
-<p>Keep it. Put Yesterfox's two stylesheets in a new folder <code>chrome/yesterfox</code> instead, then make this the first line of your <code>chrome/userChrome.css</code>, before any <code>@namespace</code> line:</p>
+<p>Unzip the download. Inside <code>chrome</code> you’ll find two stylesheets and their licence, <code>${LICENCE_FILE}</code>.</p>
+<p class="warn"><strong>Keep your existing files.</strong> Never replace a <code>chrome</code> folder. On macOS this can erase everything in it.</p>
+<details><summary>Already have <code>userChrome.css</code> or <code>userContent.css</code>?</summary>
+<p>Keep your files. Put the three downloaded files in a new <code>chrome/yesterfox</code> folder inside your profile instead. Add the lines below to your own files before any other rules, including <code>@namespace</code>. Create either file if it’s missing.</p>
+<p>First line of <code>chrome/userChrome.css</code></p>
 <pre><code>@import url("yesterfox/userChrome.css");</code></pre>
-<p>and this the first line of your <code>chrome/userContent.css</code>, creating the file if you have none:</p>
+<p>First line of <code>chrome/userContent.css</code></p>
 <pre><code>@import url("yesterfox/userContent.css");</code></pre>
-<p>Your own rules follow, as before.</p>
-</details></li>
-<li><h3>Start Firefox again</h3>
-<p>The window now looks like Proton. If nothing changed, check that the setting from step 1 is <code>true</code>, and that the stylesheets are in the folder <code>chrome</code> directly inside the profile folder, not in <code>chrome/chrome</code>.</p></li>
+<p>Save both files and continue to step 4.</p>
+</details>
+<p>If you have neither stylesheet, install them directly. Create a folder <code>chrome</code> in the profile folder if it has none. Copy the three files into it.</p></li>
+<li><h3>Restart Firefox</h3>
+<p>Quit Firefox completely (on macOS, choose Firefox → Quit Firefox), then reopen it.</p>
+<p>If nothing changed, check that the setting from step 1 is <code>true</code> and that both stylesheets are in your profile’s <code>chrome</code> folder. Watch out for an extra folder like <code>chrome/chrome</code>.</p></li>
 </ol>
 <details class="aside"><summary>Update or remove</summary>
-<p>When a download for a newer version of Firefox is published here, replace the two stylesheets with the new ones and restart Firefox. To remove Yesterfox, delete the two stylesheets, or the folder <code>chrome/yesterfox</code> and the two <code>@import</code> lines, and restart Firefox.</p>
+<p><strong>If you used @import</strong>, keep your own stylesheets in <code>chrome</code>. To update, replace only the downloaded files in <code>chrome/yesterfox</code>. To uninstall, delete that subfolder and remove the two Yesterfox <code>@import</code> lines from your files.</p>
+<p><strong>If you installed directly</strong>, replace the two Yesterfox stylesheets in <code>chrome</code> to update, or delete them to uninstall.</p>
+<p>Restart Firefox after either change.</p>
 </details>
 </section>`;
 }
@@ -312,7 +331,6 @@ function footer(site: Site): string {
 const STYLE = `:root {
   color-scheme: dark;
   --ink: #0b0a14;
-  --ink-2: #15132a;
   --text: #f3f1ff;
   --muted: #aaa6c6;
   --line: rgb(255 255 255 / 0.1);
@@ -347,31 +365,32 @@ a:hover { color: #fff; }
 code, pre { font-family: var(--mono); font-size: 0.875em; }
 code { padding: 0.1em 0.35em; border-radius: 5px; background: var(--code); overflow-wrap: anywhere; }
 pre { margin: 0.5rem 0; padding: 0.7rem 0.9rem; border-radius: 10px; background: rgb(0 0 0 / 0.35); border: 1px solid var(--line); overflow-x: auto; }
-pre code { padding: 0; background: none; }
+pre code { padding: 0; background: none; font-size: inherit; white-space: pre-wrap; user-select: all; color: var(--link); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
 .top, main, footer { max-width: 60rem; margin: 0 auto; padding-inline: 1.25rem; }
-.top { display: flex; align-items: center; justify-content: space-between; padding-block: 1.1rem; }
+.top { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; padding-block: 1.1rem; }
 .brand { font-weight: 800; letter-spacing: -0.01em; font-size: 1.1rem; }
 .links { display: flex; gap: 1.25rem; font-size: 0.9375rem; }
 .links a { color: var(--muted); text-decoration: none; }
 .links a:hover { color: var(--text); }
 
-.hero { padding: 2.5rem 0 1.5rem; text-align: center; }
-.eyebrow { display: inline-block; margin: 0 0 1.25rem; padding: 0.3rem 0.85rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 0.8125rem; letter-spacing: 0.02em; }
-h1 { margin: 0; font-size: clamp(3rem, 11vw, 6.5rem); line-height: 1; font-weight: 800; letter-spacing: -0.045em; }
+.hero { padding: 1.5rem 0 1rem; text-align: center; }
+.eyebrow { margin: 0 0 1rem; color: var(--link); font-size: 0.875rem; text-wrap: balance; }
+h1 { margin: 0; font-size: clamp(2rem, 11vw, 6.5rem); line-height: 1; font-weight: 800; letter-spacing: -0.045em; }
 h1 .from { color: var(--muted); font-weight: 600; opacity: 0.7; }
 h1 .arrow { color: var(--muted); font-weight: 300; opacity: 0.6; }
 h1 .to { background: linear-gradient(100deg, var(--violet), var(--cyan)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.lead { max-width: 34rem; margin: 1.1rem auto 0; color: var(--muted); font-size: 1.1875rem; }
+.lead { max-width: 36rem; margin: 1rem auto 0; color: #d6d3ea; font-size: 1.125rem; text-wrap: balance; }
 
-.showcase { position: relative; max-width: 44rem; margin: 3.5rem auto 0; }
-.caption { margin: 1rem 0 0; color: var(--muted); font-size: 0.9375rem; }
+.showcase { position: relative; max-width: 44rem; margin: 2.25rem auto 0; scroll-margin-top: 2rem; }
+.caption { text-wrap: balance; margin: 1rem 0 0; color: var(--muted); font-size: 0.9375rem; }
 #look-nova:checked ~ .caption-proton, #look-proton:checked ~ .caption-nova { display: none; }
 .switch { display: inline-flex; margin-bottom: 1rem; padding: 0.25rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); }
-.switch label { padding: 0.35rem 1.1rem; border-radius: 999px; color: var(--muted); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background 0.25s, color 0.25s; }
+.switch label { padding: 0.45rem 1.25rem; border-radius: 999px; color: var(--muted); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background 0.25s, color 0.25s; }
+.switch label:hover { color: var(--text); }
 #look-nova:checked ~ .switch label[for="look-nova"],
-#look-proton:checked ~ .switch label[for="look-proton"] { background: rgb(255 255 255 / 0.12); color: var(--text); }
+#look-proton:checked ~ .switch label[for="look-proton"] { background: #e6e2ff; color: var(--ink); outline: 1px solid transparent; }
 #look-nova:focus-visible ~ .switch label[for="look-nova"],
 #look-proton:focus-visible ~ .switch label[for="look-proton"] { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
@@ -398,38 +417,41 @@ h1 .to { background: linear-gradient(100deg, var(--violet), var(--cyan)); -webki
 .m-bar { display: flex; align-items: center; gap: 0.35em; height: 3.1em; padding: 0 0.5em; background: var(--toolbar); border-top: 1px solid #d0d0d7; border-bottom: 1px solid #e0e0e6; }
 .m-btn { display: grid; place-items: center; width: 2.1em; height: 2.1em; border-radius: 0.3em; font-style: normal; color: #3a3944; }
 .m-off { color: #b5b5bd; }
-.m-url { flex: 1; display: flex; align-items: center; height: 2.3em; margin: 0 1.5em; padding: 0 0.9em; border-radius: var(--url-r); background: var(--url-bg); box-shadow: inset 0 0 0 1px var(--url-line); color: #6e6e78; font-size: 0.95em; }
+.m-url { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; display: flex; align-items: center; height: 2.3em; margin: 0 1.5em; padding: 0 0.9em; border-radius: var(--url-r); background: var(--url-bg); box-shadow: inset 0 0 0 1px var(--url-line); color: #6e6e78; font-size: 0.95em; }
 .m-page { display: grid; gap: 0.8em; padding: 1.6em 3em 1.8em; }
 .m-page span { height: 0.7em; border-radius: 1em; background: #e3e2ec; }
 .m-page span:nth-child(1) { width: 45%; height: 1.3em; background: #d9d7e6; }
 .m-page span:nth-child(2) { width: 80%; }
 
-.get { max-width: 40rem; margin: 2rem auto 0; }
+.get { max-width: 40rem; margin: 1.5rem auto 0; }
 .pick-notice { margin: 0 0 1rem; padding: 0.7rem 1rem; border: 1px solid rgb(255 200 90 / 0.35); border-radius: 12px; background: rgb(255 200 90 / 0.08); color: #ffe2a8; font-size: 0.9375rem; }
 .button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  display: inline-flex; align-items: center; justify-content: center; text-wrap: balance;
   padding: 1rem 2rem; border-radius: 14px; color: #fff; font-weight: 700; font-size: 1.125rem; text-decoration: none;
   background: linear-gradient(100deg, #7444f0, #1f74d8);
   text-shadow: 0 1px 1px rgb(0 0 0 / 0.25);
   box-shadow: 0 0.6rem 2rem -0.5rem rgb(123 77 255 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
   transition: transform 0.15s, box-shadow 0.15s;
 }
-.button::before { content: "↓"; font-weight: 800; }
+.button > span::before { margin-right: 0.5rem; content: "↓" / ""; font-weight: 800; }
 .button:hover { color: #fff; transform: translateY(-1px); box-shadow: 0 0.8rem 2.4rem -0.4rem rgb(123 77 255 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.25); }
 .pick-meta { margin: 0.75rem 0 0; color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
 .pick-checked { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.8125rem; }
-.progress { margin: 0.75rem 0 0; font-weight: 600; }
+.button[aria-disabled="true"] ~ .pick-meta { display: none; }
+.progress { overflow-wrap: anywhere; margin: 0.75rem 0 0; font-weight: 600; }
 .progress:empty { display: none; }
 
 details > summary { cursor: pointer; }
 .customise > summary:focus-visible, .others > summary:focus-visible, .limits > summary:focus-visible { border-radius: inherit; outline-offset: -2px; }
 .warn { margin-top: 0.5rem; padding: 0.55rem 0.85rem; border-left: 3px solid rgb(255 200 90 / 0.7); border-radius: 6px; background: rgb(255 200 90 / 0.08); color: #ffe2a8 !important; font-size: 0.9375rem; }
-.nowrap { white-space: nowrap; }
-.customise, .others { margin-top: 1.25rem; text-align: left; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
-.customise > summary, .others > summary { padding: 0.8rem 1.1rem; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: center; justify-content: space-between; }
+.customise > summary:hover, .others > summary:hover, .limits > summary:hover { background: var(--card); border-radius: inherit; }
+.customise, .others { margin-top: 0.75rem; text-align: left; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+.customise { margin-top: 1.25rem; }
+.customise > summary, .others > summary { padding: 0.7rem 1.1rem; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: center; justify-content: space-between; }
 .customise > summary::-webkit-details-marker, .others > summary::-webkit-details-marker { display: none; }
 .customise > summary::after, .others > summary::after { content: "+"; color: var(--muted); font-weight: 400; font-size: 1.25rem; line-height: 1; }
 .customise[open] > summary::after, .others[open] > summary::after { content: "−"; }
+.parts, .areas, .steps > li { min-width: 0; }
 .parts { margin: 0; padding: 0 1.1rem 1rem; border: none; }
 .parts .areas { margin: 0.5rem 0; padding: 0.75rem 0 0.25rem; border: none; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .parts .areas legend { float: left; width: 100%; margin-bottom: 0.25rem; padding: 0; color: var(--muted); font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -445,13 +467,15 @@ details > summary { cursor: pointer; }
 .selection:empty { display: none; }
 
 .version { padding: 0 1.1rem 1rem; }
-.version h3 { margin: 0.25rem 0 0.5rem; font-size: 0.8125rem; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+.version h3 { margin: 0.25rem 0 0.5rem; font-size: 1.0625rem; color: #cec1ff; }
 .dls { margin: 0; padding: 0; list-style: none; }
-.dl { display: grid; grid-template-columns: 5.5rem 1fr auto auto; align-items: center; gap: 0.25rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.dl { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto auto; align-items: center; gap: 0.25rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
 .dl .sys { font-weight: 600; }
-.dl .what { display: grid; min-width: 0; }
+.dl .what { min-width: 0; }
 .dl .file { font-size: 0.875rem; overflow-wrap: anywhere; }
-.dl .hash { padding: 0; background: none; color: var(--muted); font-size: 0.6875rem; opacity: 0.75; }
+.dl summary { width: fit-content; color: var(--link); font-size: 0.8125rem; line-height: 1.9; }
+.dl:has([aria-disabled="true"]) details { display: none; }
+.dl .hash { display: block; padding: 0; background: none; color: var(--muted); font-size: 0.75rem; user-select: all; }
 .dl .size { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
 .dls a.download { padding: 0.35rem 0.9rem; border: 1px solid rgb(155 107 255 / 0.5); border-radius: 999px; color: var(--text); font-size: 0.875rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .dls a.download:hover { background: rgb(155 107 255 / 0.18); }
@@ -466,7 +490,8 @@ h2 { margin: 0 0 1.5rem; font-size: clamp(1.6rem, 4vw, 2.25rem); letter-spacing:
 .steps > li::before { content: counter(step); position: absolute; left: 1.4rem; top: 1.05rem; color: var(--violet); font-size: 1.5rem; font-weight: 800; line-height: 1.4; }
 .steps h3 { margin: 0.15rem 0 0.4rem; font-size: 1.125rem; }
 .steps p { margin: 0 0 0.5rem; color: #d6d3ea; }
-.steps details { margin-top: 0.5rem; }
+.steps details { margin-block: 0.75rem; }
+.steps li > :last-child { margin-bottom: 0; }
 .steps details > summary, .aside > summary { color: var(--link); font-size: 0.9375rem; }
 .steps details[open] > summary { margin-bottom: 0.5rem; }
 .paths { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
@@ -495,13 +520,31 @@ footer p { margin: 0.3rem 0; }
 footer a { color: var(--muted); }
 
 @media (max-width: 40rem) {
-  .hero { padding-top: 2rem; }
+  .top, main, footer { padding-inline: 1rem; }
+  .links { gap: 0.875rem; font-size: 0.875rem; }
+  .hero { padding-top: 1rem; }
+  .eyebrow { font-size: 0.8125rem; }
+  .lead { font-size: 1rem; }
+  .button { padding: 0.9rem 1rem; font-size: 1rem; }
+  .m-url { margin: 0; }
+  .pick-meta, .pick-checked { text-wrap: balance; }
   .dl { grid-template-columns: 1fr auto; grid-template-areas: "sys size" "what what" "get get"; }
   .dl .sys { grid-area: sys; }
   .dl .size { grid-area: size; }
   .dl .what { grid-area: what; }
-  .dls a.download { grid-area: get; justify-self: start; }
-  .steps > li { padding-left: 3rem; }
-  .steps > li::before { left: 1.1rem; }
+  .dls a.download { grid-area: get; padding: 0.55rem; margin-top: 0.25rem; text-align: center; }
+  .steps > li { padding: 1rem; }
+  .steps h3 { margin-left: 1.75rem; }
+  .steps > li::before { left: 1rem; top: 0.95rem; }
+  .paths th, .paths td { display: block; padding-inline: 0; }
+  .paths td { border: none; padding-top: 0; }
+  .limits > summary { display: grid; grid-template-columns: 1fr auto; }
+  .limits > summary::after { grid-area: 1 / 2; }
+  .limits > summary span { grid-column: 1 / -1; }
+}
+@media (forced-colors: active) {
+  h1 .to { color: CanvasText; }
+  .m-sel, .m-url { border: 1px solid CanvasText; }
+  .m-page { display: none; }
 }
 `;

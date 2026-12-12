@@ -93,8 +93,9 @@ describe("renderSite", () => {
     const page = index(site());
     for (const download of version().downloads) {
       expect(page).toContain(`href="downloads/${download.file}"`);
-      expect(page).toContain(download.sha256);
+      expect(page).toContain(`<code class="hash">${download.sha256}</code>`);
     }
+    expect(page).toMatch(/<summary>SHA-256.*for Linux, Firefox 162.*<\/summary>/);
     expect(page).toContain("<h3>Firefox 162</h3>");
     expect(page).toContain(
       "Made for Firefox 162 and checked on Firefox 162.0 (build 20261202184225).",
@@ -148,6 +149,19 @@ describe("renderSite", () => {
     expect(page).toContain(
       "Create a folder <code>chrome</code> in the profile folder if it has none",
     );
+    expect(page).toMatch(
+      /<summary>[^<]*<code>userChrome.css<\/code> or <code>userContent.css<\/code>/,
+    );
+  });
+
+  it("gives the recommended download the checked beta build or Nightly date", () => {
+    const beta = version({ version: "163.0", channel: "beta", build: "163.0b3" });
+    const nightly = version({ version: "164.0a1", channel: "nightly", buildId: "20261211214655" });
+    const page = index(site({ versions: [beta, nightly] }));
+    const data = /id="yesterfox-manifest">([^<]*)<\/script>/.exec(page)?.[1] ?? "";
+    const { downloads } = JSON.parse(data);
+    expect(downloads[0].checked).toMatch(/163\.0b3.*Later betas may differ/);
+    expect(downloads.at(-1).checked).toMatch(/2026-12-11.*Newer builds may differ/);
   });
 
   it("says it is independent of Mozilla and names the commit", () => {

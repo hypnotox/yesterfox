@@ -102,7 +102,8 @@ export function inEffect<Row extends Grounds>(rows: readonly Row[], version: str
  *   `known.mayPair`) are listed as only in each capture and not compared;
  * - a difference that is exactly a known keyword rename is left out;
  * - on a wrapper (`rekeyWrapped`), a difference in a property that its row
- *   names as given by the kind of element is left out;
+ *   names as given by the kind of element is left out, unless either value
+ *   is `none`;
  * - a difference that goes away once each URL of the target in `movedUrls`
  *   is read as its URL in the reference build is left out. Give only the
  *   pairs where the target's URL is known to load what the reference
@@ -164,8 +165,10 @@ export function compareAcrossBuilds(
   const wrappers = new Set(
     target.elements.filter((element) => element.wrapper).map((element) => element.key),
   );
+  // Not where either is `none`: an element hidden, or one that clips
+  // nothing, is the stylesheets' doing, not the kind's.
   const isKind = (d: Difference) => {
-    if (!wrappers.has(d.key)) return false;
+    if (!wrappers.has(d.key) || d.a === "none" || d.b === "none") return false;
     const row = wrappedRows.find((r) => r.kindProperties.includes(d.name));
     if (row) used.wrapped.add(row);
     return row !== undefined;

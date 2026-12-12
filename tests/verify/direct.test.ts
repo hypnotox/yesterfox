@@ -4,6 +4,7 @@ import type { Known, MovedUrl, ValueRename } from "../../src/compare/across.ts";
 import type { Accepted, Added, NotRestored, Where } from "../../src/verify/accepted.ts";
 import {
   assessDirect,
+  INSIDE_WRAPPER,
   NEVER_DRAWN,
   type TargetEvidence,
   type TargetKnowledge,
@@ -453,10 +454,13 @@ describe("assessDirect", () => {
     ]);
   });
 
-  it("(s) takes what a wrapper wraps without an entry, but not what the restore changes on it", () => {
-    const inner = (minHeight: string): Elements => ({
-      "#fresh": { style: { "min-height": "4px" } },
+  it("(s) takes what a paired wrapper wraps without an entry, but not its own pseudo-elements nor what the restore changes inside", () => {
+    // The wrapper is paired with Proton's element; only what it wraps is new.
+    const wrapper = { "#fresh": { style: { "min-height": "4px" } } };
+    const inner = (minHeight: string, after = false): Elements => ({
+      ...wrapper,
       "#fresh/image:1": { parent: "#fresh", style: { "min-height": minHeight } },
+      ...(after ? { "#fresh::after": { parent: "#fresh", style: { "min-height": "0px" } } } : {}),
     });
     const asWrapper = (capture: Capture): Capture => ({
       ...capture,
@@ -464,21 +468,32 @@ describe("assessDirect", () => {
         element.key === "#fresh" ? { ...element, wrapper: true as const } : element,
       ),
     });
-    const judged = (minHeight: string) => {
-      const evidence = evidenceOf({ inTarget: inner("4px"), inRestored: inner(minHeight) });
+    const judged = (minHeight: string, after = false) => {
+      const evidence = evidenceOf({
+        inProton: wrapper,
+        inTarget: inner("4px", after),
+        inRestored: inner(minHeight, after),
+      });
       return assessDirect(
         {
           ...evidence,
           target: asWrapper(evidence.target),
           targetRestored: asWrapper(evidence.targetRestored),
         },
-        { ...KNOWLEDGE, accepted: [added(["#fresh"])] },
+        KNOWLEDGE,
         WHERE,
       );
     };
-    expect(judged("4px").problems).toEqual([]);
+    const passing = judged("4px");
+    expect(passing.problems).toEqual([]);
+    expect(passing.structure.added).toEqual([
+      { key: "#fresh/image:1", root: "#fresh/image:1", accepted: INSIDE_WRAPPER },
+    ]);
     expect(judged("0px").problems).toEqual([
       "The restore changes elements that only 162.0 has: #fresh/image:1 min-height: 4px / 0px.",
+    ]);
+    expect(judged("4px", true).problems).toEqual([
+      "162.0 with the restore has elements that Proton has not: elements only 162.0 with the restore has: #fresh::after.",
     ]);
   });
 

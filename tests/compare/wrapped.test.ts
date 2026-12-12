@@ -102,6 +102,51 @@ describe("rekeyWrapped", () => {
     expect(used).toEqual([ICON]);
   });
 
+  it("counts siblings keyed by an id as the capture does, and takes the wrapped element's hint", () => {
+    const raw = makeCapture(
+      {
+        "#a": {},
+        "#img": { parent: "#a" },
+        "#a/box:1": { parent: "#a" },
+        "#a/box:1/image:1": { parent: "#a/box:1" },
+        "#lbl": { parent: "#a" },
+        "#a/label:2": { parent: "#a" },
+        // A box keyed by an id is never a wrapper.
+        "#b": {},
+        "#idbox": { parent: "#b" },
+        "#idbox/image:1": { parent: "#idbox" },
+      },
+      {
+        version: "163.0",
+        hints: {
+          "#a": "toolbarbutton",
+          "#img": "image",
+          "#a/box:1/image:1": "image[src=chrome://x.svg]",
+          "#lbl": "label",
+          "#b": "toolbarbutton",
+          "#idbox": "box",
+        },
+      },
+    );
+    const { capture: rekeyed } = rekeyWrapped(raw, [ICON]);
+    expect(rekeyed.elements.map(({ key }) => key)).toEqual([
+      "#a",
+      "#img",
+      "#a/image:2",
+      "#a/image:2/image:1",
+      "#lbl",
+      "#a/label:2",
+      "#b",
+      "#idbox",
+      "#idbox/image:1",
+    ]);
+    const wrapper = rekeyed.elements[2];
+    expect(wrapper && rekeyed.values[wrapper.hint]).toBe("image[src=chrome://x.svg]");
+    expect(rekeyed.elements.filter((each) => each.wrapper).map((each) => each.key)).toEqual([
+      "#a/image:2",
+    ]);
+  });
+
   it("leaves out, on a wrapper only, what its kind of element gives it", () => {
     const icon = (display: string, color: string) => ({ style: { display, color } });
     const reference = makeCapture(
@@ -110,8 +155,10 @@ describe("rekeyWrapped", () => {
         "#a/image:1": { parent: "#a", ...icon("inline-flex", "red") },
         "#b": {},
         "#b/image:1": { parent: "#b", ...icon("inline-flex", "red") },
+        "#c": {},
+        "#c/image:1": { parent: "#c", ...icon("none", "red") },
       },
-      { version: "161.0", hints: { "#a": "toolbarbutton", "#b": "vbox" } },
+      { version: "161.0", hints: { "#a": "toolbarbutton", "#b": "vbox", "#c": "toolbarbutton" } },
     );
     const target = makeCapture(
       {
@@ -120,16 +167,21 @@ describe("rekeyWrapped", () => {
         "#a/box:1/image:1": { parent: "#a/box:1" },
         "#b": {},
         "#b/image:1": { parent: "#b", ...icon("flex", "red") },
+        // Proton hides it, and the restore leaves it shown.
+        "#c": {},
+        "#c/box:1": { parent: "#c", ...icon("flex", "red") },
+        "#c/box:1/image:1": { parent: "#c/box:1" },
       },
-      { version: "163.0", hints: { "#a": "toolbarbutton", "#b": "vbox" } },
+      { version: "163.0", hints: { "#a": "toolbarbutton", "#b": "vbox", "#c": "toolbarbutton" } },
     );
     const known = { values: [], properties: [], mayPair: [], wrapped: [ICON] };
     const across = compareAcrossBuilds(reference, rekeyWrapped(target, [ICON]).capture, known, []);
     expect(across.comparison.differences.map(({ key, name }) => `${key} ${name}`)).toEqual([
       "#a/image:1 color",
       "#b/image:1 display",
+      "#c/image:1 display",
     ]);
-    expect(across.comparison.elementsOnlyInB).toEqual(["#a/image:1/image:1"]);
+    expect(across.comparison.elementsOnlyInB).toEqual(["#a/image:1/image:1", "#c/image:1/image:1"]);
     expect(across.used.wrapped).toEqual([ICON]);
   });
 

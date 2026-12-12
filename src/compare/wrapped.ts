@@ -3,7 +3,7 @@
 // in the target's captures, so that it is compared with the element it
 // stands for, and what it wraps is the target's own, inside it.
 
-import type { Capture, CapturedElement } from "../capture/model.ts";
+import type { Capture } from "../capture/model.ts";
 import { type Grounds, inEffect } from "./across.ts";
 
 /** A kind of element that the target wraps in one of another kind. */
@@ -47,13 +47,27 @@ export function rekeyWrapped(
     const element = elements[index];
     return element ? (capture.values[element.hint] ?? "") : "";
   };
-  // An element's children in the light tree, in order.
+  // An element's children in its own tree, in order, as the capture numbers
+  // them: those keyed by an id count too, pseudo-elements and the children
+  // of its shadow tree do not.
+  const PSEUDO = /::(?:before|after)$/;
+  const POSITIONAL = /\/([^/>:]+):\d+$/;
   const children = new Map<number, number[]>();
   for (const [index, element] of elements.entries()) {
     const parent = elements[element.parent];
-    if (!parent || !element.key.startsWith(`${parent.key}/`)) continue;
+    if (!parent || PSEUDO.test(element.key) || element.key.startsWith(`${parent.key}>>`)) continue;
     children.set(element.parent, [...(children.get(element.parent) ?? []), index]);
   }
+  const positional = (index: number) => {
+    const element = elements[index];
+    const parent = elements[element?.parent ?? -1];
+    return (
+      element !== undefined &&
+      parent !== undefined &&
+      element.key.startsWith(`${parent.key}/`) &&
+      POSITIONAL.test(element.key)
+    );
+  };
   const standsIn = (index: number, chain: string) => {
     let at = elements[index]?.parent ?? -1;
     for (const tag of chain.split(" ").reverse()) {
@@ -68,12 +82,13 @@ export function rekeyWrapped(
   const parentsWrapped = new Set<number>();
   for (const index of elements.keys()) {
     const parent = elements[index]?.parent ?? -1;
-    if (parentsWrapped.has(parent)) continue;
+    if (parentsWrapped.has(parent) || !positional(index)) continue;
+    const inside = children.get(index) ?? [];
     const row = inForce.find(
       (each) =>
         tagOf(hintOf(index)) === each.target &&
-        (children.get(index) ?? []).length === 1 &&
-        tagOf(hintOf(children.get(index)?.[0] ?? -1)) === each.reference &&
+        inside.length === 1 &&
+        tagOf(hintOf(inside[0] ?? -1)) === each.reference &&
         each.parents.some((chain) => standsIn(index, chain)),
     );
     if (!row) continue;
@@ -82,20 +97,17 @@ export function rekeyWrapped(
   }
   if (wrapperRow.size === 0) return { capture, used: [] };
 
-  // The new last step of each element whose siblings include a wrapper.
+  // The new last step of each element whose siblings include a wrapper,
+  // counting every sibling by its tag, the wrapper by the wrapped one's.
   const stepOf = new Map<number, string>();
   for (const siblings of children.values()) {
-    const wrappers = siblings.filter((index) => wrapperRow.has(index));
-    if (wrappers.length === 0) continue;
+    if (!siblings.some((index) => wrapperRow.has(index))) continue;
     const seen = new Map<string, number>();
     for (const index of siblings) {
-      const element = elements[index] as CapturedElement;
-      const step = /\/([^/>:]+):(\d+)$/.exec(element.key);
-      if (!step) continue;
-      const tag = wrapperRow.get(index)?.reference ?? step[1];
-      const count = (seen.get(tag as string) ?? 0) + 1;
-      seen.set(tag as string, count);
-      stepOf.set(index, `/${tag}:${count}`);
+      const tag = wrapperRow.get(index)?.reference ?? tagOf(hintOf(index));
+      const count = (seen.get(tag) ?? 0) + 1;
+      seen.set(tag, count);
+      if (positional(index)) stepOf.set(index, `/${tag}:${count}`);
     }
   }
 
@@ -120,9 +132,9 @@ export function rekeyWrapped(
     }
     keys.push(key);
     const row = wrapperRow.get(index);
-    const hint = row
-      ? valueIndex(row.reference + hintOf(index).slice(row.target.length))
-      : element.hint;
+    // The wrapped element holds what told the reference build's element
+    // apart, such as its `src`, so the wrapper takes its hint.
+    const hint = row ? valueIndex(hintOf(children.get(index)?.[0] ?? -1)) : element.hint;
     return row ? { ...element, key, hint, wrapper: true as const } : { ...element, key, hint };
   });
   return {

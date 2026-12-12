@@ -485,7 +485,11 @@ export async function capturePartBatches(
  * The answers asked of a captured window, keyed as `asCompared` keys its
  * elements where `asBuild` keyed them otherwise than the capture did.
  */
-function rekeyAnswers(answers: JoinedAnswers, raw: Capture, asCompared: Capture): JoinedAnswers {
+export function rekeyAnswers(
+  answers: JoinedAnswers,
+  raw: Capture,
+  asCompared: Capture,
+): JoinedAnswers {
   if (raw === asCompared) return answers;
   const keyOf = new Map(
     raw.elements.map((element, index) => [

@@ -115,6 +115,25 @@ describe("staleRenames", () => {
     expect(problems).toEqual([expect.stringContaining("#a/div:1")]);
   });
 
+  it("names a wrapped row that keyed no element and left nothing out", () => {
+    const wrapped = {
+      reference: "image",
+      target: "box",
+      parents: ["toolbarbutton"],
+      kindProperties: [],
+      versions: ["162.0"],
+      reason: "test",
+      evidence: "test",
+    };
+    const withWrapped = { ...known, mayPair: [], wrapped: [wrapped] };
+    expect(staleRenames(withWrapped, "162.0", [{ ...nothing, values: [RENAME] }])).toEqual([
+      "The box that wraps an image under toolbarbutton keyed no element.",
+    ]);
+    expect(
+      staleRenames(withWrapped, "162.0", [{ ...nothing, values: [RENAME], wrapped: [wrapped] }]),
+    ).toEqual([]);
+  });
+
   it("finds nothing stale when every row was used", () => {
     const used = [
       { ...nothing, values: [RENAME] },

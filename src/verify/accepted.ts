@@ -618,7 +618,30 @@ export const ACCEPTED: readonly Accepted[] = [
   },
   {
     kind: "gone",
-    keys: ["#fxa-avatar-image", "#fxa-toolbar-menu-button/stack:1/hbox:1"],
+    keys: [
+      "#fxa-avatar-image",
+      "#fxa-toolbar-menu-button/stack:1/hbox:1",
+      "#fxa-toolbar-menu-button/stack:1/label:1",
+    ],
+    systems: EVERY_SYSTEM,
+    versions: ["163.0"],
+    what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
+    reason: ACCOUNT_BUTTON_163,
+    evidence: `${in163("structure-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
+  },
+  {
+    kind: "added",
+    keys: ["#fxa-toolbar-menu-button/stack:1/label:2"],
+    // The badge, which follows the hidden label in 163's stack, has Proton's
+    // colours and corners with the restore.
+    restores: [
+      "background-color",
+      "fill",
+      "border-bottom-left-radius",
+      "border-bottom-right-radius",
+      "border-top-left-radius",
+      "border-top-right-radius",
+    ],
     systems: EVERY_SYSTEM,
     versions: ["163.0"],
     what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",

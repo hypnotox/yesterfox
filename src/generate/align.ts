@@ -14,6 +14,7 @@
 
 import { subjectKey } from "./areas.ts";
 import { type Declared, readDeclarations, reduceWrappers } from "./declarations.ts";
+import type { Subject } from "./selectors.ts";
 import { type SheetOccurrence, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 
 /** What a declaration that the target applies is to the restore. */
@@ -85,7 +86,10 @@ export interface Alignment {
   readonly undo: readonly Declared[];
   /** The target's declarations standing as base. */
   readonly base: readonly Declared[];
-  /** Every declaration the target applies, in its order. */
+  /**
+   * Every declaration the target applies, in its order. One whose subjects
+   * stand apart is split into copies, each with some of its subjects.
+   */
   readonly applied: readonly Declared[];
   /** The standing of every declaration in `proton` and `applied`. */
   readonly standing: ReadonlyMap<Declared, Standing>;
@@ -168,36 +172,59 @@ export function alignBuilds(
     proton.filter((each) => each.prop.startsWith("--")).map((each) => each.prop),
   );
 
+  const standing = new Map<Declared, Standing>();
+  // Sorts a declaration, split by subject where its subjects stand apart: a
+  // copy with the subjects `ours` holds of gets `yes`, the rest `no`.
+  const sortSplit = (
+    each: Declared,
+    ours: (subject: Subject) => boolean,
+    yes: TargetStanding,
+    no: TargetStanding,
+  ): Declared[] => {
+    const mine = each.subjects.filter(ours);
+    const theirs = each.subjects.filter((subject) => !ours(subject));
+    if (theirs.length === 0 || mine.length === 0) {
+      standing.set(each, mine.length > 0 || each.subjects.length === 0 ? yes : no);
+      return [each];
+    }
+    const copies = [
+      { ...each, subjects: mine },
+      { ...each, subjects: theirs, inexpressible: [] },
+    ];
+    standing.set(copies[0] as Declared, yes);
+    standing.set(copies[1] as Declared, no);
+    return copies;
+  };
+
   // A declaration of the target's own whose rule is about elements Proton has
   // and others it lacks is split: undone on the first, left be on the others.
-  const standing = new Map<Declared, Standing>();
-  const applied: Declared[] = [];
-  const splitOff = new Set<Declared>();
-  for (const each of sideNova) {
-    const sorted = standingOf(each);
-    const theirs =
-      sorted === "unmarked" ? each.subjects.filter(({ base }) => !inProton(each, base)) : [];
-    if (theirs.length === 0) {
-      standing.set(each, sorted);
-      applied.push(each);
-      continue;
+  const sorted = sideNova.flatMap((each) => {
+    const standingOfEach = standingOf(each);
+    if (standingOfEach !== "unmarked") {
+      standing.set(each, standingOfEach);
+      return [each];
     }
-    const ours = { ...each, subjects: each.subjects.filter(({ base }) => inProton(each, base)) };
-    const left = { ...each, subjects: theirs, inexpressible: [] };
-    standing.set(ours, "unmarked");
-    standing.set(left, "base");
-    splitOff.add(left);
-    applied.push(ours, left);
+    return sortSplit(each, ({ base }) => inProton(each, base), "unmarked", "base");
+  });
+  // A pseudo-element's own declarations stand beside what Nova does with it:
+  // on each subject of the rule that a declaration undone there has.
+  const undoneAt = new Map<string, Set<string>>();
+  for (const each of sorted) {
+    if (!isUndone(standing.get(each))) continue;
+    const at = undoneAt.get(ruleOf(each)) ?? new Set<string>();
+    undoneAt.set(ruleOf(each), at);
+    for (const { base, tail } of each.subjects) at.add(base + tail);
   }
-  // A pseudo-element's own declarations stand beside what Nova does with it,
-  // but not on the elements Proton lacks that a split left be.
-  const undoneAt = new Set(
-    applied.filter((each) => isUndone(standing.get(each))).map((each) => ruleOf(each)),
-  );
-  for (const each of applied) {
-    const beside = onPseudoElement(each) && undoneAt.has(ruleOf(each)) && !splitOff.has(each);
-    if (standing.get(each) === "base" && beside) standing.set(each, "pseudoBeside");
-  }
+  const applied = sorted.flatMap((each) => {
+    const at = undoneAt.get(ruleOf(each));
+    if (standing.get(each) !== "base" || !onPseudoElement(each) || !at) return [each];
+    if (each.subjects.length === 0) {
+      standing.set(each, "pseudoBeside");
+      return [each];
+    }
+    standing.delete(each);
+    return sortSplit(each, ({ base, tail }) => at.has(base + tail), "pseudoBeside", "base");
+  });
   const undo = applied.filter((each) => isUndone(standing.get(each)));
   const base = applied.filter((each) => standing.get(each) === "base");
   for (const each of proton) {

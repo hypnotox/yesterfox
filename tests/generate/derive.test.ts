@@ -106,7 +106,9 @@ describe("deriveRestore", () => {
   it("asks about the subjects of the target's own declarations, and undoes those Proton's window has", () => {
     const target: SheetSpec = {
       document: ["a.css"],
-      texts: { "a.css": `${TARGET.texts["a.css"]} #bar { width: 3px; } .fresh { width: 1px; }` },
+      texts: {
+        "a.css": `${TARGET.texts["a.css"]} #bar { width: 3px; } .fresh { width: 1px; } #bar::part(x) { width: 2px; }`,
+      },
     };
     const tree = JSON.stringify("document");
     expect(unmarkedSubjects(probeFor(REFERENCE, target))).toEqual([
@@ -119,7 +121,12 @@ describe("deriveRestore", () => {
     expect(css).not.toContain(".fresh& {\n  width: revert !important;");
     expect(report.alignment).toMatchObject({
       undone: { unmarked: [{ selector: "#bar", declaration: "width: 3px" }] },
-      base: [{ selector: ".fresh", declaration: "width: 1px" }],
+      base: [
+        { selector: ".fresh", declaration: "width: 1px" },
+        { selector: "#bar::part(x)", declaration: "width: 2px" },
+      ],
+      // No user stylesheet can name a part, so the baseline cannot reach it.
+      unreachable: [{ selector: "#bar::part(x)", declaration: "width: 2px" }],
     });
   });
 

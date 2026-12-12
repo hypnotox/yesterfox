@@ -70,6 +70,12 @@ export interface AlignmentReport {
   >;
   /** The target's own declarations, left be unless undoing takes them (the fill). */
   readonly base: readonly Described[];
+  /**
+   * Of `base`, those whose every selector a user stylesheet cannot name, such
+   * as `::part()` or a shadow tree's own rules: the 161 baseline cannot tell
+   * whether they are about Proton's elements, nor undo them.
+   */
+  readonly unreachable: readonly Described[];
   /** Proton's declarations that the target lacks and that are stated again, by why. */
   readonly protonLost: Readonly<Record<"protonOnly161" | "baseDrift", readonly Described[]>>;
   /** URLs of the reference build's icons, to the URLs by which the target has them. */
@@ -330,6 +336,9 @@ function reportAlignment(
       pseudoBeside: list("pseudoBeside"),
     },
     base: list("base"),
+    unreachable: builds.alignment.base
+      .filter((each) => each.subjects.length === 0)
+      .map((each) => describe(each)),
     protonLost: { protonOnly161: list("protonOnly161"), baseDrift: list("baseDrift") },
     urlAliases: Object.fromEntries(aliases),
     kinds: {

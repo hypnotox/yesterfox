@@ -155,6 +155,38 @@ describe("alignBuilds", () => {
     ]);
   });
 
+  it("decides a pseudo-element's own declarations element by element after a split", () => {
+    const target = build({
+      "a.css": `.old::after, .new::after { content: ""; --own: 1px; }
+        .old::before, .new::before { content: ""; }
+        @media ${NOVA} { .old::before, .new::before { outline-offset: 2px; } }
+        .gone::after, .new2::after { content: ""; }
+        @media ${NOVA} { .gone::after, .new2::after { outline: none; } }`,
+    });
+    const tree = JSON.stringify("document");
+    const protonHas = new Set([".old"].map((base) => `${tree}\n${base}`));
+    const { standing, undo } = alignBuilds(build({ "a.css": "" }), target, new Map(), protonHas);
+    const bases = (standingOf: Standing) =>
+      [...standing]
+        .filter(([, each]) => each === standingOf)
+        .map(([each]) => `${each.subjects.map((subject) => subject.base).join(", ")} ${each.prop}`);
+    // Content is undone on .old alone, and the new token beside it there; on
+    // .new both stay. A Nova block on every subject takes the rule's content
+    // with it on each, .new included.
+    expect(bases("unmarked")).toEqual([".old content", ".old content"]);
+    expect(bases("pseudoBeside")).toEqual([".old --own", ".new content", ".gone, .new2 content"]);
+    expect(bases("base")).toEqual([".new content", ".new --own"]);
+    expect(undo.map((each) => each.prop)).toEqual([
+      "content",
+      "--own",
+      "content",
+      "content",
+      "outline-offset",
+      "content",
+      "outline",
+    ]);
+  });
+
   it("pairs a declaration that moved to another sheet, and one sheet's pair imported by the pref", () => {
     const reference = build({
       "view-proton.css": `@media not ${NOVA} { .row { color: red; } }`,

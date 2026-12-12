@@ -369,7 +369,7 @@ export async function locateSubjects(
  * with its plain pseudo-classes or also its attributes and functions taken
  * out, matches an element in the document or a shadow tree, so that an
  * element Proton has counts in a state that no scene shows. Throws if a
- * browser is not the pinned build with Nova off.
+ * browser is not the pinned build with Nova off, or if none is there.
  */
 export async function findInProton(
   binary: string,
@@ -394,7 +394,7 @@ export async function findInProton(
       ),
     ),
   );
-  return subjects
+  const found = subjects
     .filter((_, index) =>
       answers.some((scene) =>
         (scene.found[index] ?? []).some(
@@ -403,6 +403,12 @@ export async function findInProton(
       ),
     )
     .map((subject) => subjectKey(subject.tree, subject.base));
+  // Proton's window has the root and most of what a target restyles, so
+  // finding none of it means the question failed, not that nothing is there.
+  if (subjects.length > 0 && found.length === 0) {
+    throw new Error(`Proton's window has none of the ${subjects.length} subjects asked about.`);
+  }
+  return found;
 }
 
 /** How `placeSubjects` places what it cannot or need not place where it was found. */

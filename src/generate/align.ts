@@ -12,7 +12,9 @@
 // declaration that moved to another sheet is still the same, and a URL in a
 // value that the target has under another name is read as the target's.
 
+import { subjectKey } from "./areas.ts";
 import { type Declared, readDeclarations, reduceWrappers } from "./declarations.ts";
+import type { Subject } from "./selectors.ts";
 import { type SheetOccurrence, type SheetProbe, sheetOccurrences } from "./sheets.ts";
 
 /** What a declaration that the target applies is to the restore. */
@@ -33,8 +35,33 @@ export type TargetStanding =
    * rule for it are one thing; undone, so that what Nova draws with it goes.
    */
   | "pseudoBeside"
-  /** Anything else of the target's own: left be, and stated again where undoing knocks it out. */
+  /**
+   * It has no twin and holds either way, and it is about what Proton's
+   * window has: an element the reference build's window holds or, for a
+   * token, one that Proton declares too. 161 is the baseline (the owner's,
+   * 2026-12-12): whatever the target has there that 161 has not goes, marked
+   * as Nova's or not, as Firefox stops marking Nova's rules once the pref is
+   * gone. Undone.
+   */
+  | "unmarked"
+  /**
+   * Anything else of the target's own, about what only the target has, such
+   * as a new element or a new token: left be, and stated again where undoing
+   * knocks it out.
+   */
   | "base";
+
+/**
+ * Declarations of the target's own about what Proton's window has that do
+ * what 161 does by script, with an inline style, and that undoing would take
+ * from both builds, since a user stylesheet's `revert !important` also beats
+ * the inline style: left be, as `base`. By selector as read and property.
+ */
+export const SCRIPTED_IN_161: readonly { readonly selector: string; readonly prop: string }[] = [
+  // 161's `#updatePanelPadding` in SidebarState.sys.mjs sets the open box's
+  // padding to `var(--space-small)`; 162.0's sidebar.css:37-39 does it instead.
+  { selector: "#sidebar-container[hidden] ~ #sidebar-box", prop: "padding-inline-start" },
+];
 
 /** What a declaration of Proton's is to the restore. */
 export type ProtonStanding =
@@ -55,11 +82,14 @@ export function isProtonLost(standing: Standing): boolean {
 export interface Alignment {
   /** Every declaration of Proton's, in the reference build's order, with its URLs as the target names them. */
   readonly proton: readonly Declared[];
-  /** The target's declarations to undo: those standing as novaBlock, movedOut, or pseudoBeside. */
+  /** The target's declarations to undo: those standing as novaBlock, movedOut, unmarked, or pseudoBeside. */
   readonly undo: readonly Declared[];
   /** The target's declarations standing as base. */
   readonly base: readonly Declared[];
-  /** Every declaration the target applies, in its order. */
+  /**
+   * Every declaration the target applies, in its order. One whose subjects
+   * stand apart is split into copies, each with some of its subjects.
+   */
   readonly applied: readonly Declared[];
   /** The standing of every declaration in `proton` and `applied`. */
   readonly standing: ReadonlyMap<Declared, Standing>;
@@ -86,12 +116,13 @@ export interface Builds {
 
 /**
  * Reads the stylesheets of both builds, each with its own properties, and
- * lines them up. `urlAliases` as for `alignBuilds`.
+ * lines them up. `urlAliases` and `protonHas` as for `alignBuilds`.
  */
 export function readBuilds(
   reference: SheetProbe,
   target: SheetProbe,
   urlAliases: ReadonlyMap<string, string>,
+  protonHas: ReadonlySet<string>,
 ): Builds {
   const read = (probe: SheetProbe) => {
     const occurrences = sheetOccurrences(probe);
@@ -103,7 +134,7 @@ export function readBuilds(
   return {
     reference: ofReference,
     target: ofTarget,
-    alignment: alignBuilds(ofReference.declared, ofTarget.declared, urlAliases),
+    alignment: alignBuilds(ofReference.declared, ofTarget.declared, urlAliases, protonHas),
     layers: [...new Set([...ofTarget.layers, ...ofReference.layers])],
   };
 }
@@ -112,18 +143,21 @@ export function readBuilds(
  * Aligns the declarations of the reference build with those of the target,
  * each as `readDeclarations` reads them with that build's own properties.
  * `urlAliases` maps a URL of the reference build to the one by which the
- * target has the same file.
+ * target has the same file. `protonHas` holds, by `subjectKey`, the subjects
+ * of the target's declarations that the reference build's window was found
+ * to have (`findInProton`); none if left out.
  */
 export function alignBuilds(
   reference: readonly Declared[],
   target: readonly Declared[],
   urlAliases: ReadonlyMap<string, string>,
+  protonHas: ReadonlySet<string> = new Set(),
 ): Alignment {
   const proton = reference
     .filter((each) => each.sides.proton)
     .map((each) => ({ ...each, value: aliasUrls(each.value, urlAliases) }));
-  const applied = target.filter((each) => each.sides.nova);
-  const twinOf = pairTwins(proton, applied);
+  const sideNova = target.filter((each) => each.sides.nova);
+  const twinOf = pairTwins(proton, sideNova);
 
   // The reference build's Nova side tells a declaration that Nova moved out
   // of its blocks from one the target simply has.
@@ -133,17 +167,64 @@ export function alignBuilds(
       .map((each) => placeOf(each, true, aliasUrls(each.value, urlAliases))),
   );
 
-  const standing = new Map<Declared, Standing>();
-  for (const each of applied) standing.set(each, standingOf(each));
-  // A pseudo-element's own declarations stand beside what Nova does with it.
-  const undoneAt = new Set(
-    applied.filter((each) => isUndone(standing.get(each))).map((each) => ruleOf(each)),
+  // The tokens Proton declares, which a target's own declaration of one changes.
+  const protonTokens = new Set(
+    proton.filter((each) => each.prop.startsWith("--")).map((each) => each.prop),
   );
-  for (const each of applied) {
-    if (standing.get(each) === "base" && onPseudoElement(each) && undoneAt.has(ruleOf(each))) {
-      standing.set(each, "pseudoBeside");
+
+  const standing = new Map<Declared, Standing>();
+  // Sorts a declaration, split by subject where its subjects stand apart: a
+  // copy with the subjects `ours` holds of gets `yes`, the rest `no`.
+  const sortSplit = (
+    each: Declared,
+    ours: (subject: Subject) => boolean,
+    yes: TargetStanding,
+    no: TargetStanding,
+  ): Declared[] => {
+    const mine = each.subjects.filter(ours);
+    const theirs = each.subjects.filter((subject) => !ours(subject));
+    if (theirs.length === 0 || mine.length === 0) {
+      standing.set(each, mine.length > 0 || each.subjects.length === 0 ? yes : no);
+      return [each];
     }
+    const copies = [
+      { ...each, subjects: mine },
+      { ...each, subjects: theirs, inexpressible: [] },
+    ];
+    standing.set(copies[0] as Declared, yes);
+    standing.set(copies[1] as Declared, no);
+    return copies;
+  };
+
+  // A declaration of the target's own whose rule is about elements Proton has
+  // and others it lacks is split: undone on the first, left be on the others.
+  const sorted = sideNova.flatMap((each) => {
+    const standingOfEach = standingOf(each);
+    if (standingOfEach !== "unmarked") {
+      standing.set(each, standingOfEach);
+      return [each];
+    }
+    return sortSplit(each, ({ base }) => inProton(each, base), "unmarked", "base");
+  });
+  // A pseudo-element's own declarations stand beside what Nova does with it:
+  // on each subject of the rule that a declaration undone there has.
+  const undoneAt = new Map<string, Set<string>>();
+  for (const each of sorted) {
+    if (!isUndone(standing.get(each))) continue;
+    const at = undoneAt.get(ruleOf(each)) ?? new Set<string>();
+    undoneAt.set(ruleOf(each), at);
+    for (const { base, tail } of each.subjects) at.add(base + tail);
   }
+  const applied = sorted.flatMap((each) => {
+    const at = undoneAt.get(ruleOf(each));
+    if (standing.get(each) !== "base" || !onPseudoElement(each) || !at) return [each];
+    if (each.subjects.length === 0) {
+      standing.set(each, "pseudoBeside");
+      return [each];
+    }
+    standing.delete(each);
+    return sortSplit(each, ({ base, tail }) => at.has(base + tail), "pseudoBeside", "base");
+  });
   const undo = applied.filter((each) => isUndone(standing.get(each)));
   const base = applied.filter((each) => standing.get(each) === "base");
   for (const each of proton) {
@@ -156,7 +237,23 @@ export function alignBuilds(
     if (twinOf.has(each)) return "kept";
     if (each.sides.depends) return "novaBlock";
     if (novaOnlyAt.has(placeOf(each, true, each.value))) return "movedOut";
+    if (aboutProtons(each) && !scriptedIn161(each)) return "unmarked";
     return "base";
+  }
+
+  function aboutProtons(each: Declared): boolean {
+    if (each.prop.startsWith("--") && !protonTokens.has(each.prop)) return false;
+    return each.subjects.some(({ base }) => inProton(each, base));
+  }
+
+  function scriptedIn161(each: Declared): boolean {
+    return SCRIPTED_IN_161.some(
+      ({ selector, prop }) => each.selector === selector && each.prop === prop,
+    );
+  }
+
+  function inProton(each: Declared, base: string): boolean {
+    return protonHas.has(subjectKey(each.occurrence.tree, base));
   }
 }
 
@@ -240,7 +337,10 @@ function ruleOf(each: Declared): string {
 }
 
 const isUndone = (standing: Standing | undefined) =>
-  standing === "novaBlock" || standing === "movedOut" || standing === "pseudoBeside";
+  standing === "novaBlock" ||
+  standing === "movedOut" ||
+  standing === "unmarked" ||
+  standing === "pseudoBeside";
 
 /** Whether every element the declaration is about is a `::before` or an `::after`. */
 const onPseudoElement = ({ subjects }: Declared) =>

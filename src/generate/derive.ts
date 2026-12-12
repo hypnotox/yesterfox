@@ -48,6 +48,12 @@ export interface TargetProbe {
 /** Everything the restore for a target is derived from. */
 export interface RestoreProbe extends ReferenceProbe {
   readonly target: TargetProbe;
+  /**
+   * Of the subjects of the target's own declarations (`unmarkedSubjects`),
+   * by `subjectKey`, those that the reference build's window has with Proton
+   * showing (`findInProton`), whose declarations are undone.
+   */
+  readonly protonHas: readonly string[];
 }
 
 /** How the target's declarations line up with Proton's, for a reader of `derivation.json`. */
@@ -60,7 +66,7 @@ export interface AlignmentReport {
   };
   /** The target's declarations that are undone, by why. */
   readonly undone: Readonly<
-    Record<"novaBlock" | "movedOut" | "pseudoBeside", readonly Described[]>
+    Record<"novaBlock" | "movedOut" | "unmarked" | "pseudoBeside", readonly Described[]>
   >;
   /** The target's own declarations, left be unless undoing takes them (the fill). */
   readonly base: readonly Described[];
@@ -131,7 +137,7 @@ function readProbe(probe: RestoreProbe): {
     );
   }
   const aliases = urlAliases(target.icons.located, target.sheets.texts);
-  const builds = readBuilds(probe, target.sheets, aliases);
+  const builds = readBuilds(probe, target.sheets, aliases, new Set(probe.protonHas));
   const longhandsDiffering = differingLonghands(probe.longhands, target.sheets.longhands);
   return {
     aliases,
@@ -147,6 +153,22 @@ function readProbe(probe: RestoreProbe): {
       longhandsDiffering,
     },
   };
+}
+
+/**
+ * The subjects of the target's declarations that have no twin in Proton and
+ * are not marked as Nova's, once each: what to ask the reference build's
+ * window about (`findInProton`), so that what the target has of its own on
+ * what Proton had is undone. A probe without `protonHas` will do.
+ */
+export function unmarkedSubjects(probe: Omit<RestoreProbe, "protonHas">): PropertySubject[] {
+  const { builds } = readProbe({ ...probe, protonHas: [] });
+  const subjects = new Map<string, PropertySubject>();
+  for (const each of builds.alignment.base) {
+    const { tree } = each.occurrence;
+    for (const { base } of each.subjects) subjects.set(subjectKey(tree, base), { tree, base });
+  }
+  return [...subjects.values()];
 }
 
 /** A subject of the property part's rules: a base selector in the tree whose rules name it. */
@@ -304,6 +326,7 @@ function reportAlignment(
     undone: {
       novaBlock: list("novaBlock"),
       movedOut: list("movedOut"),
+      unmarked: list("unmarked"),
       pseudoBeside: list("pseudoBeside"),
     },
     base: list("base"),

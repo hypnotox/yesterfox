@@ -47,6 +47,61 @@ describe("alignBuilds", () => {
     expect(base).toEqual([]);
   });
 
+  it("undoes what the target has of its own on what Proton's window has, marked as Nova's or not", () => {
+    const reference = build({
+      "a.css": `:root { --gap: 4px; }
+        .old { padding-block-end: 2px; }`,
+    });
+    const target = build({
+      "a.css": `:root { --gap: 6px; --new-gap: 6px; }
+        .old { padding-inline-start: 0; }
+        .new { padding: 3px; }
+        .old::before { content: ""; }
+        .old, .new { color: red; }`,
+    });
+    // Proton's window has .old, and so its ::before, and the root, not .new.
+    // The root's new token stays, since Proton has none of that name for it
+    // to change, and a rule about both elements is undone on .old alone.
+    const tree = JSON.stringify("document");
+    const protonHas = new Set([":root", ".old"].map((base) => `${tree}\n${base}`));
+    const { standing, undo, base } = alignBuilds(reference, target, new Map(), protonHas);
+    expect(byStanding(standing)).toEqual({
+      unmarked: [
+        ":root --gap: 6px",
+        ".old padding-inline-start: 0",
+        '.old::before content: ""',
+        ".old, .new color: red",
+      ],
+      base: [":root --new-gap: 6px", ".new padding: 3px", ".old, .new color: red"],
+      baseDrift: [":root --gap: 4px", ".old padding-block-end: 2px"],
+    });
+    const bases = (all: readonly Declared[]) =>
+      all.map((each) => each.subjects.map((subject) => subject.base).join(", "));
+    expect(undo.map((each) => each.prop)).toEqual([
+      "--gap",
+      "padding-inline-start",
+      "content",
+      "color",
+    ]);
+    expect(bases(undo)).toEqual([":root", ".old", ".old", ".old"]);
+    expect(bases(base)).toEqual([":root", ".new", ".new"]);
+    // Without knowing Proton's window, everything of the target's own is base.
+    expect(alignBuilds(reference, target, new Map()).undo).toEqual([]);
+  });
+
+  it("leaves be a declaration of the target's own that does what 161 does by script", () => {
+    const target = build({
+      "a.css": `#sidebar-container[hidden] ~ #sidebar-box { padding-inline-start: 8px; color: red; }`,
+    });
+    const tree = JSON.stringify("document");
+    const protonHas = new Set([`${tree}\n#sidebar-container[hidden] ~ #sidebar-box`]);
+    const { standing } = alignBuilds(build({ "a.css": "" }), target, new Map(), protonHas);
+    expect(byStanding(standing)).toEqual({
+      unmarked: ["#sidebar-container[hidden] ~ #sidebar-box color: red"],
+      base: ["#sidebar-container[hidden] ~ #sidebar-box padding-inline-start: 8px"],
+    });
+  });
+
   it("tells a declaration Nova moved out of its block from the target's own", () => {
     const reference = build({
       "a.css": `.a { color: blue; }

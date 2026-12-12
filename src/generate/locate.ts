@@ -362,6 +362,49 @@ export async function locateSubjects(
   return { subjects, scenes: Object.fromEntries(answers) };
 }
 
+/**
+ * Of `subjects`, by `subjectKey`, those that the reference build's window
+ * has with Proton showing, in any scene of `SCENES`: one browser for each,
+ * all at once. A subject counts as there if its selector, or the selector
+ * with its plain pseudo-classes or also its attributes and functions taken
+ * out, matches an element in the document or a shadow tree, so that an
+ * element Proton has counts in a state that no scene shows. Throws if a
+ * browser is not the pinned build with Nova off.
+ */
+export async function findInProton(
+  binary: string,
+  platform: Platform,
+  pin: BuildPin,
+  subjects: readonly Subject[],
+): Promise<string[]> {
+  // The selector as written, then the looser forms; not the last compound
+  // alone, which names a kind of element rather than an element Proton had.
+  const lists = subjects.map((subject) => candidates(subject.base).slice(0, 3));
+  const answers = await allEnded(
+    Object.values(SCENES).map((scene) =>
+      withBrowser(
+        binary,
+        platform,
+        { nova: false, density: "normal", scheme: "light", ...(scene ? { scene } : {}) },
+        async (client: MarionetteClient) => {
+          await expectBuild(client, pin, false);
+          // No areas and nothing apart: only whether a form matches counts.
+          return client.executeScript(locateIn, [lists, [], ":not(*)", CUSTOMIZATION_TARGET, []]);
+        },
+      ),
+    ),
+  );
+  return subjects
+    .filter((_, index) =>
+      answers.some((scene) =>
+        (scene.found[index] ?? []).some(
+          (hit) => hit !== null && hit.document.length + hit.shadow.length > 0,
+        ),
+      ),
+    )
+    .map((subject) => subjectKey(subject.tree, subject.base));
+}
+
 /** How `placeSubjects` places what it cannot or need not place where it was found. */
 export interface PlaceOptions {
   /**

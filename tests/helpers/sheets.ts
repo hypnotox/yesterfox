@@ -51,6 +51,8 @@ export function buildsOf(
   options: {
     longhands?: SheetProbe["longhands"];
     urlAliases?: ReadonlyMap<string, string>;
+    /** By `subjectKey`, the subjects of the target's own declarations that Proton's window has. */
+    protonHas?: ReadonlySet<string>;
   } = {},
 ): Builds {
   const facts = { longhands: options.longhands ?? {} };
@@ -58,6 +60,7 @@ export function buildsOf(
     probeOf(reference, facts),
     probeOf(target, facts),
     options.urlAliases ?? new Map(),
+    options.protonHas ?? new Set(),
   );
 }
 

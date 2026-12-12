@@ -39,11 +39,13 @@ import {
   probeBuild,
   probeTarget,
   propertySubjects,
+  unmarkedSubjects,
 } from "./generate/derive.ts";
 import { deriveIconRestore, nameOf, withTargetUrls } from "./generate/icons.ts";
 import {
   checkDeadPremise,
   checkRoots,
+  findInProton,
   locateSubjects,
   placeSubjects,
   rootCounts,
@@ -132,9 +134,16 @@ recordBrowsersIn(join(targetDir, "browsers.json"));
 // refuses, as deriveRestore(probe).
 const reference = await probeBuild(binary, platform, pin);
 await writeFile(join(targetDir, "probe.json"), JSON.stringify(reference));
-const probe = {
+const probedTarget = {
   ...reference,
   target: await probeTarget(targetBinary, platform, targetPin, reference),
+};
+await writeFile(join(targetDir, "probe.json"), JSON.stringify(probedTarget));
+// 161 is the baseline: what of the target's own is about what Proton's window
+// has is undone (docs/decisions/later-targets.md).
+const probe = {
+  ...probedTarget,
+  protonHas: await findInProton(binary, platform, pin, unmarkedSubjects(probedTarget)),
 };
 await writeFile(join(targetDir, "probe.json"), JSON.stringify(probe));
 const targetIcons = probe.target.icons;

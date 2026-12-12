@@ -13,6 +13,7 @@ import {
   deriveRestore,
   propertySubjects,
   type RestoreProbe,
+  unmarkedSubjects,
 } from "../../src/generate/derive.ts";
 import type { SheetProbe, Tree } from "../../src/generate/sheets.ts";
 import { AREA_IDS, CHROME_PARTS } from "../../src/restore/choices.ts";
@@ -40,8 +41,10 @@ function probeFor(
   reference: SheetSpec,
   target: SheetSpec,
   facts: { reference?: Partial<SheetProbe>; target?: Partial<SheetProbe> } = {},
+  protonHas: readonly string[] = [],
 ): RestoreProbe {
   return {
+    protonHas,
     ...probeOf(reference, { longhands: LONGHANDS, elementKinds: ["hbox"], ...facts.reference }),
     version: "161.0",
     icons: [],
@@ -97,6 +100,26 @@ describe("deriveRestore", () => {
       },
       urlAliases: { [MOVED]: MOVED_TO },
       longhandsDiffering: [],
+    });
+  });
+
+  it("asks about the subjects of the target's own declarations, and undoes those Proton's window has", () => {
+    const target: SheetSpec = {
+      document: ["a.css"],
+      texts: { "a.css": `${TARGET.texts["a.css"]} #bar { width: 3px; } .fresh { width: 1px; }` },
+    };
+    const tree = JSON.stringify("document");
+    expect(unmarkedSubjects(probeFor(REFERENCE, target))).toEqual([
+      { tree: "document", base: "#bar" },
+      { tree: "document", base: ".fresh" },
+    ]);
+    const { sheets, report } = deriveRestore(probeFor(REFERENCE, target, {}, [`${tree}\n#bar`]));
+    const css = sheets.chrome.map((part) => part.css).join("\n");
+    expect(css).toContain("#bar& {\n  width: revert !important;");
+    expect(css).not.toContain(".fresh& {\n  width: revert !important;");
+    expect(report.alignment).toMatchObject({
+      undone: { unmarked: [{ selector: "#bar", declaration: "width: 3px" }] },
+      base: [{ selector: ".fresh", declaration: "width: 1px" }],
     });
   });
 

@@ -1,10 +1,12 @@
-// What the site is built from: each system's report artifact of one run of
-// the Reference workflow, as `gh run download` and `actions/download-artifact`
-// write them, one folder per artifact holding `reference/` and `restore/`.
+// What the site is built from: the report artifacts of one run of the
+// Reference workflow, as `gh run download` and `actions/download-artifact`
+// write them, one folder per artifact holding `reference/`, the instrument
+// check's reports, or `restore/`, the restore check's of one or more targets,
+// or both.
 //
 // A Firefox version is offered only where the restore check judged its
-// restore on it: `restore/target-<version>/summary.json`, with its `version`,
-// `buildId`, no problems, and in `parts` the files of the restore in parts
+// restore on it: `restore/target-<version>/summary.json`, with its system,
+// `version`, `channel`, `build`, `buildId`, no problems, and in `parts` the files of the restore in parts
 // and every `userChrome.css` made of them that it judged
 // (docs/decisions/selectable-parts.md), beside `chrome/`, the whole restore,
 // and `parts/`, the restore in parts.
@@ -12,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Platform } from "../firefox/pins.ts";
+import type { Channel, Platform } from "../firefox/pins.ts";
 import { CHROME_PARTS, type ChromePartId, SELECTABLE } from "../restore/choices.ts";
 import {
   assembleStylesheets,
@@ -27,6 +29,7 @@ import { type ChromePieces, PART_LIST, PLATFORMS } from "./model.ts";
 import { planUserChrome, selectionKey } from "./picker.ts";
 
 const TARGET_FOLDER = "target-";
+const CHANNELS: readonly Channel[] = ["release", "beta", "nightly"];
 /** The folders of a target whose files the site may ship: the whole restore, and the restore in parts. */
 const SHIPPED_FOLDERS = ["chrome", "parts"] as const;
 
@@ -36,8 +39,6 @@ export interface FoundRun {
   readonly name: string;
   /** `reference/summary.json`, parsed. */
   readonly reference?: unknown;
-  /** `restore/summary.json`, the run's summary, parsed. */
-  readonly restore?: unknown;
   /** Every `restore/target-*` folder. */
   readonly targets: readonly FoundTarget[];
 }
@@ -62,6 +63,9 @@ export interface SystemRestore extends PartSheets {
 /** A Firefox build that the restore check judged its restore on and passed, with that restore on every system. */
 export interface JudgedTarget {
   readonly version: string;
+  readonly channel: Channel;
+  /** The build's name on Mozilla's archive, such as `163.0b3`. */
+  readonly build: string;
   readonly buildId: string;
   /** In the order of `PLATFORMS`. */
   readonly restores: readonly SystemRestore[];
@@ -78,7 +82,6 @@ export async function readRuns(from: string): Promise<readonly FoundRun[]> {
     (await folders(from)).map(async (name) => {
       const dir = join(from, name);
       const reference = await readOptional(join(dir, "reference", "summary.json"));
-      const restore = await readOptional(join(dir, "restore", "summary.json"));
       const targetFolders = (await folders(join(dir, "restore"))).filter((folder) =>
         folder.startsWith(TARGET_FOLDER),
       );
@@ -98,7 +101,6 @@ export async function readRuns(from: string): Promise<readonly FoundRun[]> {
       return {
         name,
         ...(reference ? { reference: parse(reference) } : {}),
-        ...(restore ? { restore: parse(restore) } : {}),
         targets,
       };
     }),
@@ -106,17 +108,33 @@ export async function readRuns(from: string): Promise<readonly FoundRun[]> {
 }
 
 /**
- * Checks that the runs are one passing run of the Reference workflow, with
- * every system once, all judging the same target builds with the same
- * reference build, each target with the stylesheets its check judged;
- * throws naming what is wrong otherwise.
+ * Checks that the artifacts are one passing run of the Reference workflow:
+ * on every system one instrument check and the restore check of every
+ * target, all judging the same target builds with the same reference build,
+ * each target with the stylesheets its check judged; throws naming what is
+ * wrong otherwise. A system's reports may come in one artifact or several,
+ * as the workflow's jobs upload them.
  */
 export function checkRuns(runs: readonly FoundRun[]): Release {
-  const checked = runs.map(checkRun);
-  for (const platform of PLATFORMS) {
-    const count = checked.filter((run) => run.platform === platform).length;
-    if (count !== 1) throw new Error(`Expected one run on ${platform}, found ${count}.`);
+  for (const run of runs) {
+    if (run.reference === undefined && run.targets.length === 0) {
+      throw new Error(
+        `${run.name}: holds neither the instrument check's nor the restore check's reports.`,
+      );
+    }
+    const reference = record(run.reference);
+    if (run.reference !== undefined && !isPlatform(reference?.platform)) {
+      throw new Error(`${run.name}: reference/summary.json is not a summary of a known system.`);
+    }
+    for (const { folder, summary } of run.targets) {
+      if (!isPlatform(record(summary)?.platform)) {
+        throw new Error(
+          `${run.name}: restore/${folder}/summary.json is missing or not the restore check's judgement.`,
+        );
+      }
+    }
   }
+  const checked = PLATFORMS.map((platform) => checkSystem(platform, runs));
   const judged = new Set(
     checked.map(({ targets }) =>
       targets.map(({ version, buildId }) => `${version} (${buildId})`).join(", "),
@@ -133,8 +151,10 @@ export function checkRuns(runs: readonly FoundRun[]): Release {
   if (!first) throw new Error("No runs found.");
   // Every run judged the same targets, in the same order.
   return {
-    targets: first.targets.map(({ version, buildId }, index) => ({
+    targets: first.targets.map(({ version, channel, build, buildId }, index) => ({
       version,
+      channel,
+      build,
       buildId,
       restores: PLATFORMS.map((platform) => {
         const judgedThere = checked.find((run) => run.platform === platform)?.targets[index];
@@ -148,6 +168,8 @@ export function checkRuns(runs: readonly FoundRun[]): Release {
 
 interface CheckedTarget {
   readonly version: string;
+  readonly channel: Channel;
+  readonly build: string;
   readonly buildId: string;
   readonly restore: Omit<SystemRestore, "platform">;
 }
@@ -159,36 +181,36 @@ interface CheckedRun {
   readonly targets: readonly CheckedTarget[];
 }
 
-function checkRun(run: FoundRun): CheckedRun {
-  const fail = (what: string) => new Error(`${run.name}: ${what}`);
-  const reference = record(run.reference);
-  const restore = record(run.restore);
-  const platform = restore?.platform;
-  if (
-    !reference ||
-    !restore ||
-    typeof reference.version !== "string" ||
-    !Array.isArray(reference.problems) ||
-    typeof restore.reference !== "string" ||
-    !Array.isArray(restore.problems) ||
-    !PLATFORMS.some((known) => known === platform)
-  ) {
-    throw fail("reference/summary.json or restore/summary.json is missing or not a summary.");
+const isPlatform = (value: unknown): value is Platform =>
+  PLATFORMS.some((known) => known === value);
+
+/** One system's reports, from whichever artifacts hold them. */
+function checkSystem(platform: Platform, runs: readonly FoundRun[]): CheckedRun {
+  const instrument = runs.filter((run) => record(run.reference)?.platform === platform);
+  const [run] = instrument;
+  if (!run || instrument.length !== 1) {
+    throw new Error(`Expected one run on ${platform}, found ${instrument.length}.`);
   }
-  if (reference.platform !== platform || restore.reference !== reference.version) {
-    throw fail("the instrument check and the restore check ran on different builds.");
+  const reference = record(run.reference);
+  const fail = (what: string) => new Error(`${run.name}: ${what}`);
+  if (!reference || typeof reference.version !== "string" || !Array.isArray(reference.problems)) {
+    throw fail("reference/summary.json is missing or not a summary.");
   }
   if (reference.problems.length > 0) {
     throw fail(`the instrument check found ${reference.problems.length} problems.`);
   }
-  if (restore.problems.length > 0) {
-    throw fail(`the restore check found ${restore.problems.length} problems.`);
-  }
-  const ran = { platform: platform as Platform, reference: reference.version };
-  const targets = run.targets.map((target) => checkTarget(target, ran, fail));
+  const ran = { platform, reference: reference.version };
+  const targets = runs.flatMap((each) =>
+    each.targets
+      .filter(({ summary }) => record(summary)?.platform === platform)
+      .map((target) => checkTarget(target, ran, (what) => new Error(`${each.name}: ${what}`))),
+  );
   if (targets.length === 0) {
     throw fail("the restore check judged the restore on no target, so it offers no version.");
   }
+  const versions = targets.map(({ version }) => version);
+  const twice = versions.find((version, index) => versions.indexOf(version) !== index);
+  if (twice !== undefined) throw fail(`${twice} was judged twice on ${platform}.`);
   return {
     ...ran,
     targets: targets.sort((a, b) => a.version.localeCompare(b.version, "en", { numeric: true })),
@@ -205,6 +227,8 @@ function checkTarget(
     !judged ||
     typeof judged.version !== "string" ||
     typeof judged.buildId !== "string" ||
+    typeof judged.build !== "string" ||
+    !CHANNELS.some((channel) => channel === judged.channel) ||
     !Array.isArray(judged.problems)
   ) {
     throw fail(`restore/${folder}/summary.json is missing or not the restore check's judgement.`);
@@ -220,6 +244,8 @@ function checkTarget(
   }
   return {
     version: judged.version,
+    channel: judged.channel as Channel,
+    build: judged.build,
     buildId: judged.buildId,
     restore: checkParts(judged.parts, files, (what) => fail(`restore/${folder}: ${what}`)),
   };

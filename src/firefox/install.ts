@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
@@ -33,7 +33,12 @@ const UNPACK: Readonly<Record<Platform, (archive: string, dir: string) => Promis
     await mkdir(mount);
     await run("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mount, archive]);
     try {
-      await run("cp", ["-R", join(mount, "Firefox.app"), dir]);
+      // Nightly's bundle is `Firefox Nightly.app`; each is installed under
+      // one name, so that the binary is found in one place.
+      const apps = (await readdir(mount)).filter((name) => name.endsWith(".app"));
+      if (apps.length !== 1)
+        throw new Error(`Expected one app in ${archive}, found ${apps.join(", ")}.`);
+      await run("cp", ["-R", join(mount, apps[0] as string), join(dir, "Firefox.app")]);
     } finally {
       await run("hdiutil", ["detach", mount, "-force"]);
     }

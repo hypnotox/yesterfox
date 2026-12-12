@@ -36,16 +36,42 @@ const html = (text: string) => escapeHtml(text);
  * How the page names a version for visitors: by its major version, as people
  * know Firefox, since a point release rarely changes how Firefox looks; by
  * the whole version where another offered version has the same major one.
+ * A beta is offered for Developer Edition too, which is built from the same
+ * files, and a Nightly is named as one.
  */
-export function firefoxName(version: string, offered: readonly string[]): string {
+export function firefoxName(
+  { version, channel }: Pick<FirefoxVersion, "version" | "channel">,
+  offered: readonly string[],
+): string {
   const major = version.split(".")[0] ?? version;
   const shared = offered.some((other) => other !== version && other.split(".")[0] === major);
-  return `Firefox ${shared ? version : major}`;
+  const name = `Firefox ${shared ? version : major}`;
+  if (channel === "beta") return `${name} Beta and Developer Edition`;
+  if (channel === "nightly") return `${name} Nightly`;
+  return name;
+}
+
+/**
+ * What the page says a version's restore was checked on, and how far it may
+ * hold beyond that build. A Nightly is named by the day it was built, from
+ * its build id, since every Nightly of a cycle has the same version.
+ */
+export function checkedOn(version: FirefoxVersion, name: string): string {
+  const build = html(version.buildId);
+  if (version.channel === "nightly") {
+    const day = version.buildId.replace(/^(\d{4})(\d{2})(\d{2}).*$/, "$1-$2-$3");
+    return `Made for ${name} and checked on the Nightly build of ${html(day)} (build ${build}). Nightly changes every day, so newer builds may differ.`;
+  }
+  if (version.channel === "beta") {
+    return `Made for ${name} and checked on Firefox ${html(version.build)} (build ${build}). Later betas may differ until a download for them is published here.`;
+  }
+  const v = html(version.version);
+  return `Made for ${name} and checked on Firefox ${v} (build ${build}). Updates such as ${v}.1 rarely change how Firefox looks, but are not checked yet. On other versions, parts of the window may look wrong until a download for them is published here.`;
 }
 
 function page(site: Site): string {
   const offered = site.versions.map(({ version }) => version);
-  const versions = offered.map((version) => firefoxName(version, offered));
+  const versions = site.versions.map((version) => firefoxName(version, offered));
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -128,10 +154,11 @@ function manifest(site: Site): string {
     systems: Object.fromEntries(
       PLATFORMS.map((platform) => [SYSTEMS[platform].slug, SYSTEMS[platform].label]),
     ),
-    downloads: site.versions.flatMap(({ version, downloads }) =>
-      downloads.map(({ platform, file, sha256, bytes, pieces, zips }) => ({
-        version,
-        name: firefoxName(version, offered),
+    downloads: site.versions.flatMap((each) =>
+      each.downloads.map(({ platform, file, sha256, bytes, pieces, zips }) => ({
+        version: each.version,
+        release: each.channel === "release",
+        name: firefoxName(each, offered),
         system: SYSTEMS[platform].slug,
         file,
         sha256,
@@ -176,14 +203,13 @@ ${box(PART_LIST.content, "Proton's drawings in Firefox's icon files.")}
 }
 
 function versionDownloads(version: FirefoxVersion, offered: readonly string[]): string {
-  const v = html(version.version);
-  const name = html(firefoxName(version.version, offered));
+  const name = html(firefoxName(version, offered));
   return `<div class="version">
 <h3>${name}</h3>
 <ul class="dls">
 ${version.downloads.map((download) => downloadRow(version.version, name, download)).join("\n")}
 </ul>
-<p class="checked-on">Made for ${name} and checked on Firefox ${v} (build ${html(version.buildId)}). Updates such as ${v}.1 rarely change how Firefox looks, but are not checked yet. On other versions, parts of the window may look wrong until a download for them is published here.</p>
+<p class="checked-on">${checkedOn(version, name)}</p>
 </div>`;
 }
 
@@ -244,9 +270,9 @@ ${site.cannotBringBack.map((item) => `<li>${inline(item)}</li>`).join("\n")}
 </ul>
 ${accepted
   .map(
-    ({ version, limitations }) => `<p>Also on ${html(firefoxName(version, offered))}:</p>
+    (version) => `<p>Also on ${html(firefoxName(version, offered))}:</p>
 <ul>
-${limitations.map((limitation) => `<li>${html(limitation.what)}${onSystems(limitation)}</li>`).join("\n")}
+${version.limitations.map((limitation) => `<li>${html(limitation.what)}${onSystems(limitation)}</li>`).join("\n")}
 </ul>`,
   )
   .join("\n")}

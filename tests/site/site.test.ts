@@ -6,6 +6,7 @@ import { type FirefoxVersion, PART_LIST, type Site } from "../../src/site/model.
 import {
   AREA_HINTS,
   CONTENT_SECURITY_POLICY,
+  checkedOn,
   firefoxName,
   renderSite,
 } from "../../src/site/site.ts";
@@ -19,6 +20,8 @@ const packed = pack("162.0", PART_LIST, restores, Buffer.from("MPL"), "v0.1.0");
 
 const version = (overrides: Partial<FirefoxVersion> = {}): FirefoxVersion => ({
   version: "162.0",
+  channel: "release",
+  build: "162.0",
   buildId: "20261202184225",
   downloads: packed.map(({ download }) => download),
   limitations: [],
@@ -243,7 +246,39 @@ describe("renderSite", () => {
 
 describe("firefoxName", () => {
   it("names a version by its major version, or in full where another offered one shares it", () => {
-    expect(firefoxName("162.0", ["162.0", "163.0"])).toBe("Firefox 162");
-    expect(firefoxName("162.0.1", ["162.0", "162.0.1"])).toBe("Firefox 162.0.1");
+    const release = (version: string) => ({ version, channel: "release" as const });
+    expect(firefoxName(release("162.0"), ["162.0", "163.0"])).toBe("Firefox 162");
+    expect(firefoxName(release("162.0.1"), ["162.0", "162.0.1"])).toBe("Firefox 162.0.1");
+  });
+
+  it("names a beta for Developer Edition too, and a Nightly as one", () => {
+    const offered = ["162.0", "163.0", "164.0a1"];
+    expect(firefoxName({ version: "163.0", channel: "beta" }, offered)).toBe(
+      "Firefox 163 Beta and Developer Edition",
+    );
+    expect(firefoxName({ version: "164.0a1", channel: "nightly" }, offered)).toBe(
+      "Firefox 164 Nightly",
+    );
+  });
+});
+
+describe("checkedOn", () => {
+  it("names the build a version was checked on, a Nightly's by its day, and how far it may hold", () => {
+    expect(checkedOn(version(), "Firefox 162")).toMatch(
+      /^Made for Firefox 162 and checked on Firefox 162\.0 \(build 20261202184225\)\. Updates such as 162\.0\.1/,
+    );
+    const beta = version({ version: "163.0", channel: "beta", build: "163.0b3" });
+    expect(checkedOn(beta, "Firefox 163 Beta and Developer Edition")).toMatch(
+      /checked on Firefox 163\.0b3 \(build 20261202184225\)\. Later betas may differ/,
+    );
+    const nightly = version({
+      version: "164.0a1",
+      channel: "nightly",
+      build: "164.0a1",
+      buildId: "20261211214655",
+    });
+    expect(checkedOn(nightly, "Firefox 164 Nightly")).toBe(
+      "Made for Firefox 164 Nightly and checked on the Nightly build of 2026-12-11 (build 20261211214655). Nightly changes every day, so newer builds may differ.",
+    );
   });
 });

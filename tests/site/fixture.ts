@@ -134,6 +134,8 @@ export const judgement = (
 ) => ({
   platform,
   version,
+  channel: "release",
+  build: version,
   buildId: BUILD_ID,
   reference: REFERENCE,
   problems: [],
@@ -161,7 +163,6 @@ export const foundRun = (platform: Platform, overrides: Partial<FoundRun> = {}):
   name: `reference-${platform}`,
   // The instrument's own record of the target is not what the site offers.
   reference: { platform, version: REFERENCE, target: { version: "999.0" }, problems: [] },
-  restore: { platform, reference: REFERENCE, problems: [] },
   targets: [foundTarget(platform)],
   ...overrides,
 });
@@ -185,10 +186,6 @@ export async function writeRun(
     await write(
       "reference/summary.json",
       JSON.stringify({ platform, version: REFERENCE, problems: [] }),
-    );
-    await write(
-      "restore/summary.json",
-      JSON.stringify({ platform, reference: REFERENCE, problems: [] }),
     );
     for (const version of versions) {
       const output = targetOutput(platform, version);

@@ -45,16 +45,20 @@ if (inOut === "" || inOut.startsWith("..") || isAbsolute(inOut)) {
 
 const release = checkRuns(await readRuns(resolve(values.from)));
 const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
-const versions = release.targets.map(({ version, buildId, restores }) => ({
+const versions = release.targets.map(({ version, channel, build, buildId, restores }) => ({
   version,
+  channel,
+  build,
   buildId,
   packed: pack(version, PART_LIST, restores, licence, values.tag),
 }));
 const files = renderSite({
   tag: values.tag,
   ...(values.commit ? { commit: values.commit } : {}),
-  versions: versions.map(({ version, buildId, packed }) => ({
+  versions: versions.map(({ version, channel, build, buildId, packed }) => ({
     version,
+    channel,
+    build,
     buildId,
     downloads: packed.map(({ download }) => download),
     limitations: acceptedOn(ACCEPTED, version),

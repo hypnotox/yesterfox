@@ -7,8 +7,11 @@ describe("statesIn", () => {
     expect(statesIn("idle")).toEqual({
       ...STATES,
       alpenglow: { density: "normal", scheme: "light", theme: "alpenglow" },
+      darkTheme: { density: "normal", scheme: "dark", theme: "darkTheme" },
     });
-    expect(Object.keys(statesIn("urlbarResults"))).toContain("alpenglow");
+    expect(Object.keys(statesIn("urlbarResults"))).toEqual(
+      expect.arrayContaining(["alpenglow", "darkTheme"]),
+    );
     expect(statesIn("sidebarOpen")).toEqual(STATES);
   });
 

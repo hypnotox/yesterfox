@@ -1,7 +1,7 @@
 // What the site shows: one release, from one commit, with a download per
 // Firefox version and system and what the restore cannot bring back.
 
-import type { Platform } from "../firefox/pins.ts";
+import type { Channel, Platform } from "../firefox/pins.ts";
 import { AREA_IDS, SELECTABLE, type SelectableId } from "../restore/choices.ts";
 import type { ColoursShare } from "../verify/parts.ts";
 
@@ -120,6 +120,9 @@ export interface Download {
 /** A Firefox version that the release offers a restore for. */
 export interface FirefoxVersion {
   readonly version: string;
+  readonly channel: Channel;
+  /** The build's name on Mozilla's archive, such as `163.0b3`. */
+  readonly build: string;
   readonly buildId: string;
   /** One per system, in the order of `PLATFORMS`. */
   readonly downloads: readonly Download[];

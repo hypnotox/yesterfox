@@ -300,9 +300,10 @@ const NEW_MENU_ITEM_REASON =
   "It is a new feature of 162.0, not part of the look; a restore of the look leaves it, and the restore does not change it.";
 
 // Where a difference of Beta 163.0b3 was found: the local run of the check on
-// Linux until the Reference workflow judges it on every system.
+// Linux, and the restore artifacts of every system in the Reference run that
+// first judged it with these entries.
 const in163 = (report: string) =>
-  `${report} of npm run verify:restore -- --target 163.0 on Linux, 2026-12-12`;
+  `${report} of npm run verify:restore -- --target 163.0 on Linux and of the Linux, Windows, and macOS restore artifacts of 48970222624 (c263834, 2026-12-12)`;
 
 const ACCOUNT_BUTTON_163 =
   "163.0 removes `#fxa-avatar-image` and draws the avatar with the button's own `.toolbarbutton-icon`, setting the image on the button, which its icon and label inherit, and placing the label in the stack's grid; the restore keeps that, since 161's rules for the removed image match nothing there.";

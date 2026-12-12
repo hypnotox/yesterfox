@@ -264,7 +264,8 @@ describe("checkKnown", () => {
       { name: "position-visibility", value: "anchors-visible" },
       { name: "position-visibility", value: "anchor-visible" },
     ]);
-    expect(knownQuestions("163.0")).toEqual([]);
+    expect(knownQuestions("163.0")).toEqual(knownQuestions("162.0"));
+    expect(knownQuestions("999.0")).toEqual([]);
   });
 
   it("accepts renames the builds bear out and rows the run used", () => {

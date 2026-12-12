@@ -11,8 +11,10 @@ import {
   type PartsEvidence,
   partsJudge,
   partsSample,
+  rekeyAnswers,
   type Sampled,
 } from "../../src/verify/part-batches.ts";
+import { makeCapture } from "../helpers/capture.ts";
 import { ELEMENTS, partsState, partsWindow } from "../helpers/parts.ts";
 
 describe("keyOf", () => {
@@ -294,5 +296,27 @@ describe("partsJudge", () => {
         /^parts colours, idle, default on 161\.0: The restore changes Proton itself/,
       ),
     ]);
+  });
+});
+
+describe("rekeyAnswers", () => {
+  it("keys the answers about matched rules as the capture is compared", () => {
+    const raw = makeCapture({ "#a": {}, "#a/box:1": { parent: "#a" } });
+    const asCompared = {
+      ...raw,
+      elements: raw.elements.map((element) =>
+        element.key === "#a/box:1" ? { ...element, key: "#a/image:1" } : element,
+      ),
+    };
+    const answers: JoinedAnswers = {
+      rules: { keys: ["#a", "#a/box:1"], lines: { "#a/box:1": [3] }, unread: ["#a/box:1"] },
+      loaded: null,
+    };
+    expect(rekeyAnswers(answers, raw, asCompared).rules).toEqual({
+      keys: ["#a", "#a/image:1"],
+      lines: { "#a/image:1": [3] },
+      unread: ["#a/image:1"],
+    });
+    expect(rekeyAnswers(answers, raw, raw)).toBe(answers);
   });
 });

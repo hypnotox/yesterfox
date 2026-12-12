@@ -82,7 +82,8 @@ export interface LeftAloneEvidence {
 /**
  * Whether a choice that leaves the icons out draws every URL exactly as the
  * target does without a restore. Where the target draws nothing, or no URL
- * is given, nothing would be measured, and that fails too. Returns what is
+ * is given, nothing would be measured, and that fails too, except for a file
+ * that is not drawn alike each time and is drawn blank, which is reported. Returns what is
  * wrong, nothing if all is well, and a report.
  */
 export function leftAlone(evidence: LeftAloneEvidence): {
@@ -95,6 +96,12 @@ export function leftAlone(evidence: LeftAloneEvidence): {
   const reported: string[] = [];
   for (const [index, url] of urls.entries()) {
     const before = target[index] ?? "";
+    // A file that is not drawn alike each time, such as an animation drawn
+    // blank in its first frame, is reported only, as anywhere else.
+    if (before === BLANK && unsteady.has(url)) {
+      reported.push(url);
+      continue;
+    }
     if (before === "" || before === BLANK) {
       nothingMeasured.push(url);
       continue;

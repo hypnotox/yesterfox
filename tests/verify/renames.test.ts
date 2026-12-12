@@ -8,6 +8,7 @@ import {
   renameDeclarations,
   staleRenames,
   VALUE_RENAMES,
+  WRAPPED,
 } from "../../src/verify/renames.ts";
 
 const RENAME = {
@@ -20,7 +21,7 @@ const RENAME = {
 };
 
 describe("the known changes", () => {
-  it("name 162.0's keyword rename, no property change, and the search-mode header", () => {
+  it("name the keyword rename of 162.0 and 163.0, no property change, and the search-mode header", () => {
     expect(
       VALUE_RENAMES.map(({ name, reference, target, versions }) => ({
         name,
@@ -33,7 +34,7 @@ describe("the known changes", () => {
         name: "position-visibility",
         reference: "anchors-visible",
         target: "anchor-visible",
-        versions: ["162.0"],
+        versions: ["162.0", "163.0"],
       },
     ]);
     expect(PROPERTY_CHANGES).toEqual([]);
@@ -44,7 +45,11 @@ describe("the known changes", () => {
       values: VALUE_RENAMES,
       properties: PROPERTY_CHANGES,
       mayPair: MAY_PAIR,
+      wrapped: WRAPPED,
     });
+    expect(WRAPPED.map(({ reference, target, versions }) => [reference, target, versions])).toEqual(
+      [["image", "box", ["163.0"]]],
+    );
   });
 });
 
@@ -102,7 +107,7 @@ describe("staleRenames", () => {
     reason: "test",
     evidence: "test",
   };
-  const known: Known = { values: [RENAME], properties: [], mayPair: [mayPair] };
+  const known: Known = { values: [RENAME], properties: [], mayPair: [mayPair], wrapped: [] };
   const nothing = { values: [], properties: [], mayPair: [], movedUrls: [] };
 
   it("names every row of the run's version that no comparison of the run used", () => {
@@ -110,10 +115,29 @@ describe("staleRenames", () => {
     expect(problems).toEqual([expect.stringContaining("#a/div:1")]);
   });
 
+  it("names a wrapped row that keyed no element and left nothing out", () => {
+    const wrapped = {
+      reference: "image",
+      target: "box",
+      parents: ["toolbarbutton"],
+      kindProperties: [],
+      versions: ["162.0"],
+      reason: "test",
+      evidence: "test",
+    };
+    const withWrapped = { ...known, mayPair: [], wrapped: [wrapped] };
+    expect(staleRenames(withWrapped, "162.0", [{ ...nothing, values: [RENAME] }])).toEqual([
+      "The box that wraps an image under toolbarbutton keyed no element.",
+    ]);
+    expect(
+      staleRenames(withWrapped, "162.0", [{ ...nothing, values: [RENAME], wrapped: [wrapped] }]),
+    ).toEqual([]);
+  });
+
   it("finds nothing stale when every row was used", () => {
     const used = [
       { ...nothing, values: [RENAME] },
-      { ...nothing, mayPair: [mayPair] },
+      { ...nothing, mayPair: [mayPair], wrapped: [] },
     ];
     expect(staleRenames(known, "162.0", used)).toEqual([]);
   });

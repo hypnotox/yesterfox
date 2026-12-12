@@ -414,8 +414,12 @@ export interface PartBatches {
   readonly mark: string;
   /** Where pictures go. */
   readonly shotsDir: string;
-  /** Throws unless a capture is of the build it should be. */
-  readonly isBuild: (capture: Capture, on: Sampled["on"]) => void;
+  /**
+   * Throws unless a capture is of the build it should be, and returns it as
+   * the run compares it, with the target's wrapped elements keyed as the
+   * reference build's (`rekeyWrapped`).
+   */
+  readonly asBuild: (capture: Capture, on: Sampled["on"]) => Capture;
 }
 
 /**
@@ -458,9 +462,13 @@ export async function capturePartBatches(
       }),
     );
     for (const [at, sampled] of batch.entries()) {
-      const capture = captured[at] as Capture & { after?: JoinedAnswers };
+      const raw = captured[at] as Capture & { after?: JoinedAnswers };
       captured[at] = undefined as never;
-      run.isBuild(capture, sampled.on);
+      const asCompared = run.asBuild(raw, sampled.on);
+      const capture =
+        raw.after === undefined
+          ? asCompared
+          : { ...asCompared, after: rekeyAnswers(raw.after, raw, asCompared) };
       judge.add(sampled, capture);
     }
     // The captures are large; the heap tells how close a run came to Node's
@@ -471,4 +479,34 @@ export async function capturePartBatches(
       `Parts, batch ${index + 1}: ${((Date.now() - started) / 1000).toFixed(1)} s, heap ${heap.toFixed(0)} MiB`,
     );
   }
+}
+
+/**
+ * The answers asked of a captured window, keyed as `asCompared` keys its
+ * elements where `asBuild` keyed them otherwise than the capture did.
+ */
+export function rekeyAnswers(
+  answers: JoinedAnswers,
+  raw: Capture,
+  asCompared: Capture,
+): JoinedAnswers {
+  if (raw === asCompared) return answers;
+  const keyOf = new Map(
+    raw.elements.map((element, index) => [
+      element.key,
+      asCompared.elements[index]?.key ?? element.key,
+    ]),
+  );
+  const rekey = (key: string) => keyOf.get(key) ?? key;
+  const { rules } = answers;
+  return {
+    ...answers,
+    rules: {
+      keys: rules.keys.map(rekey),
+      lines: Object.fromEntries(
+        Object.entries(rules.lines).map(([key, lines]) => [rekey(key), lines]),
+      ),
+      unread: rules.unread.map(rekey),
+    },
+  };
 }

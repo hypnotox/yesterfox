@@ -10,7 +10,7 @@ const RENAME = {
   versions: ["162.0"],
   ...WHY,
 };
-const NONE: Known = { values: [], properties: [], mayPair: [] };
+const NONE: Known = { values: [], properties: [], mayPair: [], wrapped: [] };
 const NO_MOVES: readonly MovedUrl[] = [];
 const PIP_MOVED: MovedUrl = {
   target: "chrome://global/skin/pip.svg",
@@ -155,7 +155,7 @@ describe("compareAcrossBuilds", () => {
       compareAcrossBuilds(
         reference(header("red"), { hints: { [KEY]: mayPair.reference } }),
         target(header("blue"), { hints: { [KEY]: targetHint } }),
-        { ...NONE, mayPair: [mayPair] },
+        { ...NONE, mayPair: [mayPair], wrapped: [] },
         NO_MOVES,
       );
 

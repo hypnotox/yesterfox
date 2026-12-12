@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { Capture } from "../../src/capture/model.ts";
 import type { Known, MovedUrl, ValueRename } from "../../src/compare/across.ts";
 import type { Accepted, Added, NotRestored, Where } from "../../src/verify/accepted.ts";
 import {
   assessDirect,
+  INSIDE_WRAPPER,
   NEVER_DRAWN,
   type TargetEvidence,
   type TargetKnowledge,
@@ -70,7 +72,7 @@ const RENAME: ValueRename = {
   target: "anchor-visible",
   ...WHY,
 };
-const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [] };
+const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [], wrapped: [] };
 const MOVED: MovedUrl = {
   reference: "chrome://global/skin/media/play.svg",
   target: "resource://content-accessible/play.svg",
@@ -192,13 +194,16 @@ describe("assessDirect", () => {
       "min-height",
     ]);
     expect(assessment.used).toEqual([
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED] },
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
     ]);
   });
 
   it("fails without the renames or the moved URLs", () => {
-    const unrenamed = assess({}, { renames: { values: [], properties: [], mayPair: [] } });
+    const unrenamed = assess(
+      {},
+      { renames: { values: [], properties: [], mayPair: [], wrapped: [] } },
+    );
     expect(unrenamed.problems).toEqual([
       expect.stringMatching(/^With the restore, 162\.0 differs from Proton: .*position-visibility/),
     ]);
@@ -446,6 +451,49 @@ describe("assessDirect", () => {
     expect([...allowed.usedAccepted].sort()).toEqual(["0:#fresh", "0:restores min-height"]);
     expect(allowed.structure.restoredOnAdded).toEqual([
       { key: "#fresh", name: "min-height", a: "4px", b: "0px", accepted: "0:restores min-height" },
+    ]);
+  });
+
+  it("(s) takes what a paired wrapper wraps without an entry, but not its own pseudo-elements nor what the restore changes inside", () => {
+    // The wrapper is paired with Proton's element; only what it wraps is new.
+    const wrapper = { "#fresh": { style: { "min-height": "4px" } } };
+    const inner = (minHeight: string, after = false): Elements => ({
+      ...wrapper,
+      "#fresh/image:1": { parent: "#fresh", style: { "min-height": minHeight } },
+      ...(after ? { "#fresh::after": { parent: "#fresh", style: { "min-height": "0px" } } } : {}),
+    });
+    const asWrapper = (capture: Capture): Capture => ({
+      ...capture,
+      elements: capture.elements.map((element) =>
+        element.key === "#fresh" ? { ...element, wrapper: true as const } : element,
+      ),
+    });
+    const judged = (minHeight: string, after = false) => {
+      const evidence = evidenceOf({
+        inProton: wrapper,
+        inTarget: inner("4px", after),
+        inRestored: inner(minHeight, after),
+      });
+      return assessDirect(
+        {
+          ...evidence,
+          target: asWrapper(evidence.target),
+          targetRestored: asWrapper(evidence.targetRestored),
+        },
+        KNOWLEDGE,
+        WHERE,
+      );
+    };
+    const passing = judged("4px");
+    expect(passing.problems).toEqual([]);
+    expect(passing.structure.added).toEqual([
+      { key: "#fresh/image:1", root: "#fresh/image:1", accepted: INSIDE_WRAPPER },
+    ]);
+    expect(judged("0px").problems).toEqual([
+      "The restore changes elements that only 162.0 has: #fresh/image:1 min-height: 4px / 0px.",
+    ]);
+    expect(judged("4px", true).problems).toEqual([
+      "162.0 with the restore has elements that Proton has not: elements only 162.0 with the restore has: #fresh::after.",
     ]);
   });
 

@@ -12,12 +12,13 @@ import {
   type Unpaired,
   unpairedAcrossBuilds,
 } from "./compare.ts";
+import type { Wrapped } from "./wrapped.ts";
 
 // A URL as Firefox serializes it in a computed value.
 const URL_IN_VALUE = /url\("([^"]*)"\)/g;
 
 /** Why a known change is one, for whoever reads the table. */
-interface Grounds {
+export interface Grounds {
   /** Exact pinned versions of the target build that the change applies to, such as `162.0`. */
   readonly versions: readonly string[];
   readonly reason: string;
@@ -52,6 +53,8 @@ export interface Known {
   readonly values: readonly ValueRename[];
   readonly properties: readonly PropertyChange[];
   readonly mayPair: readonly MayPair[];
+  /** Elements the target wraps in another, which takes their key (`rekeyWrapped`). */
+  readonly wrapped: readonly Wrapped[];
 }
 
 /** A URL of the target build that holds what another URL holds in the reference build. */
@@ -66,6 +69,8 @@ export interface Used {
   readonly properties: readonly PropertyChange[];
   readonly mayPair: readonly MayPair[];
   readonly movedUrls: readonly MovedUrl[];
+  /** Rows of `Known.wrapped` that keyed an element (`rekeyWrapped`) or left a difference out. */
+  readonly wrapped?: readonly Wrapped[];
 }
 
 export interface AcrossBuilds {
@@ -96,6 +101,9 @@ export function inEffect<Row extends Grounds>(rows: readonly Row[], version: str
  * - keys that may name different elements (`unpairedAcrossBuilds`, with
  *   `known.mayPair`) are listed as only in each capture and not compared;
  * - a difference that is exactly a known keyword rename is left out;
+ * - on a wrapper (`rekeyWrapped`), a difference in a property that its row
+ *   names as given by the kind of element is left out, unless either value
+ *   is `none`;
  * - a difference that goes away once each URL of the target in `movedUrls`
  *   is read as its URL in the reference build is left out. Give only the
  *   pairs where the target's URL is known to load what the reference
@@ -123,6 +131,7 @@ export function compareAcrossBuilds(
     properties: new Set<PropertyChange>(),
     mayPair: new Set<MayPair>(),
     movedUrls: new Set<MovedUrl>(),
+    wrapped: new Set<Wrapped>(),
   };
 
   const recordedByReference = new Set(reference.properties);
@@ -151,6 +160,19 @@ export function compareAcrossBuilds(
   });
 
   const comparison = compareCaptures(reference, targetAsReference);
+  // What a wrapper differs in from the element it stands for by its kind alone.
+  const wrappedRows = inEffect(known.wrapped, version);
+  const wrappers = new Set(
+    target.elements.filter((element) => element.wrapper).map((element) => element.key),
+  );
+  // Not where either is `none`: an element hidden, or one that clips
+  // nothing, is the stylesheets' doing, not the kind's.
+  const isKind = (d: Difference) => {
+    if (!wrappers.has(d.key) || d.a === "none" || d.b === "none") return false;
+    const row = wrappedRows.find((r) => r.kindProperties.includes(d.name));
+    if (row) used.wrapped.add(row);
+    return row !== undefined;
+  };
   const onlyIn = (capture: Capture, only: readonly string[]) => {
     const listed = new Set(only);
     return capture.elements
@@ -184,7 +206,7 @@ export function compareAcrossBuilds(
       propertiesOnlyInA: comparison.propertiesOnlyInA,
       propertiesOnlyInB: comparison.propertiesOnlyInB,
       differences: comparison.differences.filter(
-        (d) => !unpaired.keys.has(d.key) && !isRename(d) && !isMove(d),
+        (d) => !unpaired.keys.has(d.key) && !isRename(d) && !isMove(d) && !isKind(d),
       ),
     },
     unpaired,
@@ -193,6 +215,7 @@ export function compareAcrossBuilds(
       properties: [...used.properties],
       mayPair: [...used.mayPair],
       movedUrls: [...used.movedUrls],
+      wrapped: [...used.wrapped],
     },
   };
 }

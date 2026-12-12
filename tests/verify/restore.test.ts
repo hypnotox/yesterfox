@@ -33,21 +33,21 @@ describe("UNSEEN", () => {
         name: "padding-left",
         values: { proton: "0px", restored: "8px" },
         systems: ["linux"],
-        versions: ["162.0"],
+        versions: ["162.0", "163.0"],
       },
       {
         key: "#sidebar-box",
         name: "padding-left",
         values: { proton: "0px", restored: "5.5px" },
         systems: ["darwin"],
-        versions: ["162.0"],
+        versions: ["162.0", "163.0"],
       },
       {
         key: "#sidebar-box",
         name: "padding-left",
         values: { proton: "0px", restored: "6px" },
         systems: ["win32"],
-        versions: ["162.0"],
+        versions: ["162.0", "163.0"],
       },
     ]);
   });

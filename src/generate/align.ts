@@ -52,15 +52,28 @@ export type TargetStanding =
   | "base";
 
 /**
- * Declarations of the target's own about what Proton's window has that do
- * what 161 does by script, with an inline style, and that undoing would take
- * from both builds, since a user stylesheet's `revert !important` also beats
- * the inline style: left be, as `base`. By selector as read and property.
+ * Declarations of the target's own about what Proton's window has that carry
+ * over what 161 does another way, and that undoing would take away: left be,
+ * as `base`. By selector as read and, if given, property. Two ways so far:
+ * 161 does it by script, with an inline style, which a user stylesheet's
+ * `revert !important` would beat in 161 too; or 161 does it on an element
+ * that the target removed, so that 161's rule, stated again, no longer
+ * applies.
  */
-export const SCRIPTED_IN_161: readonly { readonly selector: string; readonly prop: string }[] = [
+export const CARRIED_OVER: readonly {
+  readonly selector: string;
+  readonly props?: readonly string[];
+}[] = [
   // 161's `#updatePanelPadding` in SidebarState.sys.mjs sets the open box's
   // padding to `var(--space-small)`; 162.0's sidebar.css:37-39 does it instead.
-  { selector: "#sidebar-container[hidden] ~ #sidebar-box", prop: "padding-inline-start" },
+  { selector: "#sidebar-container[hidden] ~ #sidebar-box", props: ["padding-inline-start"] },
+  // 163 draws the account button's avatar with the button's own
+  // `.toolbarbutton-icon` instead of `#fxa-avatar-image`, and moved 161's
+  // rules for it there, with the same values (customizableui/panelUI-shared.css).
+  { selector: "#fxa-toolbar-menu-button", props: ["list-style-image"] },
+  ...["", ":-moz-locale-dir(rtl)", "::after"].map((end) => ({
+    selector: `:root[fxastatus="not_configured"][fxa-avatar-icon-variant$="-circle"] #fxa-toolbar-menu-button:not([showing-callout]) .toolbarbutton-icon${end}`,
+  })),
 ];
 
 /** What a declaration of Proton's is to the restore. */
@@ -237,7 +250,7 @@ export function alignBuilds(
     if (twinOf.has(each)) return "kept";
     if (each.sides.depends) return "novaBlock";
     if (novaOnlyAt.has(placeOf(each, true, each.value))) return "movedOut";
-    if (aboutProtons(each) && !scriptedIn161(each)) return "unmarked";
+    if (aboutProtons(each) && !carriedOver(each)) return "unmarked";
     return "base";
   }
 
@@ -246,9 +259,10 @@ export function alignBuilds(
     return each.subjects.some(({ base }) => inProton(each, base));
   }
 
-  function scriptedIn161(each: Declared): boolean {
-    return SCRIPTED_IN_161.some(
-      ({ selector, prop }) => each.selector === selector && each.prop === prop,
+  function carriedOver(each: Declared): boolean {
+    return CARRIED_OVER.some(
+      ({ selector, props }) =>
+        each.selector === selector && (props === undefined || props.includes(each.prop)),
     );
   }
 

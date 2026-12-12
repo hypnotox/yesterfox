@@ -100,6 +100,18 @@ describe("leftAlone", () => {
     }
   });
 
+  it("only reports an animation drawn blank, but fails one that does not load", () => {
+    const unsteady = new Set(["chrome://b.svg"]);
+    const blank = ["pixels:a", BLANK];
+    const { problems, report } = leftAlone({ urls, target: blank, restored: blank, unsteady });
+    expect(problems).toEqual([]);
+    expect(report.unsteady).toEqual(["chrome://b.svg"]);
+    const unloaded = ["pixels:a", ""];
+    expect(leftAlone({ urls, target: unloaded, restored: unloaded, unsteady }).problems).toEqual([
+      expect.stringMatching(/nothing was measured: chrome:\/\/b\.svg/),
+    ]);
+  });
+
   it("fails on an empty list", () => {
     expect(leftAlone({ urls: [], target: [], restored: [], unsteady: none }).problems).toEqual([
       expect.stringMatching(/No icon URL/),

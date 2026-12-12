@@ -33,21 +33,21 @@ describe("UNSEEN", () => {
         name: "padding-left",
         values: { proton: "0px", restored: "8px" },
         systems: ["linux"],
-        versions: ["162.0", "163.0"],
+        versions: ["162.0", "163.0", "164.0a1"],
       },
       {
         key: "#sidebar-box",
         name: "padding-left",
         values: { proton: "0px", restored: "5.5px" },
         systems: ["darwin"],
-        versions: ["162.0", "163.0"],
+        versions: ["162.0", "163.0", "164.0a1"],
       },
       {
         key: "#sidebar-box",
         name: "padding-left",
         values: { proton: "0px", restored: "6px" },
         systems: ["win32"],
-        versions: ["162.0", "163.0"],
+        versions: ["162.0", "163.0", "164.0a1"],
       },
     ]);
   });
@@ -117,6 +117,29 @@ describe("assessNoOp", () => {
       expect(problems[0]).toMatch(what);
       expect(evidence[0]?.between).toEqual(["Proton", "Proton with the restore"]);
     }
+  });
+
+  it("reports a token that Proton lacks on an element, but does not judge it", () => {
+    // Both captures record the same tokens; one Proton lacks is empty there.
+    const withToken = (value: string, tabRadius = "8px") =>
+      window({
+        [ROOT]: {
+          style: {
+            "background-color": "rgb(0, 202, 219)",
+            "--toolbar-bgcolor": "rgb(0, 202, 219)",
+            "--new-token": value,
+          },
+        },
+        "#tab": { parent: ROOT, style: { "min-height": "36px", "--tab-radius": tabRadius } },
+      });
+    const given = assessNoOp(withToken(""), withToken("32px"), new Set());
+    expect(given.problems).toEqual([]);
+    expect(given.tokensProtonLacks).toEqual([{ key: ROOT, name: "--new-token", a: "", b: "32px" }]);
+    // A token Proton has stays judged, also where the restore takes it away.
+    const taken = assessNoOp(withToken(""), withToken("", ""), new Set());
+    expect(taken.problems).toHaveLength(1);
+    expect(taken.problems[0]).toMatch(/#tab --tab-radius: 8px \/ \./);
+    expect(taken.tokensProtonLacks).toEqual([]);
   });
 
   it("leaves the differences inside the parts left to Nova unjudged, but not their elements", () => {

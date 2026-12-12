@@ -106,6 +106,13 @@ export interface Alignment {
   readonly applied: readonly Declared[];
   /** The standing of every declaration in `proton` and `applied`. */
   readonly standing: ReadonlyMap<Declared, Standing>;
+  /**
+   * Proton's declarations that name an image the target no longer has: not
+   * in `proton`, so never stated again, since they would draw nothing. The
+   * target's declarations of the same property for the same selector are
+   * not undone, so that its elements keep the target's image.
+   */
+  readonly gone: readonly Declared[];
 }
 
 /** One build's stylesheets as the restore reads them. */
@@ -129,13 +136,14 @@ export interface Builds {
 
 /**
  * Reads the stylesheets of both builds, each with its own properties, and
- * lines them up. `urlAliases` and `protonHas` as for `alignBuilds`.
+ * lines them up. `urlAliases`, `protonHas` and `goneUrls` as for `alignBuilds`.
  */
 export function readBuilds(
   reference: SheetProbe,
   target: SheetProbe,
   urlAliases: ReadonlyMap<string, string>,
   protonHas: ReadonlySet<string>,
+  goneUrls: ReadonlySet<string> = new Set(),
 ): Builds {
   const read = (probe: SheetProbe) => {
     const occurrences = sheetOccurrences(probe);
@@ -147,7 +155,13 @@ export function readBuilds(
   return {
     reference: ofReference,
     target: ofTarget,
-    alignment: alignBuilds(ofReference.declared, ofTarget.declared, urlAliases, protonHas),
+    alignment: alignBuilds(
+      ofReference.declared,
+      ofTarget.declared,
+      urlAliases,
+      protonHas,
+      goneUrls,
+    ),
     layers: [...new Set([...ofTarget.layers, ...ofReference.layers])],
   };
 }
@@ -158,17 +172,27 @@ export function readBuilds(
  * `urlAliases` maps a URL of the reference build to the one by which the
  * target has the same file. `protonHas` holds, by `subjectKey`, the subjects
  * of the target's declarations that the reference build's window was found
- * to have (`findInProton`); none if left out.
+ * to have (`findInProton`); none if left out. `goneUrls` holds the URLs of
+ * the reference build's images that the target no longer has at all.
  */
 export function alignBuilds(
   reference: readonly Declared[],
   target: readonly Declared[],
   urlAliases: ReadonlyMap<string, string>,
   protonHas: ReadonlySet<string> = new Set(),
+  goneUrls: ReadonlySet<string> = new Set(),
 ): Alignment {
-  const proton = reference
-    .filter((each) => each.sides.proton)
+  const namesGone = (each: Declared) =>
+    [...each.value.matchAll(URL_IN_VALUE)].some(({ 2: url = "" }) =>
+      goneUrls.has(URL.parse(url, each.occurrence.url)?.href ?? url),
+    );
+  const ofProton = reference.filter((each) => each.sides.proton);
+  const gone = ofProton.filter(namesGone);
+  const proton = ofProton
+    .filter((each) => !namesGone(each))
     .map((each) => ({ ...each, value: aliasUrls(each.value, urlAliases) }));
+  // Where Proton's image is gone, the target's own for the same selector is kept.
+  const replacesGone = new Set(gone.map((each) => `${each.selector}\n${each.prop}`));
   const sideNova = target.filter((each) => each.sides.nova);
   const twinOf = pairTwins(proton, sideNova);
 
@@ -244,13 +268,19 @@ export function alignBuilds(
     const lost = each.sides.depends ? "protonOnly161" : "baseDrift";
     standing.set(each, twinOf.has(each) ? "protonKept" : lost);
   }
-  return { proton, undo, base, applied, standing };
+  return { proton, undo, base, applied, standing, gone };
 
   function standingOf(each: Declared): TargetStanding {
     if (twinOf.has(each)) return "kept";
     if (each.sides.depends) return "novaBlock";
     if (novaOnlyAt.has(placeOf(each, true, each.value))) return "movedOut";
-    if (aboutProtons(each) && !carriedOver(each)) return "unmarked";
+    if (
+      aboutProtons(each) &&
+      !carriedOver(each) &&
+      !replacesGone.has(`${each.selector}\n${each.prop}`)
+    ) {
+      return "unmarked";
+    }
     return "base";
   }
 

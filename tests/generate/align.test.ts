@@ -253,6 +253,42 @@ describe("alignBuilds", () => {
     });
   });
 
+  it("states no image the target no longer has, and keeps the target's own in its place", () => {
+    const GONE = "chrome://browser/skin/add-circle-fill.svg";
+    // The helper serves a sheet named a.css as chrome://test/skin/a.css.
+    const SHEET = "a.css";
+    const reference = build({
+      [SHEET]: `#zoom { list-style-image: url(${GONE}); color: red; }
+        #density { --menuitem-icon: url("customizableui/density.svg"); }`,
+    });
+    const target = build({
+      [SHEET]: `#zoom { list-style-image: url(chrome://browser/skin/plus-12.svg); color: blue; }`,
+    });
+    const protonHas = new Set([`${JSON.stringify("document")}\n#zoom`]);
+    // A relative URL is read against its sheet, as Firefox reads it.
+    const gone = new Set([GONE, "chrome://test/skin/customizableui/density.svg"]);
+    const found = alignBuilds(reference, target, new Map(), protonHas, gone);
+    expect(found.gone.map((each) => `${each.selector} ${each.prop}`)).toEqual([
+      "#zoom list-style-image",
+      "#density --menuitem-icon",
+    ]);
+    expect(found.proton.map((each) => each.prop)).toEqual(["color"]);
+    expect(byStanding(found.standing)).toEqual({
+      base: ["#zoom list-style-image: url(chrome://browser/skin/plus-12.svg)"],
+      unmarked: ["#zoom color: blue"],
+      baseDrift: ["#zoom color: red"],
+    });
+    // Not knowing what is gone, the target's image is undone and Proton's stated again.
+    const unknowing = alignBuilds(reference, target, new Map(), protonHas);
+    expect(unknowing.gone).toEqual([]);
+    expect(byStanding(unknowing.standing)).toMatchObject({
+      unmarked: [
+        "#zoom list-style-image: url(chrome://browser/skin/plus-12.svg)",
+        "#zoom color: blue",
+      ],
+    });
+  });
+
   it("reads an icon the target moved as the target's, and states Proton's with the target's URL", () => {
     const reference = build({
       "a.css": `.mute { list-style-image: url("${MOVED}"); }

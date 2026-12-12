@@ -72,7 +72,7 @@ const RENAME: ValueRename = {
   target: "anchor-visible",
   ...WHY,
 };
-const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [], wrapped: [] };
+const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [], wrapped: [], added: [] };
 const MOVED: MovedUrl = {
   reference: "chrome://global/skin/media/play.svg",
   target: "resource://content-accessible/play.svg",
@@ -194,15 +194,15 @@ describe("assessDirect", () => {
       "min-height",
     ]);
     expect(assessment.used).toEqual([
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [], added: [] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [], added: [] },
     ]);
   });
 
   it("fails without the renames or the moved URLs", () => {
     const unrenamed = assess(
       {},
-      { renames: { values: [], properties: [], mayPair: [], wrapped: [] } },
+      { renames: { values: [], properties: [], mayPair: [], wrapped: [], added: [] } },
     );
     expect(unrenamed.problems).toEqual([
       expect.stringMatching(/^With the restore, 162\.0 differs from Proton: .*position-visibility/),

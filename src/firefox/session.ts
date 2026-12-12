@@ -139,6 +139,19 @@ const FIXED_UI_ENV = {
   // Keeps the browser from writing to the user's own crash report directory.
   MOZ_CRASHREPORTER_DISABLE: "1",
 };
+/**
+ * Features that a target turns on and 161 ships off, held as 161 ships them
+ * in every build: measured on, the target would be compared with a Proton
+ * that never showed the feature. 161 has rules under each of these prefs, so
+ * the restore states them for users who have the feature, unjudged.
+ */
+export const AS_161_SHIPS = {
+  // 164.0a1: the buttons over selected text grow from 34 to 36 pixels.
+  "browser.highlightToSearch.featureGate": false,
+  // 164.0a1: the search button stays in the address bar, its gap 4 pixels instead of 8.
+  "browser.urlbar.unifiedSearchButton.always": false,
+};
+
 const FIXED_UI_PREFS = {
   // The pref that users set to make Firefox load userChrome.css.
   "toolkit.legacyUserProfileCustomizations.stylesheets": true,
@@ -152,6 +165,7 @@ const FIXED_UI_PREFS = {
     enabled: false,
     exclude: [],
   }),
+  ...AS_161_SHIPS,
 };
 
 /**

@@ -75,6 +75,7 @@ import { leftAlone, sameWindow, type WholeWindow, type WindowReport } from "./ve
 import { assessDirect } from "./verify/direct.ts";
 import {
   assessIconNoOp,
+  checkGoneIcons,
   checkPlainDrift,
   checkStripped,
   checkTargetIcons,
@@ -464,13 +465,17 @@ const bySource = (drawings: readonly string[]) =>
 const [targetDrawn, targetRestoredDrawn] = [byUrl(inTarget.urls), byUrl(inTargetRestored.urls)];
 
 const firstUrl = new Map(targetIcons.located.map((icon) => [icon.url, icon.urls[0] ?? ""]));
+// An icon the target no longer has is judged on its own below.
+const goneIcons = new Set(targetIcons.gone);
+const kept = <T>(each: readonly T[]) =>
+  each.filter((_, i) => !goneIcons.has(probe.icons[i]?.url ?? ""));
 problems.push(
   ...checkStripped({
-    names: probe.icons.map((source) => source.url),
-    proton: standInInTarget,
-    nova: probe.icons.map((source) => targetDrawn.get(firstUrl.get(source.url) ?? "") ?? ""),
-    stripped: strippedDrawn,
-    restored: strippedInTarget.folders[0] ?? [],
+    names: kept(probe.icons.map((source) => source.url)),
+    proton: kept(standInInTarget),
+    nova: kept(probe.icons.map((source) => targetDrawn.get(firstUrl.get(source.url) ?? "") ?? "")),
+    stripped: kept(strippedDrawn),
+    restored: kept(strippedInTarget.folders[0] ?? []),
   }).map((problem) => `icons without Proton's drawings in ${targetVersion}: ${problem}`),
 );
 // What the target's icons are judged by, apart from the drawings with a restore.
@@ -505,6 +510,13 @@ const driftCheck = checkPlainDrift(
 );
 for (const use of driftCheck.used) usedAccepted.add(use);
 problems.push(...driftCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`));
+const goneCheck = checkGoneIcons(
+  targetVersion,
+  probe.icons.map((source) => source.url).filter((url) => goneIcons.has(url)),
+  acceptedForIcons,
+);
+for (const use of goneCheck.used) usedAccepted.add(use);
+problems.push(...goneCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`));
 const urlCheck = checkUrlsLoad({
   version: targetVersion,
   urls: stated,
@@ -731,7 +743,15 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
     await writeFile(report("structure"), JSON.stringify(structure, null, 1));
     await writeFile(
       report("noop"),
-      JSON.stringify({ changed: noOp.changed, usedUnseen: noOp.usedUnseen }, null, 1),
+      JSON.stringify(
+        {
+          changed: noOp.changed,
+          usedUnseen: noOp.usedUnseen,
+          tokensProtonLacks: noOp.tokensProtonLacks,
+        },
+        null,
+        1,
+      ),
     );
     const roots = (placed: readonly { root: string }[]) =>
       new Set(placed.map((each) => each.root)).size;

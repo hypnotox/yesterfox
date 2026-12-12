@@ -250,6 +250,9 @@ describe("linkStateFor", () => {
       [["tabs"], []],
     ] as const) {
       expect(linkStateFor(PARTS, ticked, whole, zips)).toMatchObject({
+        file: "",
+        sha256: "",
+        size: "",
         href: "#",
         download: false,
         disabled: true,

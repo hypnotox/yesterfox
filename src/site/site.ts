@@ -78,7 +78,7 @@ function page(site: Site): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yesterfox: Firefox Nova → Proton</title>
-<meta name="description" content="Bring Firefox's previous look, Proton, back to ${html(versions.join(" and "))}: two stylesheets for your profile folder.">
+<meta name="description" content="Bring Firefox's previous look, Proton, back to ${html(listed(versions))}: two stylesheets for your profile folder.">
 <meta http-equiv="Content-Security-Policy" content="${CONTENT_SECURITY_POLICY}">
 <meta name="color-scheme" content="dark">
 <link rel="stylesheet" href="style.css">

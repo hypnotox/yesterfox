@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Platform } from "../../src/firefox/pins.ts";
 import { assembleStylesheets, HEADER } from "../../src/restore/restore.ts";
-import { checkRuns, type FoundRun, type FoundTarget, readRuns } from "../../src/site/inputs.ts";
+import {
+  checkRuns,
+  checkTargets,
+  type FoundRun,
+  type FoundTarget,
+  readRuns,
+} from "../../src/site/inputs.ts";
 import {
   EVERY_AREA,
   judgement,
@@ -432,6 +438,47 @@ describe("checkRuns", () => {
     expect(() => checkRuns([run("linux", { reference: { platform: "linux" } })])).toThrow(
       /reference-linux: reference\/summary.json is missing or not a summary/,
     );
+  });
+});
+
+describe("checkTargets", () => {
+  const pinned = [
+    { version: "162.0", channel: "release" as const, build: "162.0" },
+    { version: "163.0", channel: "beta" as const, build: "163.0b3" },
+  ];
+  const judged = (...targets: { version: string; channel: string; build: string }[]) =>
+    checkRuns(
+      (["linux", "win32", "darwin"] as const).map((platform) =>
+        run(platform, {
+          targets: targets.map(({ version, ...rest }) => {
+            const found = target(platform, version);
+            const parts = (found.summary as { parts: unknown }).parts;
+            return { ...found, summary: judgement(platform, version, parts, rest) };
+          }),
+        }),
+      ),
+    );
+
+  it("passes a run that judged exactly the pinned targets, as their pins name them", () => {
+    expect(() => checkTargets(judged(...pinned), pinned)).not.toThrow();
+  });
+
+  it("refuses a pinned target left out, another judged, or one named otherwise than its pin", () => {
+    expect(() => checkTargets(judged(pinned[0] as never), pinned)).toThrow(
+      /163\.0 \(beta 163\.0b3\)/,
+    );
+    expect(() =>
+      checkTargets(
+        judged(...pinned, { version: "164.0a1", channel: "nightly", build: "164.0a1" }),
+        pinned,
+      ),
+    ).toThrow(/164\.0a1/);
+    expect(() =>
+      checkTargets(
+        judged(pinned[0] as never, { version: "163.0", channel: "beta", build: "163.0b2" }),
+        pinned,
+      ),
+    ).toThrow(/163\.0b2/);
   });
 });
 

@@ -16,8 +16,9 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { TARGETS } from "./firefox/pins.ts";
 import { pack } from "./site/downloads.ts";
-import { checkRuns, readRuns } from "./site/inputs.ts";
+import { checkRuns, checkTargets, readRuns } from "./site/inputs.ts";
 import { PART_LIST } from "./site/model.ts";
 import { acceptedOn, cannotBringBack } from "./site/not-restorable.ts";
 import { renderSite } from "./site/site.ts";
@@ -44,6 +45,7 @@ if (inOut === "" || inOut.startsWith("..") || isAbsolute(inOut)) {
 }
 
 const release = checkRuns(await readRuns(resolve(values.from)));
+checkTargets(release, TARGETS);
 const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
 const versions = release.targets.map(({ version, channel, build, buildId, restores }) => ({
   version,

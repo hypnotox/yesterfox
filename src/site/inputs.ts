@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Channel, Platform } from "../firefox/pins.ts";
+import type { Channel, Platform, Target } from "../firefox/pins.ts";
 import { CHROME_PARTS, type ChromePartId, SELECTABLE } from "../restore/choices.ts";
 import {
   assembleStylesheets,
@@ -164,6 +164,29 @@ export function checkRuns(runs: readonly FoundRun[]): Release {
       }),
     })),
   };
+}
+
+/**
+ * Checks that a release offers exactly the pinned targets, each as its pin
+ * names it, so that a target whose restore job left nothing on any system
+ * is not silently left out; throws naming what is wrong otherwise.
+ */
+export function checkTargets(
+  release: Release,
+  pinned: readonly Pick<Target, "version" | "channel" | "build">[],
+): void {
+  const describe = (targets: readonly Pick<Target, "version" | "channel" | "build">[]) =>
+    targets
+      .map(({ version, channel, build }) => `${version} (${channel} ${build})`)
+      .sort()
+      .join(", ");
+  const offered = describe(release.targets);
+  const expected = describe(pinned);
+  if (offered !== expected) {
+    throw new Error(
+      `The run judged ${offered || "nothing"}, but the pinned targets are ${expected}.`,
+    );
+  }
 }
 
 interface CheckedTarget {

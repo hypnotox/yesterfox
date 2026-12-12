@@ -204,6 +204,8 @@ jobs:
     needs: [instrument, restore]
     if: ${{ always() }}
     strategy:
+      # Each system's job reports the failure, none is cancelled for another's.
+      fail-fast: false
       matrix:
         system: [linux, windows, macos]
     runs-on: ubuntu-24.04

@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { type Platform, REFERENCE_BUILD } from "../../src/firefox/pins.ts";
+import { type Platform, REFERENCE_BUILD, TARGETS } from "../../src/firefox/pins.ts";
 import { AREA_IDS, CHROME_PARTS, type ChromePartId } from "../../src/restore/choices.ts";
 import {
   assembleHead,
@@ -134,8 +134,9 @@ export const judgement = (
 ) => ({
   platform,
   version,
-  channel: "release",
-  build: version,
+  // A pinned target as its pin names it, any other version as a release.
+  channel: TARGETS.find((target) => target.version === version)?.channel ?? "release",
+  build: TARGETS.find((target) => target.version === version)?.build ?? version,
   buildId: BUILD_ID,
   reference: REFERENCE,
   problems: [],

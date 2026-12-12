@@ -102,9 +102,12 @@ const { values: options } = parseArgs({ options: { target: { type: "string" } } 
 if (options.target === undefined) {
   let failed = false;
   for (const { version } of TARGETS) {
-    const ran = spawnSync(process.execPath, [import.meta.filename, "--target", version], {
-      stdio: "inherit",
-    });
+    const ran = spawnSync(
+      process.execPath,
+      [...process.execArgv, import.meta.filename, "--target", version],
+      { stdio: "inherit" },
+    );
+    if (ran.error) console.error(`The check of ${version} could not start:`, ran.error);
     if (ran.status !== 0) failed = true;
   }
   process.exit(failed ? 1 : 0);

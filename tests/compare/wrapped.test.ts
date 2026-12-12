@@ -174,7 +174,7 @@ describe("rekeyWrapped", () => {
       },
       { version: "163.0", hints: { "#a": "toolbarbutton", "#b": "vbox", "#c": "toolbarbutton" } },
     );
-    const known = { values: [], properties: [], mayPair: [], wrapped: [ICON] };
+    const known = { values: [], properties: [], mayPair: [], wrapped: [ICON], added: [] };
     const across = compareAcrossBuilds(reference, rekeyWrapped(target, [ICON]).capture, known, []);
     expect(across.comparison.differences.map(({ key, name }) => `${key} ${name}`)).toEqual([
       "#a/image:1 color",

@@ -78,6 +78,8 @@ export interface AlignmentReport {
   readonly unreachable: readonly Described[];
   /** Proton's declarations that the target lacks and that are stated again, by why. */
   readonly protonLost: Readonly<Record<"protonOnly161" | "baseDrift", readonly Described[]>>;
+  /** Proton's declarations that name an image the target no longer has; not stated again. */
+  readonly goneImages: readonly Described[];
   /** URLs of the reference build's icons, to the URLs by which the target has them. */
   readonly urlAliases: Readonly<Record<string, string>>;
   /** Kinds of element that only one build's window held. */
@@ -143,7 +145,13 @@ function readProbe(probe: RestoreProbe): {
     );
   }
   const aliases = urlAliases(target.icons.located, target.sheets.texts);
-  const builds = readBuilds(probe, target.sheets, aliases, new Set(probe.protonHas));
+  const builds = readBuilds(
+    probe,
+    target.sheets,
+    aliases,
+    new Set(probe.protonHas),
+    new Set(target.icons.gone),
+  );
   const longhandsDiffering = differingLonghands(probe.longhands, target.sheets.longhands);
   return {
     aliases,
@@ -340,6 +348,7 @@ function reportAlignment(
       .filter((each) => each.subjects.length === 0)
       .map((each) => describe(each)),
     protonLost: { protonOnly161: list("protonOnly161"), baseDrift: list("baseDrift") },
+    goneImages: builds.alignment.gone.map((each) => describe(each)),
     urlAliases: Object.fromEntries(aliases),
     kinds: {
       onlyInReference: [...referenceKinds].filter((kind) => !targetKinds.has(kind)).sort(),

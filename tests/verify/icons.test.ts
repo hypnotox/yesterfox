@@ -4,6 +4,7 @@ import { type Accepted, accepting } from "../../src/verify/accepted.ts";
 import {
   AREA,
   assessIconNoOp,
+  checkGoneIcons,
   checkIconsRepeatable,
   checkPlainDrift,
   checkStripped,
@@ -171,6 +172,7 @@ describe("checkTargetIcons", () => {
       notLocated: [],
       asksNova: [stays, moved],
       added: [{ url: added, unsteady: false }],
+      gone: [],
     },
     restoreUrls: [stays, moves, moved, movedToo],
     baseline: drawings({ [stays]: PROTON, [moves]: PROTON }),
@@ -522,5 +524,33 @@ describe("checkUrlsLoad", () => {
     const { problems, report } = checkUrlsLoad(evidence([stated, other], { urls: [stated.url] }));
     expect(problems).toEqual([]);
     expect(report).toMatchObject({ urls: 1 });
+  });
+});
+
+describe("checkGoneIcons", () => {
+  const ZOOM = "chrome://browser/skin/add-circle-fill.svg";
+  const entry: Accepted = {
+    kind: "notRestored",
+    key: ZOOM,
+    names: ["drawing"],
+    systems: ["linux"],
+    versions: ["164.0a1"],
+    what: "test",
+    reason: "test",
+    evidence: "test",
+  };
+  const where = { platform: "linux", version: "164.0a1", scene: "" } as const;
+
+  it("passes an icon the target no longer has only where an accepted difference names its drawing", () => {
+    const taken = checkGoneIcons("164.0a1", [ZOOM], accepting([entry], where, "notRestored"));
+    expect(taken.problems).toEqual([]);
+    expect(taken.used).toHaveLength(1);
+    const untaken = checkGoneIcons("164.0a1", [ZOOM], accepting([], where, "notRestored"));
+    expect(untaken.problems).toEqual([
+      expect.stringMatching(
+        /^Icons whose file Firefox 164\.0a1 no longer has.*add-circle-fill\.svg/,
+      ),
+    ]);
+    expect(checkGoneIcons("164.0a1", [], () => undefined).problems).toEqual([]);
   });
 });

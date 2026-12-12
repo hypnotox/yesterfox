@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Known } from "../../src/compare/across.ts";
 import {
+  ADDED_PROPERTIES,
   checkRenames,
   KNOWN,
   MAY_PAIR,
@@ -21,7 +22,7 @@ const RENAME = {
 };
 
 describe("the known changes", () => {
-  it("name the keyword rename of 162.0 and 163.0, no property change, and the search-mode header", () => {
+  it("name the keyword rename of 162.0 to 164.0a1, no property change, the search-mode header, and 164.0a1's new properties", () => {
     expect(
       VALUE_RENAMES.map(({ name, reference, target, versions }) => ({
         name,
@@ -34,7 +35,7 @@ describe("the known changes", () => {
         name: "position-visibility",
         reference: "anchors-visible",
         target: "anchor-visible",
-        versions: ["162.0", "163.0"],
+        versions: ["162.0", "163.0", "164.0a1"],
       },
     ]);
     expect(PROPERTY_CHANGES).toEqual([]);
@@ -46,10 +47,34 @@ describe("the known changes", () => {
       properties: PROPERTY_CHANGES,
       mayPair: MAY_PAIR,
       wrapped: WRAPPED,
+      added: ADDED_PROPERTIES,
     });
     expect(WRAPPED.map(({ reference, target, versions }) => [reference, target, versions])).toEqual(
-      [["image", "box", ["163.0"]]],
+      [["image", "box", ["163.0", "164.0a1"]]],
     );
+    // Each only where nothing sets it; the corners are drawn round, as before.
+    expect(
+      Object.fromEntries(
+        ADDED_PROPERTIES.map(({ name, value, versions }) => [name, [value, versions]]),
+      ),
+    ).toEqual({
+      ...Object.fromEntries(
+        [
+          "bottom-left",
+          "bottom-right",
+          "end-end",
+          "end-start",
+          "start-end",
+          "start-start",
+          "top-left",
+          "top-right",
+        ].map((corner) => [`corner-${corner}-shape`, ["superellipse(1)", ["164.0a1"]]]),
+      ),
+      "line-clamp": ["none", ["164.0a1"]],
+      "link-parameters": ["none", ["164.0a1"]],
+      "margin-trim": ["none", ["164.0a1"]],
+      "text-autospace-size": ["0.125", ["164.0a1"]],
+    });
   });
 });
 
@@ -107,7 +132,13 @@ describe("staleRenames", () => {
     reason: "test",
     evidence: "test",
   };
-  const known: Known = { values: [RENAME], properties: [], mayPair: [mayPair], wrapped: [] };
+  const known: Known = {
+    values: [RENAME],
+    properties: [],
+    mayPair: [mayPair],
+    wrapped: [],
+    added: [],
+  };
   const nothing = { values: [], properties: [], mayPair: [], movedUrls: [] };
 
   it("names every row of the run's version that no comparison of the run used", () => {
@@ -131,6 +162,23 @@ describe("staleRenames", () => {
     ]);
     expect(
       staleRenames(withWrapped, "162.0", [{ ...nothing, values: [RENAME], wrapped: [wrapped] }]),
+    ).toEqual([]);
+  });
+
+  it("names a property only the target computes that was not left out", () => {
+    const added = {
+      name: "margin-trim",
+      value: "none",
+      versions: ["162.0"],
+      reason: "test",
+      evidence: "test",
+    };
+    const withAdded = { ...known, mayPair: [], added: [added] };
+    expect(staleRenames(withAdded, "162.0", [{ ...nothing, values: [RENAME] }])).toEqual([
+      "margin-trim, which only the target computes, was not left out: the target does not record it, or an element has another value than none.",
+    ]);
+    expect(
+      staleRenames(withAdded, "162.0", [{ ...nothing, values: [RENAME], added: [added] }]),
     ).toEqual([]);
   });
 

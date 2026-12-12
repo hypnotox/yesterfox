@@ -48,6 +48,23 @@ export interface MayPair extends Grounds {
   readonly target: string;
 }
 
+/**
+ * A property that only the target build computes, which makes no difference
+ * while every element has the value it has wherever nothing sets it: there it
+ * does what the reference build does without it.
+ */
+export interface AddedProperty extends Grounds {
+  readonly name: string;
+  /** What every element computes for it where nothing sets it. */
+  readonly value: string;
+  /**
+   * A property of the reference build that no capture records, whose value
+   * this one carries with `suffix` after it: such a value is that property's,
+   * which the reference build has too and which is compared in neither.
+   */
+  readonly carries?: { readonly name: string; readonly suffix: string };
+}
+
 /** What is known to be the same thing under another name in a target build. */
 export interface Known {
   readonly values: readonly ValueRename[];
@@ -55,6 +72,8 @@ export interface Known {
   readonly mayPair: readonly MayPair[];
   /** Elements the target wraps in another, which takes their key (`rekeyWrapped`). */
   readonly wrapped: readonly Wrapped[];
+  /** Properties only the target computes, left out where they make no difference. */
+  readonly added: readonly AddedProperty[];
 }
 
 /** A URL of the target build that holds what another URL holds in the reference build. */
@@ -71,6 +90,8 @@ export interface Used {
   readonly movedUrls: readonly MovedUrl[];
   /** Rows of `Known.wrapped` that keyed an element (`rekeyWrapped`) or left a difference out. */
   readonly wrapped?: readonly Wrapped[];
+  /** Rows of `Known.added` that left a property only the target records out. */
+  readonly added?: readonly AddedProperty[];
 }
 
 export interface AcrossBuilds {
@@ -104,6 +125,10 @@ export function inEffect<Row extends Grounds>(rows: readonly Row[], version: str
  * - on a wrapper (`rekeyWrapped`), a difference in a property that its row
  *   names as given by the kind of element is left out, unless either value
  *   is `none`;
+ * - a property only the target records is left out of the comparison's
+ *   lists where `known.added` names it and every element of the target has
+ *   the row's value for it or none, or one that carries the value of a
+ *   property the reference build has and records nowhere;
  * - a difference that goes away once each URL of the target in `movedUrls`
  *   is read as its URL in the reference build is left out. Give only the
  *   pairs where the target's URL is known to load what the reference
@@ -132,6 +157,7 @@ export function compareAcrossBuilds(
     mayPair: new Set<MayPair>(),
     movedUrls: new Set<MovedUrl>(),
     wrapped: new Set<Wrapped>(),
+    added: new Set<AddedProperty>(),
   };
 
   const recordedByReference = new Set(reference.properties);
@@ -160,6 +186,25 @@ export function compareAcrossBuilds(
   });
 
   const comparison = compareCaptures(reference, targetAsReference);
+  // A property only the target records that does nothing on any element.
+  const read = valueReader(target);
+  const addedRows = inEffect(known.added, version);
+  const isInert = (name: string) => {
+    const row = addedRows.find((r) => r.name === name);
+    if (!row || recordedByReference.has(name)) return false;
+    const { carries } = row;
+    // What is carried would be compared if the reference build recorded it.
+    if (carries && recordedByReference.has(carries.name)) return false;
+    const inert = target.elements.every((element) => {
+      // Firefox computes no style for an element it never styled, such as
+      // one in a popup that was never opened: every value of it is empty.
+      const value = read(element, name) ?? "";
+      if (value === row.value || value === "") return true;
+      return carries !== undefined && value.endsWith(carries.suffix);
+    });
+    if (inert) used.added.add(row);
+    return inert;
+  };
   // What a wrapper differs in from the element it stands for by its kind alone.
   const wrappedRows = inEffect(known.wrapped, version);
   const wrappers = new Set(
@@ -204,7 +249,7 @@ export function compareAcrossBuilds(
       elementsOnlyInA: onlyIn(reference, comparison.elementsOnlyInA),
       elementsOnlyInB: onlyIn(target, comparison.elementsOnlyInB),
       propertiesOnlyInA: comparison.propertiesOnlyInA,
-      propertiesOnlyInB: comparison.propertiesOnlyInB,
+      propertiesOnlyInB: comparison.propertiesOnlyInB.filter((name) => !isInert(name)),
       differences: comparison.differences.filter(
         (d) => !unpaired.keys.has(d.key) && !isRename(d) && !isMove(d) && !isKind(d),
       ),
@@ -216,6 +261,18 @@ export function compareAcrossBuilds(
       mayPair: [...used.mayPair],
       movedUrls: [...used.movedUrls],
       wrapped: [...used.wrapped],
+      added: [...used.added],
     },
+  };
+}
+
+/** Reads an element's computed value of a property a capture records; undefined if it records none. */
+function valueReader(capture: Capture) {
+  const index = new Map(capture.properties.map((name, at) => [name, at]));
+  return (element: Capture["elements"][number], name: string): string | undefined => {
+    const at = index.get(name);
+    if (at === undefined) return undefined;
+    const value = element.style[at];
+    return value === undefined ? undefined : capture.values[value];
   };
 }

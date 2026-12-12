@@ -136,7 +136,7 @@ export const UNSEEN: readonly Unseen[] = [
     name: "padding-left",
     values: { proton: "0px", restored: "8px" },
     systems: ["linux"],
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     reason: SIDEBAR_BOX_REASON,
     evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of npm run verify:restore on Linux (2026-12-09) and of the Linux job of Reference run 48428914497 (34f4ad0, 2026-12-10)`,
   },
@@ -145,7 +145,7 @@ export const UNSEEN: readonly Unseen[] = [
     name: "padding-left",
     values: { proton: "0px", restored: "5.5px" },
     systems: ["darwin"],
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     reason: SIDEBAR_BOX_REASON,
     evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of the macOS job of Reference run 48428914497 (34f4ad0, 2026-12-10)`,
   },
@@ -154,7 +154,7 @@ export const UNSEEN: readonly Unseen[] = [
     name: "padding-left",
     values: { proton: "0px", restored: "6px" },
     systems: ["win32"],
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     reason: SIDEBAR_BOX_REASON,
     evidence: `${SIDEBAR_BOX_SOURCE}; ${SIDEBAR_BOX_SEEN}, of the Windows jobs of Reference runs 48562425375 (0cf6a64) and 48565477150 (edf00f1), 2026-12-10`,
   },
@@ -216,6 +216,8 @@ export interface NoOp {
   readonly evidence: readonly Evidence[];
   /** The `unseen` rows that took a difference. */
   readonly usedUnseen: readonly Unseen[];
+  /** Tokens that Proton lacks on an element and the restore gives it; reported, never judged. */
+  readonly tokensProtonLacks: readonly Difference[];
 }
 
 /**
@@ -224,9 +226,11 @@ export interface NoOp {
  * difference applies; only a row of `unseen` takes a difference, on an
  * element hidden in both captures. Differences on the elements of the parts
  * left to Nova (`leftToNova`) are not judged: the restore gives them Nova's
- * tokens, which under Proton's rules no user sees. Elements and properties
- * only one capture has are judged everywhere, since a stylesheet adds and
- * removes none of them.
+ * tokens, which under Proton's rules no user sees. A token that Proton lacks
+ * on an element, such as one new in the target, is reported and not judged,
+ * as in the direct check: what it does shows in standard properties (the
+ * owner, 2026-12-12). Elements and properties only one capture has are
+ * judged everywhere, since a stylesheet adds and removes none of them.
  */
 export function assessNoOp(
   proton: Capture,
@@ -240,9 +244,12 @@ export function assessNoOp(
     ...onProton,
     differences: onProton.differences.filter((d) => !leftToNova.has(d.key)),
   };
+  const lacks = (d: Difference) => isTokenValue(d) && d.a === "";
+  const tokensProtonLacks = changed.differences.filter(lacks);
   const takes = unseenIn(unseen, proton, protonRestored);
   const usedUnseen = new Set<Unseen>();
   const notUnseen = changed.differences.filter((d) => {
+    if (lacks(d)) return false;
     const row = takes(d);
     if (row) usedUnseen.add(row);
     return row === undefined;
@@ -251,7 +258,7 @@ export function assessNoOp(
   if (!isEmpty(objected)) {
     object("The restore changes Proton itself", ["Proton", "Proton with the restore"], objected);
   }
-  return { changed, problems, evidence, usedUnseen: [...usedUnseen] };
+  return { changed, problems, evidence, usedUnseen: [...usedUnseen], tokensProtonLacks };
 }
 
 /**

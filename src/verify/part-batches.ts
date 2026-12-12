@@ -148,7 +148,12 @@ export interface StateReport {
   /** Each combination, by key. */
   readonly combinations: Record<string, ReturnType<typeof assessCombination>["report"]>;
   /** The No-op of the base alone on the reference build. */
-  noOp?: { readonly differences: number; readonly elementsOnlyOne: number };
+  noOp?: {
+    readonly differences: number;
+    readonly elementsOnlyOne: number;
+    /** Of `differences`, those in tokens Proton lacks, which are reported, not judged. */
+    readonly tokensProtonLacks: number;
+  };
 }
 
 /** What the judge holds of one state while its captures come, and until R6 for a state with every part joined. */
@@ -246,6 +251,7 @@ export function partsJudge(
       differences: judged.changed.differences.length,
       elementsOnlyOne:
         judged.changed.elementsOnlyInA.length + judged.changed.elementsOnlyInB.length,
+      tokensProtonLacks: judged.tokensProtonLacks.length,
     };
     return [...judged.problems];
   };

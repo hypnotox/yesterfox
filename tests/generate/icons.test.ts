@@ -233,6 +233,9 @@ describe("locate", () => {
     ]);
     expect(several.located).toEqual([]);
     expect(several.notLocated[0]?.why).toMatch(/2 with its bytes: .*one\/b\.svg, .*two\/b\.svg/);
+    // Gone is what the target has neither at its place nor by its bytes.
+    expect(none.gone).toEqual([stays.url, moves.url, reference[2]?.url]);
+    expect(several.gone).toEqual([stays.url, reference[2]?.url]);
   });
 
   it("lists the target's files that the reference build has neither at their place nor with their bytes", () => {
@@ -269,6 +272,7 @@ describe("withTargetUrls", () => {
     notLocated: [],
     asksNova: [],
     added: [],
+    gone: [],
     ...more,
   });
 
@@ -286,9 +290,22 @@ describe("withTargetUrls", () => {
   });
 
   it("refuses an icon that the target was not found to have", () => {
-    const lost = target({ located: [], notLocated: [{ url: source.url, why: "gone" }] });
-    expect(() => withTargetUrls([source], lost)).toThrow(/audio\.svg \(gone\)/);
+    const lost = target({
+      located: [],
+      notLocated: [{ url: source.url, why: "2 with its bytes" }],
+    });
+    expect(() => withTargetUrls([source], lost)).toThrow(/audio\.svg \(2 with its bytes\)/);
     expect(() => withTargetUrls([source], target({ located: [] }))).toThrow(/not looked for/);
+  });
+
+  it("leaves out an icon that the target no longer has at all", () => {
+    const why = "no file and none with its bytes";
+    const gone = target({
+      located: [],
+      notLocated: [{ url: source.url, why }],
+      gone: [source.url],
+    });
+    expect(withTargetUrls([source], gone)).toEqual([]);
   });
 });
 

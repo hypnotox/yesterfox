@@ -229,7 +229,7 @@ const inSplitView = (
   names: [name],
   values,
   systems,
-  versions: ["162.0", "163.0"],
+  versions: ["162.0", "163.0", "164.0a1"],
   scenes: SPLIT_VIEW,
   what,
   reason,
@@ -289,7 +289,7 @@ const addedButton = (
   keys: [`${NOTIFICATION}/span:1/moz-button:1`],
   restores,
   systems,
-  versions: ["162.0", "163.0"],
+  versions: ["162.0", "163.0", "164.0a1"],
   scenes: SPLIT_VIEW,
   what: NOTIFICATION_BUTTON_WHAT,
   reason: NOTIFICATION_BUTTON_REASON,
@@ -304,6 +304,17 @@ const NEW_MENU_ITEM_REASON =
 // first judged it with these entries.
 const in163 = (report: string) =>
   `${report} of npm run verify:restore -- --target 163.0 on Linux and of the Linux, Windows, and macOS restore artifacts of 48970222624 (c263834, 2026-12-12)`;
+
+// Where a difference of Nightly 164.0a1 was found: the local run of the check
+// on Linux, and the restore artifacts of every system in the Reference run
+// that first judged it.
+const in164 = (report: string) =>
+  `${report} of npm run verify:restore -- --target 164.0a1 on Linux and of the Linux, Windows, and macOS restore artifacts of 48978963188 (956f161, 2026-12-12)`;
+
+const SYNCED_TABS_MENU_164 =
+  "164.0a1 adds items to duplicate a tab group and copy its links, and moves the menu's separators around them; they are new features, which the restore leaves, and it cannot move elements.";
+const SYNCED_TABS_MENU_164_SOURCE =
+  "chrome://browser/content/browser.xhtml:1130-1168 in 164.0a1, against :1109-1141 in 161.0";
 
 const ACCOUNT_BUTTON_163 =
   "163.0 removes `#fxa-avatar-image` and draws the avatar with the button's own `.toolbarbutton-icon`, setting the image on the button, which its icon and label inherit, and placing the label in the stack's grid; the restore keeps that, since 161's rules for the removed image match nothing there.";
@@ -344,7 +355,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "gone",
     keys: [`${NOTIFICATION}/span:1/button:1`],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     scenes: SPLIT_VIEW,
     what: NOTIFICATION_BUTTON_WHAT,
     reason: NOTIFICATION_BUTTON_REASON,
@@ -377,40 +388,43 @@ export const ACCEPTED: readonly Accepted[] = [
       "#tabpanel-2/box:1/stack:1/split-view-footer:1",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     scenes: SPLIT_VIEW,
     what: "In split view, the bar with a page's address at the foot of the page is Firefox's new one.",
     reason:
       "162.0 replaces Proton's `split-view-footer` with an `address-footer` element; the restore styles the new one but cannot bring back the old.",
     evidence: inRun("structure-splitViewNotification-*.json"),
   },
-  {
-    kind: "added",
-    keys: [
-      "#tabpanel-1/box:1/stack:1/address-footer:1",
-      "#tabpanel-2/box:1/stack:1/address-footer:1",
-    ],
-    // Its corners, the colour of its warning icon, and where it sits, as
-    // the restore states them over Nova's.
-    restores: [
-      "border-top-left-radius",
-      "border-bottom-right-radius",
-      "stroke",
-      "top",
-      "bottom",
-      "left",
-      "right",
-    ],
-    systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
-    scenes: SPLIT_VIEW,
-    what: "In split view, the bar with a page's address at the foot of the page is Firefox's new one.",
-    reason:
-      "162.0 replaces Proton's `split-view-footer` with an `address-footer` element; the restore styles the new one but cannot bring back the old.",
-    evidence: inRun(
-      "structure-splitViewNotification-*.json (restoredOnAdded: corners 12 px to 8 px, the warning icon's colour, and shifts of 1.5 px or less, which show in top only in the compact state)",
-    ),
-  },
+  ...(
+    [
+      [
+        ["162.0", "163.0"],
+        ["top", "bottom", "left", "right"],
+      ],
+      // In 164.0a1 the restore leaves its bottom and right as they are (Linux, 2026-12-12).
+      [["164.0a1"], ["top", "left"]],
+    ] as const
+  ).map(
+    ([versions, placed]): Added => ({
+      kind: "added",
+      keys: [
+        "#tabpanel-1/box:1/stack:1/address-footer:1",
+        "#tabpanel-2/box:1/stack:1/address-footer:1",
+      ],
+      // Its corners, the colour of its warning icon, and where it sits, as
+      // the restore states them over Nova's.
+      restores: ["border-top-left-radius", "border-bottom-right-radius", "stroke", ...placed],
+      systems: EVERY_SYSTEM,
+      versions,
+      scenes: SPLIT_VIEW,
+      what: "In split view, the bar with a page's address at the foot of the page is Firefox's new one.",
+      reason:
+        "162.0 replaces Proton's `split-view-footer` with an `address-footer` element; the restore styles the new one but cannot bring back the old.",
+      evidence: inRun(
+        "structure-splitViewNotification-*.json (restoredOnAdded: corners 12 px to 8 px, the warning icon's colour, and shifts of 1.5 px or less, which show in top only in the compact state)",
+      ),
+    }),
+  ),
   // Closed panels whose elements 162.0 built anew.
   {
     kind: "gone",
@@ -421,7 +435,7 @@ export const ACCEPTED: readonly Accepted[] = [
       ),
     ],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "The colour swatches of the tab group editor are Firefox's new ones.",
     reason:
       "162.0 builds the swatches anew, as a `moz-visual-picker`, only when the editor first opens, in place of Proton's radio buttons and their labels; a stylesheet cannot bring the old elements back.",
@@ -431,7 +445,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "added",
     keys: ["#tab-group-editor-swatches-placeholder"],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "The colour swatches of the tab group editor are Firefox's new ones.",
     reason:
       "162.0 builds the swatches anew, as a `moz-visual-picker`, only when the editor first opens, in place of Proton's radio buttons and their labels; a stylesheet cannot bring the old elements back.",
@@ -447,7 +461,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#tab-group-properties-and-actions/toolbarseparator:1",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The tab group editor's header, name field, and colour swatches stand in Firefox 163's order, without the line under the header.",
     reason: TAB_GROUP_EDITOR_163,
     evidence: `${in163("structure-*.json in every scene and state")}; ${TAB_GROUP_EDITOR_163_SOURCE}`,
@@ -476,7 +490,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "width",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The tab group editor's header, name field, and colour swatches stand in Firefox 163's order, without the line under the header.",
     reason: TAB_GROUP_EDITOR_163,
     evidence: `${in163("structure-*.json in every scene and state")} (restoredOnAdded: the header and the name's label shown as Proton shows them); ${TAB_GROUP_EDITOR_163_SOURCE}`,
@@ -490,7 +504,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#downloadsPanel-privateBrowsing/moz-button-group:1/button:2",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox's new buttons.",
     reason:
       "162.0 builds these buttons as `moz-button`, whose inside is a shadow tree of its own, in place of Proton's `button`; a stylesheet cannot bring the old elements back.",
@@ -505,7 +519,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#downloadsPanel-privateBrowsing-acceptButton",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "In the downloads panel, the buttons for a blocked download and for private downloads are Firefox's new buttons.",
     reason:
       "162.0 builds these buttons as `moz-button`, whose inside is a shadow tree of its own, in place of Proton's `button`; a stylesheet cannot bring the old elements back.",
@@ -519,7 +533,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#sidebar-history-context-forget-card-site",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "Menu items that Firefox 162 adds are there: one in the View menu's list of sidebars, and two in the context menu of the history sidebar.",
     reason:
       "They are new features of 162.0, not part of the look; a restore of the look leaves them, and the restore does not change them.",
@@ -529,7 +543,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "added",
     keys: ["#menu_findSelection"],
     systems: ["darwin"],
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "The Edit menu has the item Use Selection for Find, which Firefox 162 adds.",
     reason: NEW_MENU_ITEM_REASON,
     evidence: `${inRun("structure-*.json in every scene and state", ["darwin"])}; reference/161.0/darwin/elements.txt has no #menu_findSelection; localization/en-US/browser/menubar.ftl:112-114 (menu-edit-find-selection) is new in 162.0, and CustomKeysParent.sys.mjs:169-171 in 162.0 names key_findSelection on macOS only`,
@@ -541,7 +555,7 @@ export const ACCEPTED: readonly Accepted[] = [
     key: "chrome://global/skin/icons/pdf.svg",
     names: ["drawing"],
     systems: EVERY_SYSTEM,
-    versions: ["162.0", "163.0"],
+    versions: ["162.0", "163.0", "164.0a1"],
     what: "The icon of a PDF file is Firefox's new drawing.",
     reason:
       "162.0 redrew the file in place, with no drawing of Proton's left in it to show, and the restore draws icons only from what their files hold.",
@@ -557,7 +571,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#trust-icon-tooltip-label",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "Things Firefox 163 adds are there: an item to open a link in a mini window and two separators in the page's context menu, and a tooltip for the site information icon.",
     reason:
       "They are new features of 163.0, not part of the look; a restore of the look leaves them, and the restore does not change them.",
@@ -570,7 +584,7 @@ export const ACCEPTED: readonly Accepted[] = [
     // restore puts back to Proton's in the Dark theme.
     restores: ["background-color", "background-image"],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "Bookmarking a page plays Firefox 163's new animation on the star, in Proton's accent colour.",
     reason:
       "163.0 adds elements for an animation of the bookmark star; a restore of the look keeps them, and their colours follow the accent colour that the restore puts back.",
@@ -580,7 +594,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "added",
     keys: ["#sidebar-panel-header>>/div:1/slot:1"],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The sidebar's header has room for buttons before its close button, as in Firefox 163.",
     reason: SIDEBAR_HEADER_163,
     evidence: `${in163("structure-*.json in every scene and state")}; ${SIDEBAR_HEADER_163_SOURCE}`,
@@ -590,7 +604,7 @@ export const ACCEPTED: readonly Accepted[] = [
     key: "#sidebar-panel-header>>/div:1/h4:1",
     names: ["margin-right"],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The title of the sidebar's header takes the space up to its buttons, as in Firefox 163; it sits where Proton's does.",
     reason: SIDEBAR_HEADER_163,
     evidence: `${in163("differences-*.json in every scene and state (auto, or the space it takes in the open sidebar)")}; ${SIDEBAR_HEADER_163_SOURCE}`,
@@ -599,7 +613,7 @@ export const ACCEPTED: readonly Accepted[] = [
     kind: "gone",
     keys: ["#downloadsPanel-blockedSubview/vbox:1/hbox:1/image:1"],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The details of a blocked download show no warning image beside their title, as in Firefox 163.",
     reason:
       "163.0 removes the image beside the title of the blocked download's details; a stylesheet cannot bring an element back.",
@@ -612,7 +626,7 @@ export const ACCEPTED: readonly Accepted[] = [
     names: ["list-style-image"],
     values: { proton: "none", restored: 'url("chrome://browser/skin/fxa/avatar-empty.svg")' },
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
     reason: ACCOUNT_BUTTON_163,
     evidence: `${in163("differences-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -625,7 +639,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "#fxa-toolbar-menu-button/stack:1/label:1",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
     reason: ACCOUNT_BUTTON_163,
     evidence: `${in163("structure-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -644,7 +658,7 @@ export const ACCEPTED: readonly Accepted[] = [
       "border-top-right-radius",
     ],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
     reason: ACCOUNT_BUTTON_163,
     evidence: `${in163("structure-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -655,7 +669,7 @@ export const ACCEPTED: readonly Accepted[] = [
     names: ["height"],
     values: { proton: "0px", restored: "16px" },
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
     reason: ACCOUNT_BUTTON_163,
     evidence: `${in163("differences-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -667,7 +681,7 @@ export const ACCEPTED: readonly Accepted[] = [
       names: ["box.height"],
       values: { proton: "0", restored: "16" },
       systems: [system],
-      versions: ["163.0"],
+      versions: ["163.0", "164.0a1"],
       what: "The account button shows Proton's avatar, drawn by the button's own icon instead of an image of its own.",
       reason: ACCOUNT_BUTTON_163,
       evidence: `${in163("differences-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -678,7 +692,7 @@ export const ACCEPTED: readonly Accepted[] = [
     key: "#fxa-avatar-label",
     names: ["grid-column-start", "grid-row-start", "list-style-image", "z-index"],
     systems: EVERY_SYSTEM,
-    versions: ["163.0"],
+    versions: ["163.0", "164.0a1"],
     what: "The account button's hidden label stands in the second column of the button's stack, where Firefox 163 puts it.",
     reason: ACCOUNT_BUTTON_163,
     evidence: `${in163("differences-*.json in every scene and state")}; ${ACCOUNT_BUTTON_163_SOURCE}`,
@@ -702,13 +716,168 @@ export const ACCEPTED: readonly Accepted[] = [
       key,
       names: ["drawing"],
       systems: EVERY_SYSTEM,
-      versions: ["163.0"],
+      versions: ["163.0", "164.0a1"],
       what: `${name} is Firefox 163's new drawing.`,
       reason:
         "163.0 redrew the file in place, with no drawing of Proton's left in it to show, and the restore draws icons only from what their files hold.",
       evidence: `${in163("icons-target.json (drift)")}; ${key} in 161.0 and 163.0b3`,
     }),
   ),
+  // The app menu's zoom icons, which 164.0a1 removed (the owner, 2026-12-12).
+  ...(
+    [
+      ["chrome://browser/skin/add-circle-fill.svg", "plus"],
+      ["chrome://browser/skin/subtract-circle-fill.svg", "minus"],
+    ] as const
+  ).map(
+    ([key, sign]): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["drawing"],
+      systems: EVERY_SYSTEM,
+      versions: ["164.0a1"],
+      what: `The app menu's zoom button shows Firefox 164's ${sign} on a round background instead of Proton's.`,
+      reason:
+        "164.0a1 removed the file with Proton's drawing; a drawing that a user stylesheet brings along gets no theme colours in Firefox's own windows, so the restore keeps Firefox 164's.",
+      evidence: `${in164("icons-target.json")}; chrome://browser/skin/menupanel.css:13-19 and customizableui/panelUI-shared.css:1848-1867 in 164.0a1, with no ${key.slice(key.lastIndexOf("/") + 1)}`,
+    }),
+  ),
+  // Customize mode's density menu, which 164.0a1 removed with its icons.
+  ...[
+    "chrome://browser/skin/customizableui/density-normal.svg",
+    "chrome://browser/skin/customizableui/density-compact.svg",
+    "chrome://browser/skin/customizableui/density-touch.svg",
+  ].map(
+    (key): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["drawing"],
+      systems: EVERY_SYSTEM,
+      versions: ["164.0a1"],
+      what: "Customize mode has no menu for the toolbar's density, which Firefox 164 replaced with a link to its settings.",
+      reason:
+        "164.0a1 removed the menu and its icons; a restore of the look cannot bring back elements, and states none of Proton's rules for an icon that is gone.",
+      evidence: `${in164("derivation.json (alignment.goneImages)")}; chrome://browser/skin/customizableui/customizeMode.css:342 and chrome://browser/content/browser.xhtml:7506 in 164.0a1, against customizeMode.css:366-376 in 161.0`,
+    }),
+  ),
+  // Nightly's own branding.
+  ...(
+    [
+      ["chrome://branding/content/about-wordmark.svg", "The Firefox wordmark"],
+      ["chrome://branding/content/about-logo.svg", "The Firefox logo"],
+    ] as const
+  ).map(
+    ([key, name]): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["drawing"],
+      systems: EVERY_SYSTEM,
+      versions: ["164.0a1"],
+      what: `${name} is Nightly's.`,
+      reason:
+        "Nightly is branded as Nightly; branding is not part of the look the restore puts back.",
+      evidence: `${in164("icons-target.json (drift)")}; ${key} in 161.0 and 164.0a1`,
+    }),
+  ),
+  {
+    kind: "notRestored",
+    key: "#PanelUI-menu-button/label:1::before",
+    names: ["content"],
+    values: { proton: '"Firefox"', restored: '"Nightly"' },
+    systems: EVERY_SYSTEM,
+    versions: ["164.0a1"],
+    what: "The app menu button's hidden label names Nightly.",
+    reason:
+      "Nightly is branded as Nightly; branding is not part of the look the restore puts back.",
+    evidence: `${in164("differences-*.json in every scene and state")}; the brand's short name in 164.0a1`,
+  },
+  // macOS's application menu names the application.
+  ...(
+    [
+      [
+        "#menu_setAsDefault/label:1::before",
+        "Set Firefox as Default Browser",
+        "Set Nightly as Default Browser",
+      ],
+      ["#menu_mac_hide_app/label:1::before", "Hide Firefox", "Hide Nightly"],
+    ] as const
+  ).map(
+    ([key, proton, restored]): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["content"],
+      values: { proton: `"${proton}"`, restored: `"${restored}"` },
+      systems: ["darwin"],
+      versions: ["164.0a1"],
+      what: `The application menu's item "${restored}" names Nightly.`,
+      reason:
+        "Nightly is branded as Nightly; branding is not part of the look the restore puts back.",
+      evidence: `${in164("differences-*.json in every scene and state")}; the brand's short name in 164.0a1`,
+    }),
+  ),
+  {
+    kind: "added",
+    keys: ["#context-look-up", "#context-sep-look-up"],
+    systems: ["darwin"],
+    versions: ["164.0a1"],
+    what: "On macOS, the page's context menu has Firefox 164's item to look up the selected word.",
+    reason:
+      "It is a new feature of 164.0a1, not part of the look; a restore of the look leaves it, and the restore does not change it.",
+    evidence: `${in164("structure-*.json in every scene and state")}; chrome://browser/content/nsContextMenu.sys.mjs:3074 in 164.0a1, which shows the item on macOS; 161.0 and 163.0b3 have no #context-look-up`,
+  },
+  // The synced tabs' context menu in the sidebar gains items for tab groups.
+  {
+    kind: "gone",
+    keys: [
+      "#sidebar-synced-tabs-context-menu/menuseparator:1",
+      "#sidebar-synced-tabs-context-menu/menuseparator:2",
+      "#sidebar-synced-tabs-context-menu/menuseparator:3",
+    ],
+    systems: EVERY_SYSTEM,
+    versions: ["164.0a1"],
+    what: "The context menu of synced tabs in the sidebar has Firefox 164's items for tab groups, with its separators in other places.",
+    reason: SYNCED_TABS_MENU_164,
+    evidence: `${in164("structure-*.json in every scene and state")}; ${SYNCED_TABS_MENU_164_SOURCE}`,
+  },
+  {
+    kind: "added",
+    keys: [
+      "#sidebar-synced-tabs-context-menu/menuseparator:1",
+      "#sidebar-synced-tabs-context-menu/menuseparator:2",
+      "#sidebar-synced-tabs-context-menu/menuseparator:3",
+      "#sidebar-synced-tabs-context-menu/menuseparator:4",
+      "#sidebar-synced-tabs-context-duplicate-tab-group",
+      "#sidebar-synced-tabs-context-copy-tab-group-links",
+    ],
+    systems: EVERY_SYSTEM,
+    versions: ["164.0a1"],
+    what: "The context menu of synced tabs in the sidebar has Firefox 164's items for tab groups, with its separators in other places.",
+    reason: SYNCED_TABS_MENU_164,
+    evidence: `${in164("structure-*.json in every scene and state")}; ${SYNCED_TABS_MENU_164_SOURCE}`,
+  },
+  {
+    kind: "added",
+    keys: ["#context-translate-page", "#context-frameOsPid"],
+    systems: EVERY_SYSTEM,
+    versions: ["164.0a1"],
+    what: "Things Firefox 164 adds are there: an item to translate the page in the page's context menu, and one naming the frame's process in its frame menu.",
+    reason:
+      "They are new features of 164.0a1, not part of the look; a restore of the look leaves them, and the restore does not change them.",
+    evidence: `${in164("structure-*.json in every scene and state")}; chrome://browser/content/browser.xhtml:1719 and 1775 in 164.0a1, which 163.0b3 has not`,
+  },
+  {
+    kind: "added",
+    keys: ["#tab-preview-panel/div:2/div:3"],
+    // Its text and border follow the panel's text colour, which the restore
+    // puts back to Proton's in the Dark theme.
+    restores: ["color", "border-top-color"],
+    systems: EVERY_SYSTEM,
+    versions: ["164.0a1"],
+    what: "A tab's preview says when the tab is being shared, as in Firefox 164, in Proton's text colour.",
+    reason:
+      "164.0a1 adds the notice to the preview; a restore of the look keeps it, and its colours follow the panel's text colour that the restore puts back.",
+    evidence: `${in164("structure-*.json in every scene and state (restoredOnAdded in the Dark theme)")}; chrome://browser/content/browser.xhtml:2056-2058 in 164.0a1`,
+  },
 ];
 
 export function applies(entry: Accepted, where: Where): boolean {

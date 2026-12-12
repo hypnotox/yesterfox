@@ -395,6 +395,8 @@ export interface TargetIcons {
   readonly asksNova: readonly string[];
   /** The target's files that the reference build has neither at their place nor with their bytes. */
   readonly added: readonly { readonly url: string; readonly unsteady: boolean }[];
+  /** URLs of the reference build's files that the target has neither at their place nor with their bytes. */
+  readonly gone: readonly string[];
 }
 
 /** Where the target's files are that the reference build's icons are, before asking for their URLs. */
@@ -407,6 +409,7 @@ export function locate(
   notLocated: TargetIcons["notLocated"];
   asksNova: string[];
   added: TargetIcons["added"];
+  gone: string[];
 } {
   const placeOf = (file: { archive: string; path: string }) => file.archive + file.path;
   const atPlace = new Map(target.map((file) => [placeOf(file), file]));
@@ -436,6 +439,9 @@ export function locate(
   return {
     located,
     notLocated,
+    gone: reference
+      .filter((file) => !atPlace.has(placeOf(file)) && !withBytes.has(file.sha256))
+      .map((file) => file.url),
     asksNova: target.filter((file) => file.asksNova).map((file) => file.url),
     added: target
       .filter((file) => !places.has(placeOf(file)) && !hashes.has(file.sha256))
@@ -474,21 +480,29 @@ export async function locateIcons(
 
 /**
  * The icon sources with the URLs of the target added to those of the reference
- * build, so that one restore serves both. Refuses an icon that the target was
- * not found to have, since the restore would leave it Nova's there.
+ * build, so that one restore serves both. An icon the target no longer has at
+ * all (`gone`) is left out: there is no file to draw it on, and the target's
+ * own rules for its elements are kept (`alignBuilds`). Refuses an icon that
+ * the target was not found to have otherwise, such as one whose bytes it has
+ * in several files, since the restore would leave it Nova's there.
  */
 export function withTargetUrls(sources: readonly IconSource[], target: TargetIcons): IconSource[] {
-  if (target.notLocated.length > 0) {
-    const which = target.notLocated.map(({ url, why }) => `${url} (${why})`).join("; ");
+  const gone = new Set(target.gone);
+  const notLocated = target.notLocated.filter(({ url }) => !gone.has(url));
+  if (notLocated.length > 0) {
+    const which = notLocated.map(({ url, why }) => `${url} (${why})`).join("; ");
     throw new Error(`Icons that Firefox ${target.version} was not found to have: ${which}.`);
   }
   const targetUrls = new Map(target.located.map((icon) => [icon.url, icon.urls]));
-  return sources.map((source) => {
-    const theirs = targetUrls.get(source.url);
-    if (!theirs) throw new Error(`${source.url} was not looked for in Firefox ${target.version}.`);
-    const otherUrls = [...new Set([...source.otherUrls, ...theirs])];
-    return { ...source, otherUrls: otherUrls.filter((url) => url !== source.url) };
-  });
+  return sources
+    .filter((source) => !gone.has(source.url))
+    .map((source) => {
+      const theirs = targetUrls.get(source.url);
+      if (!theirs)
+        throw new Error(`${source.url} was not looked for in Firefox ${target.version}.`);
+      const otherUrls = [...new Set([...source.otherUrls, ...theirs])];
+      return { ...source, otherUrls: otherUrls.filter((url) => url !== source.url) };
+    });
 }
 
 /**

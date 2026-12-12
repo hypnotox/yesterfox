@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compareAcrossBuilds, type Known, type MovedUrl } from "../../src/compare/across.ts";
-import { makeCapture } from "../helpers/capture.ts";
+import { type ElementSpec, makeCapture } from "../helpers/capture.ts";
 
 const WHY = { reason: "test", evidence: "test" };
 const RENAME = {
@@ -10,7 +10,7 @@ const RENAME = {
   versions: ["162.0"],
   ...WHY,
 };
-const NONE: Known = { values: [], properties: [], mayPair: [], wrapped: [] };
+const NONE: Known = { values: [], properties: [], mayPair: [], wrapped: [], added: [] };
 const NO_MOVES: readonly MovedUrl[] = [];
 const PIP_MOVED: MovedUrl = {
   target: "chrome://global/skin/pip.svg",
@@ -208,5 +208,72 @@ describe("compareAcrossBuilds", () => {
     );
     expect(across.comparison.differences).toEqual([]);
     expect(across.used.properties).toEqual([]);
+  });
+
+  describe("a property only the target computes", () => {
+    const SHAPE = {
+      name: "corner-top-left-shape",
+      value: "superellipse(1)",
+      versions: ["162.0"],
+      ...WHY,
+    };
+    const CLAMP = {
+      name: "line-clamp",
+      value: "none",
+      carries: { name: "-webkit-line-clamp", suffix: " -webkit-legacy" },
+      versions: ["162.0"],
+      ...WHY,
+    };
+    // As in the real captures, neither build records -webkit-line-clamp.
+    const old = (): ElementSpec => ({ style: { color: "red" } });
+    const now = (shape: string, line = "none") => ({
+      style: { color: "red", "corner-top-left-shape": shape, "line-clamp": line },
+    });
+    const across = (
+      b: Parameters<typeof makeCapture>[0],
+      known: Known,
+      a = { "#a": old(), "#b": old() },
+    ) => compareAcrossBuilds(reference(a), target(b), known, NO_MOVES);
+    const both = { ...NONE, added: [SHAPE, CLAMP] };
+
+    it("is left out where every element has its row's value, none, or what it carries", () => {
+      // #c was never styled: it computes nothing at all.
+      const found = across(
+        {
+          "#a": now("superellipse(1)"),
+          "#b": now("superellipse(1)", "2 -webkit-legacy"),
+          "#c": now("", ""),
+        },
+        both,
+      );
+      expect(found.comparison.propertiesOnlyInB).toEqual([]);
+      expect(found.used.added).toEqual([SHAPE, CLAMP]);
+    });
+
+    it("stays listed where an element has another value, or without a row", () => {
+      const shaped = across({ "#a": now("bevel"), "#b": now("superellipse(1)") }, both);
+      expect(shaped.comparison.propertiesOnlyInB).toEqual(["corner-top-left-shape"]);
+      expect(shaped.used.added).toEqual([CLAMP]);
+      // A clamp of its own, not the legacy property's.
+      const clamped = across(
+        { "#a": now("superellipse(1)", "3"), "#b": now("superellipse(1)") },
+        both,
+      );
+      expect(clamped.comparison.propertiesOnlyInB).toEqual(["line-clamp"]);
+      // What it carries is compared where the reference build records it.
+      const recorded = across(
+        { "#a": now("superellipse(1)", "2 -webkit-legacy"), "#b": now("superellipse(1)") },
+        both,
+        { "#a": { style: { color: "red", "-webkit-line-clamp": "2" } }, "#b": old() },
+      );
+      expect(recorded.comparison.propertiesOnlyInB).toEqual(["line-clamp"]);
+      const none = across({ "#a": now("superellipse(1)"), "#b": now("superellipse(1)") }, NONE);
+      expect(none.comparison.propertiesOnlyInB).toEqual(["corner-top-left-shape", "line-clamp"]);
+      const otherVersion = across(
+        { "#a": now("superellipse(1)"), "#b": now("superellipse(1)", "2") },
+        { ...NONE, added: [{ ...SHAPE, versions: ["163.0"] }] },
+      );
+      expect(otherVersion.comparison.propertiesOnlyInB).toContain("corner-top-left-shape");
+    });
   });
 });

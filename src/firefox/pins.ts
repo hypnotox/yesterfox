@@ -109,11 +109,43 @@ const BETA_TARGET: Target = {
   },
 };
 
+const NIGHTLY_164 =
+  "https://archive.mozilla.org/pub/firefox/nightly/2026/12/2026-12-11-21-46-55-mozilla-central";
+
+/**
+ * The Nightly of 2026-12-11, build 20261211214655 from mozilla-central
+ * 3e03e4308b18. Every Nightly of a cycle reports the same version, so the
+ * pin, not the version, says which one is judged. Hashes are from each
+ * build's `.checksums` file, fetched on 2026-12-12.
+ */
+const NIGHTLY_TARGET: Target = {
+  channel: "nightly",
+  build: "164.0a1",
+  version: "164.0a1",
+  pins: {
+    linux: {
+      version: "164.0a1",
+      url: `${NIGHTLY_164}/firefox-164.0a1.en-US.linux-x86_64.tar.xz`,
+      sha256: "b9b6fab3865b1bc412802278e22e6d6b73af75f272390f0d6580f1bfd8a756a3",
+    },
+    win32: {
+      version: "164.0a1",
+      url: `${NIGHTLY_164}/firefox-164.0a1.en-US.win64.installer.exe`,
+      sha256: "0e798ecf7eee016853778fef9b4ccbe6248eb857a47d98da2d780ab910d7a119",
+    },
+    darwin: {
+      version: "164.0a1",
+      url: `${NIGHTLY_164}/firefox-164.0a1.en-US.mac.dmg`,
+      sha256: "14b9b9382f383dcb57aea082b2944a6791b7e7533723927ab34a46dfc86917da",
+    },
+  },
+};
+
 /**
  * Every target, the release first. The restore check judges each on its own,
  * and the site offers each that passed (docs/decisions/later-targets.md).
  */
-export const TARGETS: readonly Target[] = [RELEASE_TARGET, BETA_TARGET];
+export const TARGETS: readonly Target[] = [RELEASE_TARGET, BETA_TARGET, NIGHTLY_TARGET];
 
 /**
  * The release target's pins, which the instrument check measures beside the

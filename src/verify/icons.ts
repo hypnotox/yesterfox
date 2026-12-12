@@ -447,6 +447,35 @@ export function checkPlainDrift(
 }
 
 /**
+ * Judges the reference build's images that the target no longer has at all
+ * (`gone`) and that the restore would use: the icons that ask for the Nova
+ * pref and those the reference build's stylesheets name. The restore cannot
+ * draw them, since no file is left to draw on, and the target's own rules for
+ * their elements stay. Each must be taken by an accepted difference of its
+ * drawing, keyed by the reference build's URL, which lists it as not restored.
+ */
+export function checkGoneIcons(
+  version: string,
+  gone: readonly string[],
+  accept: (found: Found) => string | undefined,
+): { problems: string[]; used: string[] } {
+  const used: string[] = [];
+  const untaken: string[] = [];
+  for (const url of gone) {
+    const taken = accept({ key: url, name: DRAWING });
+    if (taken === undefined) untaken.push(url);
+    else used.push(taken);
+  }
+  const problems: string[] = [];
+  object(
+    problems,
+    `Icons whose file Firefox ${version} no longer has, so that the restore cannot draw them, and that no accepted difference names`,
+    untaken,
+  );
+  return { problems, used };
+}
+
+/**
  * The image URLs that a stylesheet states: those in `url()` in declarations,
  * apart from references within a document (`#…`) and fonts, and the strings
  * of `image-set()`. Each is read against `base`, the stylesheet's own URL,

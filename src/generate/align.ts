@@ -204,9 +204,10 @@ export function alignBuilds(
       .map((each) => placeOf(each, true, aliasUrls(each.value, urlAliases))),
   );
 
-  // The tokens Proton declares, which a target's own declaration of one changes.
+  // The tokens Proton declares, which a target's own declaration of one
+  // changes: also one only declared with an image that is gone.
   const protonTokens = new Set(
-    proton.filter((each) => each.prop.startsWith("--")).map((each) => each.prop),
+    ofProton.filter((each) => each.prop.startsWith("--")).map((each) => each.prop),
   );
 
   const standing = new Map<Declared, Standing>();

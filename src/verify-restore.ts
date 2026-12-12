@@ -510,9 +510,14 @@ const driftCheck = checkPlainDrift(
 );
 for (const use of driftCheck.used) usedAccepted.add(use);
 problems.push(...driftCheck.problems.map((problem) => `icons in ${targetVersion}: ${problem}`));
+// Every image of 161's that the generator leaves out because the target no
+// longer has it: the icons that ask for the pref, and what 161's own
+// stylesheets name, whose declarations are not stated again.
 const goneCheck = checkGoneIcons(
   targetVersion,
-  probe.icons.map((source) => source.url).filter((url) => goneIcons.has(url)),
+  [
+    ...new Set([...probe.icons.map((source) => source.url), ...imageUrlsInSheets(probe.texts)]),
+  ].filter((url) => goneIcons.has(url)),
   acceptedForIcons,
 );
 for (const use of goneCheck.used) usedAccepted.add(use);

@@ -447,11 +447,12 @@ export function checkPlainDrift(
 }
 
 /**
- * Judges the reference build's icons that ask for the Nova pref and that the
- * target no longer has at all (`gone`): the restore cannot draw them, since
- * no file is left to draw on, and the target's own rules for their elements
- * stay. Each must be taken by an accepted difference of its drawing, which
- * lists it as not restored.
+ * Judges the reference build's images that the target no longer has at all
+ * (`gone`) and that the restore would use: the icons that ask for the Nova
+ * pref and those the reference build's stylesheets name. The restore cannot
+ * draw them, since no file is left to draw on, and the target's own rules for
+ * their elements stay. Each must be taken by an accepted difference of its
+ * drawing, keyed by the reference build's URL, which lists it as not restored.
  */
 export function checkGoneIcons(
   version: string,

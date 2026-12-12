@@ -742,6 +742,24 @@ export const ACCEPTED: readonly Accepted[] = [
       evidence: `${in164("icons-target.json")}; chrome://browser/skin/menupanel.css:13-19 and customizableui/panelUI-shared.css:1848-1867 in 164.0a1, with no ${key.slice(key.lastIndexOf("/") + 1)}`,
     }),
   ),
+  // Customize mode's density menu, which 164.0a1 removed with its icons.
+  ...[
+    "chrome://browser/skin/customizableui/density-normal.svg",
+    "chrome://browser/skin/customizableui/density-compact.svg",
+    "chrome://browser/skin/customizableui/density-touch.svg",
+  ].map(
+    (key): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["drawing"],
+      systems: EVERY_SYSTEM,
+      versions: ["164.0a1"],
+      what: "Customize mode has no menu for the toolbar's density, which Firefox 164 replaced with a link to its settings.",
+      reason:
+        "164.0a1 removed the menu and its icons; a restore of the look cannot bring back elements, and states none of Proton's rules for an icon that is gone.",
+      evidence: `${in164("derivation.json (alignment.goneImages)")}; chrome://browser/skin/customizableui/customizeMode.css:342 and chrome://browser/content/browser.xhtml:7506 in 164.0a1, against customizeMode.css:366-376 in 161.0`,
+    }),
+  ),
   // Nightly's own branding.
   ...(
     [

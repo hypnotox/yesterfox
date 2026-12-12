@@ -306,10 +306,10 @@ const in163 = (report: string) =>
   `${report} of npm run verify:restore -- --target 163.0 on Linux and of the Linux, Windows, and macOS restore artifacts of 48970222624 (c263834, 2026-12-12)`;
 
 // Where a difference of Nightly 164.0a1 was found: the local run of the check
-// on Linux; the Reference run that first judges it on every system is named
-// once it has.
+// on Linux, and the restore artifacts of every system in the Reference run
+// that first judged it.
 const in164 = (report: string) =>
-  `${report} of npm run verify:restore -- --target 164.0a1 on Linux (2026-12-12)`;
+  `${report} of npm run verify:restore -- --target 164.0a1 on Linux and of the Linux, Windows, and macOS restore artifacts of 48978963188 (956f161, 2026-12-12)`;
 
 const SYNCED_TABS_MENU_164 =
   "164.0a1 adds items to duplicate a tab group and copy its links, and moves the menu's separators around them; they are new features, which the restore leaves, and it cannot move elements.";
@@ -790,6 +790,40 @@ export const ACCEPTED: readonly Accepted[] = [
     reason:
       "Nightly is branded as Nightly; branding is not part of the look the restore puts back.",
     evidence: `${in164("differences-*.json in every scene and state")}; the brand's short name in 164.0a1`,
+  },
+  // macOS's application menu names the application.
+  ...(
+    [
+      [
+        "#menu_setAsDefault/label:1::before",
+        "Set Firefox as Default Browser",
+        "Set Nightly as Default Browser",
+      ],
+      ["#menu_mac_hide_app/label:1::before", "Hide Firefox", "Hide Nightly"],
+    ] as const
+  ).map(
+    ([key, proton, restored]): NotRestored => ({
+      kind: "notRestored",
+      key,
+      names: ["content"],
+      values: { proton: `"${proton}"`, restored: `"${restored}"` },
+      systems: ["darwin"],
+      versions: ["164.0a1"],
+      what: `The application menu's item "${restored}" names Nightly.`,
+      reason:
+        "Nightly is branded as Nightly; branding is not part of the look the restore puts back.",
+      evidence: `${in164("differences-*.json in every scene and state")}; the brand's short name in 164.0a1`,
+    }),
+  ),
+  {
+    kind: "added",
+    keys: ["#context-look-up", "#context-sep-look-up"],
+    systems: ["darwin"],
+    versions: ["164.0a1"],
+    what: "On macOS, the page's context menu has Firefox 164's item to look up the selected word.",
+    reason:
+      "It is a new feature of 164.0a1, not part of the look; a restore of the look leaves it, and the restore does not change it.",
+    evidence: `${in164("structure-*.json in every scene and state")}; chrome://browser/content/nsContextMenu.sys.mjs:3074 in 164.0a1, which shows the item on macOS; 161.0 and 163.0b3 have no #context-look-up`,
   },
   // The synced tabs' context menu in the sidebar gains items for tab groups.
   {

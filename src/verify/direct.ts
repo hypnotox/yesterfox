@@ -160,6 +160,9 @@ export const NEVER_DRAWN: readonly string[] = [
 
 const PSEUDO_ELEMENT = /::(?:before|after)$/;
 
+/** What takes an added element inside a wrapper, in place of an accepted entry. */
+export const INSIDE_WRAPPER = "inside a wrapper of WRAPPED";
+
 /**
  * Requires of a target, outside the parts left to Nova, that the target with
  * the restore (TR) is Proton (P), compared across the builds with the
@@ -464,8 +467,14 @@ function structureOf(
       return false;
     });
     const accepts = take(kind);
+    // What a wrapper wraps is the target's own (`WRAPPED`); the restore must
+    // still leave it as the target has it, which `restoredOn` judges.
+    const wrappers = capture.elements.filter((each) => each.wrapper).map((each) => each.key);
+    const wrapped = (key: string) =>
+      kind === "added" && wrappers.some((wrapper) => key !== wrapper && isWithin(key, wrapper));
     return drawn.map((key): Placed => {
       const root = drawn.find((other) => isWithin(key, other)) ?? key;
+      if (wrapped(key)) return { key, root, accepted: INSIDE_WRAPPER };
       const use = accepts({ key });
       return use === undefined ? { key, root } : { key, root, accepted: use };
     });

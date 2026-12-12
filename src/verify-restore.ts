@@ -27,6 +27,7 @@ import {
 import type { Capture } from "./capture/model.ts";
 import type { MovedUrl, Used } from "./compare/across.ts";
 import { countElements } from "./compare/compare.ts";
+import { rekeyWrapped } from "./compare/wrapped.ts";
 import { installBuild } from "./firefox/install.ts";
 import { removeWhenEnded } from "./firefox/launch.ts";
 import { currentPlatform, REFERENCE_BUILD, TARGETS, targetOf } from "./firefox/pins.ts";
@@ -626,6 +627,22 @@ const isTarget = (capture: Capture) => {
     );
   }
 };
+// A capture of the target as it is compared: of the one build, with the
+// elements it wraps in others keyed as the reference build's (`WRAPPED`).
+const asTarget = (capture: Capture): Capture => {
+  isTarget(capture);
+  const rekeyed = rekeyWrapped(capture, KNOWN.wrapped);
+  if (rekeyed.used.length > 0) {
+    usedRenames.push({
+      values: [],
+      properties: [],
+      mayPair: [],
+      movedUrls: [],
+      wrapped: rekeyed.used,
+    });
+  }
+  return rekeyed.capture;
+};
 // The target's window in each scene's default state, without the whole
 // restore and with it, which each stylesheet alone is judged against.
 const wholeWindows = new Map<string, WholeWindow>();
@@ -666,11 +683,10 @@ for (const [sceneName, scene] of Object.entries(SCENES)) {
       capture(targetBinary, true, false, targetVersion),
       capture(targetBinary, true, true, `${targetVersion}-restored`),
     ]);
-    const [proton, protonRestored, target, targetRestored] = four;
+    const [proton, protonRestored] = four;
+    const [target, targetRestored] = [asTarget(four[2]), asTarget(four[3])];
     isOf(proton, pin.version, "The reference build");
     isOf(protonRestored, pin.version, "The reference build");
-    isTarget(target);
-    isTarget(targetRestored);
     if (stateName === "default") wholeWindows.set(sceneName, { target, restored: targetRestored });
     const named = `${sceneName}/${stateName}`;
     fullStates.push(named);
@@ -765,12 +781,11 @@ for (let first = 0; first < sceneNames.length; first += 2) {
   );
   for (const [index, sceneName] of batch.entries()) {
     const whole = wholeWindows.get(sceneName);
-    const [userChrome, userContent] = [captured[2 * index], captured[2 * index + 1]];
-    if (!whole || !userChrome || !userContent) {
+    const [chromeRaw, contentRaw] = [captured[2 * index], captured[2 * index + 1]];
+    if (!whole || !chromeRaw || !contentRaw) {
       throw new Error(`No default state captured in ${sceneName}.`);
     }
-    isTarget(userChrome);
-    isTarget(userContent);
+    const [userChrome, userContent] = [asTarget(chromeRaw), asTarget(contentRaw)];
     const userChromeWindow = sameWindow(whole.restored, userChrome, whole);
     const userContentWindow = sameWindow(whole.target, userContent, whole);
     problems.push(
@@ -832,8 +847,11 @@ await capturePartBatches(
     alsoRecord: recorded,
     mark: BUILT_DIFFERENTLY.join(", "),
     shotsDir,
-    isBuild: (capture, on) =>
-      on === "target" ? isTarget(capture) : isOf(capture, pin.version, "The reference build"),
+    asBuild: (capture, on) => {
+      if (on === "target") return asTarget(capture);
+      isOf(capture, pin.version, "The reference build");
+      return capture;
+    },
   },
   sampled,
   judge,
@@ -949,6 +967,7 @@ await writeFile(
       values: once(usedRenames.flatMap((used) => used.values)),
       properties: once(usedRenames.flatMap((used) => used.properties)),
       mayPair: once(usedRenames.flatMap((used) => used.mayPair)),
+      wrapped: once(usedRenames.flatMap((used) => used.wrapped ?? [])),
       movedUrls: once(usedRenames.flatMap((used) => used.movedUrls)),
     },
     null,

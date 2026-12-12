@@ -5,13 +5,14 @@
 
 import type { Known, MayPair, PropertyChange, Used, ValueRename } from "../compare/across.ts";
 import { inEffect } from "../compare/across.ts";
+import type { Wrapped } from "../compare/wrapped.ts";
 
 export const VALUE_RENAMES: readonly ValueRename[] = [
   {
     name: "position-visibility",
     reference: "anchors-visible",
     target: "anchor-visible",
-    versions: ["162.0"],
+    versions: ["162.0", "163.0"],
     reason:
       "162.0 spells the keyword `anchor-visible` and reads the old spelling as the new one; it is the initial value, so nearly every element differs by it alone.",
     evidence:
@@ -26,7 +27,7 @@ export const MAY_PAIR: readonly MayPair[] = [
     key: "#searchmode-switcher-panel-list-urlbar/div:1",
     reference: "div[data-l10n-id=urlbar-searchmode-popup-one-off-header]",
     target: "div[data-l10n-id=urlbar-searchmode-popup-header]",
-    versions: ["162.0"],
+    versions: ["162.0", "163.0"],
     reason:
       "The header of the search-mode switcher's list has another label under Proton than under Nova; it is the same element in the same place, so it stays judged.",
     evidence:
@@ -34,10 +35,27 @@ export const MAY_PAIR: readonly MayPair[] = [
   },
 ];
 
+export const WRAPPED: readonly Wrapped[] = [
+  {
+    reference: "image",
+    target: "box",
+    parents: ["toolbarbutton", "toolbarbutton stack"],
+    // An image is displayed inline and clips what overflows it, a box is a
+    // flex box that does not (Linux, tested 2026-12-12).
+    kindProperties: ["display", "overflow-x", "overflow-y", "overflow-clip-margin"],
+    versions: ["163.0"],
+    reason:
+      "163.0's toolbar button wraps its icon, `image.toolbarbutton-icon`, in `box.toolbarbutton-icon` with an `image.toolbarbutton-icon-image` inside; the box keeps the class and the rules for it, so it stands for 161's icon and is judged against it.",
+    evidence:
+      "chrome://global/content/elements/toolbarbutton.js:49 and :62 in 163.0b3, against :48 and :61 in 161.0; structure-*.json of npm run verify:restore -- --target 163.0 on Linux, 2026-12-12",
+  },
+];
+
 export const KNOWN: Known = {
   values: VALUE_RENAMES,
   properties: PROPERTY_CHANGES,
   mayPair: MAY_PAIR,
+  wrapped: WRAPPED,
 };
 
 /** A property declared with a value, to ask a build what it makes of it. */
@@ -125,7 +143,7 @@ export function checkRenames(
  */
 export function staleRenames(known: Known, version: string, used: readonly Used[]): string[] {
   const usedRows = new Set<object>(
-    used.flatMap((u) => [...u.values, ...u.properties, ...u.mayPair]),
+    used.flatMap((u) => [...u.values, ...u.properties, ...u.mayPair, ...(u.wrapped ?? [])]),
   );
   const unused = (row: object) => !usedRows.has(row);
   return [
@@ -140,6 +158,12 @@ export function staleRenames(known: Known, version: string, used: readonly Used[
     ...inEffect(known.mayPair, version)
       .filter(unused)
       .map((row) => `The pairing of ${row.key} kept no key paired.`),
+    ...inEffect(known.wrapped, version)
+      .filter(unused)
+      .map(
+        (row) =>
+          `The ${row.target} that wraps an ${row.reference} under ${row.parents.join(" or ")} keyed no element.`,
+      ),
   ];
 }
 

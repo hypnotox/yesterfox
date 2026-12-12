@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Capture } from "../../src/capture/model.ts";
 import type { Known, MovedUrl, ValueRename } from "../../src/compare/across.ts";
 import type { Accepted, Added, NotRestored, Where } from "../../src/verify/accepted.ts";
 import {
@@ -70,7 +71,7 @@ const RENAME: ValueRename = {
   target: "anchor-visible",
   ...WHY,
 };
-const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [] };
+const RENAMES: Known = { values: [RENAME], properties: [], mayPair: [], wrapped: [] };
 const MOVED: MovedUrl = {
   reference: "chrome://global/skin/media/play.svg",
   target: "resource://content-accessible/play.svg",
@@ -192,13 +193,16 @@ describe("assessDirect", () => {
       "min-height",
     ]);
     expect(assessment.used).toEqual([
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED] },
-      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
+      { values: [RENAME], properties: [], mayPair: [], movedUrls: [MOVED], wrapped: [] },
     ]);
   });
 
   it("fails without the renames or the moved URLs", () => {
-    const unrenamed = assess({}, { renames: { values: [], properties: [], mayPair: [] } });
+    const unrenamed = assess(
+      {},
+      { renames: { values: [], properties: [], mayPair: [], wrapped: [] } },
+    );
     expect(unrenamed.problems).toEqual([
       expect.stringMatching(/^With the restore, 162\.0 differs from Proton: .*position-visibility/),
     ]);
@@ -446,6 +450,35 @@ describe("assessDirect", () => {
     expect([...allowed.usedAccepted].sort()).toEqual(["0:#fresh", "0:restores min-height"]);
     expect(allowed.structure.restoredOnAdded).toEqual([
       { key: "#fresh", name: "min-height", a: "4px", b: "0px", accepted: "0:restores min-height" },
+    ]);
+  });
+
+  it("(s) takes what a wrapper wraps without an entry, but not what the restore changes on it", () => {
+    const inner = (minHeight: string): Elements => ({
+      "#fresh": { style: { "min-height": "4px" } },
+      "#fresh/image:1": { parent: "#fresh", style: { "min-height": minHeight } },
+    });
+    const asWrapper = (capture: Capture): Capture => ({
+      ...capture,
+      elements: capture.elements.map((element) =>
+        element.key === "#fresh" ? { ...element, wrapper: true as const } : element,
+      ),
+    });
+    const judged = (minHeight: string) => {
+      const evidence = evidenceOf({ inTarget: inner("4px"), inRestored: inner(minHeight) });
+      return assessDirect(
+        {
+          ...evidence,
+          target: asWrapper(evidence.target),
+          targetRestored: asWrapper(evidence.targetRestored),
+        },
+        { ...KNOWLEDGE, accepted: [added(["#fresh"])] },
+        WHERE,
+      );
+    };
+    expect(judged("4px").problems).toEqual([]);
+    expect(judged("0px").problems).toEqual([
+      "The restore changes elements that only 162.0 has: #fresh/image:1 min-height: 4px / 0px.",
     ]);
   });
 

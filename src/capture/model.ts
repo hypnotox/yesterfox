@@ -82,6 +82,12 @@ export interface CapturedElement {
    * tree of such an element; a pseudo-element is inside its element.
    */
   readonly marked: boolean;
+  /**
+   * Set by a comparison across builds, never by a capture: the target's
+   * element is a wrapper keyed as the reference build's element it wraps
+   * (`rekeyWrapped`).
+   */
+  readonly wrapper?: true;
 }
 
 /** The names under which the four numbers of `box` appear in comparisons. */

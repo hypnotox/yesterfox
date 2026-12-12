@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REFERENCE_BUILD, TARGET_BUILD } from "../../src/firefox/pins.ts";
+import { REFERENCE_BUILD, TARGETS } from "../../src/firefox/pins.ts";
 import { SCENES } from "../../src/firefox/scenes.ts";
 import {
   ACCEPTED,
@@ -283,7 +283,7 @@ describe("refusals", () => {
 
 describe("ACCEPTED", () => {
   const pinned = new Set(
-    [REFERENCE_BUILD, TARGET_BUILD].flatMap((pins) =>
+    [REFERENCE_BUILD, ...TARGETS.map(({ pins }) => pins)].flatMap((pins) =>
       Object.values(pins).map((pin) => pin.version),
     ),
   );

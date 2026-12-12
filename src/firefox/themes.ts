@@ -6,6 +6,11 @@
 export const THEMES = {
   /** Firefox's built-in Alpenglow, a static theme of colours and images. */
   alpenglow: "firefox-alpenglow@mozilla.org",
+  /**
+   * Firefox's built-in Dark, which sets no colours and only makes the
+   * window's colour scheme dark. Developer Edition shows it by default.
+   */
+  darkTheme: "firefox-compact-dark@mozilla.org",
 } as const;
 
 export type Theme = keyof typeof THEMES;

@@ -1,16 +1,21 @@
 name: Reference
 
 # On each supported system, with the pinned Firefox reference build (161.0)
-# and the pinned target build (162.0):
+# and each pinned target build (src/firefox/pins.ts):
 #
-# - Checks the measuring instrument: repeat captures must agree, the target
-#   must differ from Proton in known places, and Proton's elements and
-#   properties must be exactly the recorded ones. Of the target it checks the
-#   version, the window size, and that every scene comes out the same each
-#   time.
-# - Generates the restore for the target from both builds' stylesheets and
-#   checks it: the target with it against Proton, and the reference build
-#   with it against itself.
+# - instrument: checks the measuring instrument against the release target:
+#   repeat captures must agree, the target must differ from Proton in known
+#   places, and Proton's elements and properties must be exactly the
+#   recorded ones. Of the target it checks the version, the window size, and
+#   that every scene comes out the same each time.
+# - restore, once for each target: generates the restore for the target from
+#   both builds' stylesheets and checks it: the target with it against
+#   Proton, and the reference build with it against itself.
+# - reference: passes only if every instrument and restore job passed. Its
+#   name is what the protection of main requires, so that the targets can
+#   change without changing the protection. A job that needs a matrix sees
+#   its jobs' results together, so each system's fails when any system's
+#   check fails; read the instrument and restore jobs for which.
 #
 # Each build is cached on its own, keyed on its version and hash, and saved
 # only once it is completely installed, so that a cancelled or failed job
@@ -36,10 +41,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  reference:
-    # The name is what the protection of main requires; it does not hold the
-    # runner, so that a newer runner changes nothing there.
-    name: reference (${{ matrix.system }})
+  targets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+      - name: List the pinned targets
+        id: targets
+        run: node src/ci-pins.ts --targets >> "$GITHUB_OUTPUT"
+
+  instrument:
+    name: instrument (${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -81,19 +100,10 @@ jobs:
       # starving a browser's startup there (automation topic). Node takes
       # TEMP on Windows; TMPDIR, where set, comes first elsewhere.
       - name: Verify the reference build
-        id: instrument
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: npm run verify:reference
-      - name: Generate and verify the restore
-        # Also after a failed instrument check, whose report alone would not
-        # say what this system's restore looks like. The job fails regardless.
-        if: ${{ !cancelled() && steps.instrument.outcome != 'skipped' }}
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-        run: npm run verify:restore
       # installBuild writes installed.sha256 only once a build is unpacked.
       - name: Save the reference build
         if: ${{ always() && steps.cache-reference.outputs.cache-hit != 'true' && hashFiles(format('{0}/installed.sha256', steps.pins.outputs.reference_dir)) != '' }}
@@ -107,13 +117,107 @@ jobs:
         with:
           path: ${{ steps.pins.outputs.target_dir }}
           key: ${{ steps.pins.outputs.target_key }}
+      # out/ holds only reference/ here, which keeps its folder in the artifact.
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: instrument-${{ matrix.os }}
+          path: out
+          if-no-files-found: ignore
+
+  restore:
+    name: restore (${{ matrix.system }}, ${{ matrix.target }})
+    needs: targets
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows, macos]
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-2025 }
+          - { system: macos, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Name the cache of each pinned build
+        id: pins
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: node src/ci-pins.ts "$TARGET" >> "$GITHUB_OUTPUT"
+      - name: Restore the reference build
+        id: cache-reference
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.reference_dir }}
+          key: ${{ steps.pins.outputs.reference_key }}
+      - name: Restore the target build
+        id: cache-target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.target_dir }}
+          key: ${{ steps.pins.outputs.target_key }}
+      # The profiles' folder as in the instrument job above.
+      - name: Generate and verify the restore
+        shell: bash
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TARGET: ${{ matrix.target }}
+        run: npm run verify:restore -- --target "$TARGET"
+      - name: Save the reference build
+        if: ${{ always() && steps.cache-reference.outputs.cache-hit != 'true' && hashFiles(format('{0}/installed.sha256', steps.pins.outputs.reference_dir)) != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.reference_dir }}
+          key: ${{ steps.pins.outputs.reference_key }}
+      - name: Save the target build
+        if: ${{ always() && steps.cache-target.outputs.cache-hit != 'true' && hashFiles(format('{0}/installed.sha256', steps.pins.outputs.target_dir)) != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pins.outputs.target_dir }}
+          key: ${{ steps.pins.outputs.target_key }}
+      # out/ holds only restore/target-<version>/ here.
       - name: Upload the reports and the restore
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reference-${{ matrix.os }}
+          name: restore-${{ matrix.os }}-${{ matrix.target }}
           path: out
           if-no-files-found: ignore
+
+  reference:
+    # The name is what the protection of main requires; it does not hold the
+    # runner, so that a newer runner changes nothing there.
+    name: reference (${{ matrix.system }})
+    needs: [instrument, restore]
+    if: ${{ always() }}
+    strategy:
+      # Each system's job reports the failure, none is cancelled for another's.
+      fail-fast: false
+      matrix:
+        system: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every instrument and restore job passed
+        env:
+          INSTRUMENT: ${{ needs.instrument.result }}
+          RESTORE: ${{ needs.restore.result }}
+        run: |
+          echo "instrument: $INSTRUMENT, restore: $RESTORE"
+          test "$INSTRUMENT" = success && test "$RESTORE" = success
 
   site:
     needs: reference
@@ -131,10 +235,16 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Download every system's reports and restore
+      # Each artifact in a folder of its own, as gh run download writes them.
+      - name: Download every system's instrument reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: reference-*
+          pattern: instrument-*
+          path: artifacts
+      - name: Download every system's restores and their reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: restore-*
           path: artifacts
       - name: Build the site
         shell: bash

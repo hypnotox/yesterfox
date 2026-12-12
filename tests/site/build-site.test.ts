@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
+import { TARGETS } from "../../src/firefox/pins.ts";
 import { pack } from "../../src/site/downloads.ts";
 import { checkRuns, readRuns } from "../../src/site/inputs.ts";
 import { PART_LIST } from "../../src/site/model.ts";
@@ -13,6 +14,8 @@ import { sha256, writeRun } from "./fixture.ts";
 const run = promisify(execFile);
 const root = join(import.meta.dirname, "..", "..");
 const script = join(root, "src", "build-site.ts");
+/** Every pinned target, which a run must judge for the site to be built. */
+const PINNED = TARGETS.map(({ version }) => version);
 
 describe("npm run site", () => {
   let dir = "";
@@ -26,11 +29,11 @@ describe("npm run site", () => {
     expect(await readFile(join(dir, "keep.txt"), "utf8")).toBe("mine");
   });
 
-  it("packs each Firefox version from that version's own restore", async () => {
+  it("packs each pinned Firefox version from that version's own restore", async () => {
     dir = await mkdtemp(join(tmpdir(), "yesterfox-runs-"));
     const out = join(root, "out", `test-site-${process.pid}`);
     try {
-      await writeRun(dir, ["162.0", "163.0"]);
+      await writeRun(dir, PINNED);
       await run(process.execPath, [script, "--from", dir, "--out", out, "--tag", "v1"]);
       const licence = await readFile(join(root, "LICENSE-MPL-2.0"));
       const page = await readFile(join(out, "index.html"), "utf8");
@@ -77,7 +80,7 @@ describe("npm run site", () => {
   it("serves the site, answering a malformed address as not found", async () => {
     dir = await mkdtemp(join(tmpdir(), "yesterfox-runs-"));
     const out = join(root, "out", `test-site-${process.pid}`);
-    await writeRun(dir, ["162.0"]);
+    await writeRun(dir, PINNED);
     // Port 0 lets the system choose one, which the server names.
     const server = spawn(process.execPath, [script, "--from", dir, "--out", out, "--serve", "0"]);
     try {
@@ -101,11 +104,23 @@ describe("npm run site", () => {
     }
   });
 
+  it("refuses a run that did not judge every pinned target, or judged another", async () => {
+    dir = await mkdtemp(join(tmpdir(), "yesterfox-runs-"));
+    const out = join(root, "out", `test-site-${process.pid}`);
+    try {
+      await writeRun(dir, [...PINNED, "999.0"]);
+      const built = run(process.execPath, [script, "--from", dir, "--out", out]);
+      await expect(built).rejects.toThrow(/The run judged .*999\.0.*but the pinned targets are/);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a run with a part file that is not the one checked", async () => {
     dir = await mkdtemp(join(tmpdir(), "yesterfox-runs-"));
     const out = join(root, "out", `test-site-${process.pid}`);
     try {
-      await writeRun(dir, ["162.0"]);
+      await writeRun(dir, PINNED);
       const file = join(
         dir,
         "reference-darwin",

@@ -14,7 +14,10 @@ export const STATES: Readonly<Record<string, State>> = {
  * States with an installed theme, each with the scenes of `SCENES` it runs
  * in. A theme sets colours on the root element, which the restore must leave
  * to it, and nothing of shape, so two scenes are enough: the idle window and
- * the URL bar's results, a part left to Nova that inherits them.
+ * the URL bar's results, a part left to Nova that inherits them. Dark, which
+ * Developer Edition shows by default, sets no colours and makes the window's
+ * colour scheme dark, so its state asks for the dark scheme, which the
+ * capture checks.
  */
 export const THEMED_STATES: Readonly<
   Record<string, State & { readonly scenes: readonly string[] }>
@@ -23,6 +26,12 @@ export const THEMED_STATES: Readonly<
     density: "normal",
     scheme: "light",
     theme: "alpenglow",
+    scenes: ["idle", "urlbarResults"],
+  },
+  darkTheme: {
+    density: "normal",
+    scheme: "dark",
+    theme: "darkTheme",
     scenes: ["idle", "urlbarResults"],
   },
 };

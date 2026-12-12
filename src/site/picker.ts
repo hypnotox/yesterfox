@@ -348,11 +348,18 @@ export interface Recommendation {
 
 /**
  * The download for the visitor's system and Firefox version: the version
- * whose major number they run, or else the newest offered, and a notice
- * whenever the guess does not fit a download exactly.
+ * whose major number they run, or else the newest release's, or the newest
+ * offered if none is a release's, and a notice whenever the guess does not fit a
+ * download exactly. A beta or Nightly is never what someone gets whose
+ * version is not offered.
  */
 export function recommend(
-  offered: readonly { readonly version: string; readonly name: string; readonly system: string }[],
+  offered: readonly {
+    readonly version: string;
+    readonly release: boolean;
+    readonly name: string;
+    readonly system: string;
+  }[],
   systems: Readonly<Record<string, string>>,
   detected: Detected,
 ): Recommendation {
@@ -362,6 +369,9 @@ export function recommend(
   );
   const newest = versions[0];
   if (newest === undefined) return { pick: undefined, notice: "" };
+  const isRelease = (version: string) =>
+    offered.some((each) => each.version === version && each.release);
+  const fallback = versions.find(isRelease) ?? newest;
   if (detected.mobile) {
     return {
       pick: undefined,
@@ -369,7 +379,7 @@ export function recommend(
         "Firefox on phones and tablets cannot load these stylesheets. Open this page on a computer, or choose a download below.",
     };
   }
-  const version = versions.find((each) => major(each) === detected.firefox) ?? newest;
+  const version = versions.find((each) => major(each) === detected.firefox) ?? fallback;
   const system = offered.find(
     (each) => each.version === version && each.system === detected.system,
   )?.system;
@@ -401,6 +411,8 @@ export interface PickerManifest {
   readonly systems: Readonly<Record<string, string>>;
   readonly downloads: readonly {
     readonly version: string;
+    /** Whether the version is the release's, which a visitor whose version is not offered gets. */
+    readonly release: boolean;
     /** The version as the page names it, `firefoxName` in `site.ts`. */
     readonly name: string;
     /** As in the download's `data-system`. */

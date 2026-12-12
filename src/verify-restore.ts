@@ -9,10 +9,12 @@
 // (docs/decisions/selectable-parts.md). Everything about the target goes to
 // target-<version>/, whose summary says whether it passed.
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
 import { captureWindow } from "./capture/capture.ts";
 import {
   askAboutIcons,
@@ -27,7 +29,7 @@ import type { MovedUrl, Used } from "./compare/across.ts";
 import { countElements } from "./compare/compare.ts";
 import { installBuild } from "./firefox/install.ts";
 import { removeWhenEnded } from "./firefox/launch.ts";
-import { currentPlatform, REFERENCE_BUILD, TARGET_BUILD } from "./firefox/pins.ts";
+import { currentPlatform, REFERENCE_BUILD, TARGETS, targetOf } from "./firefox/pins.ts";
 import { SCENES } from "./firefox/scenes.ts";
 import { allEnded, browsersStarted, recordBrowsersIn, withBrowser } from "./firefox/session.ts";
 import { AREA_PROPERTY } from "./generate/areas.ts";
@@ -94,18 +96,37 @@ import { RESTORED_IN, staleUnseen, UNSEEN, type Unseen, unseenOn } from "./verif
 import { STATES, statesIn } from "./verify/states.ts";
 import { assessTiming, sizeLimits, timedAllButOne, timeVariants } from "./verify/timing.ts";
 
+const { values: options } = parseArgs({ options: { target: { type: "string" } } });
+// Without a target, every target is judged in turn, each in a process of its
+// own, so that one that throws does not keep the others from being judged.
+if (options.target === undefined) {
+  let failed = false;
+  for (const { version } of TARGETS) {
+    const ran = spawnSync(
+      process.execPath,
+      [...process.execArgv, import.meta.filename, "--target", version],
+      { stdio: "inherit" },
+    );
+    if (ran.error) console.error(`The check of ${version} could not start:`, ran.error);
+    if (ran.status !== 0) failed = true;
+  }
+  process.exit(failed ? 1 : 0);
+}
+
 const root = join(import.meta.dirname, "..");
 const platform = currentPlatform();
 const pin = REFERENCE_BUILD[platform];
-const targetPin = TARGET_BUILD[platform];
-const targetVersion = targetPin.version;
-const outDir = join(root, "out", "restore");
-const targetDir = join(outDir, `target-${targetVersion}`);
+const target = targetOf(options.target);
+const targetPin = target.pins[platform];
+const targetVersion = target.version;
+// Everything about the target, and what the check needs on the way, is in
+// its own folder, so that the targets can be judged in jobs of their own.
+const targetDir = join(root, "out", "restore", `target-${targetVersion}`);
 const binary = await installBuild(pin, platform, join(root, ".cache"));
 const targetBinary = await installBuild(targetPin, platform, join(root, ".cache"));
-await rm(outDir, { recursive: true, force: true });
+await rm(targetDir, { recursive: true, force: true });
 await mkdir(targetDir, { recursive: true });
-recordBrowsersIn(join(outDir, "browsers.json"));
+recordBrowsersIn(join(targetDir, "browsers.json"));
 
 // The probes are written first: they are what reproduces a generator that
 // refuses, as deriveRestore(probe).
@@ -126,7 +147,7 @@ const restore = await writeRestore(join(targetDir, "chrome"), derived.sheets);
 // icons and of the icons alone. The folder is deleted when the run ends,
 // also when it throws or is interrupted or terminated, so that the artifact
 // does not carry it.
-const combosDir = join(outDir, "combos");
+const combosDir = join(targetDir, "combos");
 removeWhenEnded(combosDir);
 const alone = {
   userChrome: await writeRestore(join(combosDir, "whole-userChrome"), {
@@ -163,6 +184,8 @@ const recorded = [...derived.tokens, AREA_PROPERTY];
 const summary: Record<string, unknown> = {
   platform,
   version: targetVersion,
+  channel: target.channel,
+  build: target.build,
   buildId: undefined,
   reference: pin.version,
   tokensPutBack: tokens.restored,
@@ -319,7 +342,7 @@ const writeFolder = async (
 // Proton's drawing alone in each file, which stands in for the file with
 // Proton showing in the target, where Nova cannot be turned off.
 const standIn = {
-  dir: join(outDir, "proton-only"),
+  dir: join(targetDir, "proton-only"),
   names: iconNames,
   host: "yesterfox-proton",
 };
@@ -331,13 +354,13 @@ await writeFolder(
 // The icons as they will be once Mozilla has removed Proton's drawings: the
 // same files without them, drawn by the same rules. What the restore does must
 // not depend on anything of Proton's being left in them.
-const stripped = { dir: join(outDir, "stripped"), names: iconNames };
+const stripped = { dir: join(targetDir, "stripped"), names: iconNames };
 await writeFolder(
   stripped.dir,
   iconNames,
   probe.icons.map((source) => withoutProton(source.root)),
 );
-const strippedRestore = await writeRestore(join(outDir, "stripped-chrome"), {
+const strippedRestore = await writeRestore(join(targetDir, "stripped-chrome"), {
   chrome: [],
   content: [
     deriveIconRestore(
@@ -368,7 +391,7 @@ const [askedReference, askedTarget, protonIcons, protonRestoredIcons] = await al
 ]);
 const iconNoOp = { proton: protonIcons, protonRestored: protonRestoredIcons };
 // How far everything drawn is off, for the names that a problem leaves out.
-await writeFile(join(outDir, "icons.json"), JSON.stringify(describeIcons(iconNoOp), null, 1));
+await writeFile(join(targetDir, "icons.json"), JSON.stringify(describeIcons(iconNoOp), null, 1));
 const noOpOnIcons = assessIconNoOp(iconNoOp);
 problems.push(...noOpOnIcons.problems.map((problem) => `icons on ${pin.version}: ${problem}`));
 
@@ -384,7 +407,11 @@ const referenceText = new Map(
   ),
 );
 const driftNames = drifted.map((file, index) => `${index}/${basename(file.path)}`);
-const drift = { dir: join(outDir, "drift-reference"), names: driftNames, host: "yesterfox-drift" };
+const drift = {
+  dir: join(targetDir, "drift-reference"),
+  names: driftNames,
+  host: "yesterfox-drift",
+};
 // The bytes of the reference build's file, as read.
 await writeFolder(
   drift.dir,
@@ -922,13 +949,5 @@ await writeFile(
 
 summary.problems = problems;
 await writeFile(join(targetDir, "summary.json"), JSON.stringify(summary, null, 2));
-// The run's summary: which targets it judged, and everything that failed.
-const run = {
-  platform,
-  reference: pin.version,
-  targets: [{ version: targetVersion, buildId: targetBuildId, problems: problems.length }],
-  problems,
-};
-await writeFile(join(outDir, "summary.json"), JSON.stringify(run, null, 2));
 console.log(JSON.stringify(summary, null, 2));
 if (problems.length > 0) process.exitCode = 1;

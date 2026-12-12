@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Platform } from "../../src/firefox/pins.ts";
 import { assembleStylesheets, HEADER } from "../../src/restore/restore.ts";
-import { checkRuns, type FoundTarget, readRuns } from "../../src/site/inputs.ts";
+import {
+  checkRuns,
+  checkTargets,
+  type FoundRun,
+  type FoundTarget,
+  readRuns,
+} from "../../src/site/inputs.ts";
 import {
   EVERY_AREA,
   judgement,
@@ -80,25 +86,11 @@ describe("checkRuns", () => {
     expect(() => checkRuns([...all(), run("linux")])).toThrow(/linux/);
   });
 
-  it("refuses a run whose check found problems", () => {
-    const failed = run("win32", {
-      restore: { platform: "win32", reference: "161.0", problems: ["x"] },
-    });
-    expect(() => checkRuns([run("linux"), failed, run("darwin")])).toThrow(/problems/);
-  });
-
   it("refuses a run whose instrument check found problems", () => {
     const failed = run("linux", {
       reference: { platform: "linux", version: "161.0", problems: ["x"] },
     });
     expect(() => checkRuns([failed, run("win32"), run("darwin")])).toThrow(/instrument/);
-  });
-
-  it("refuses a run whose two checks ran on other reference builds", () => {
-    const other = run("linux", {
-      restore: { platform: "linux", reference: "160.0", problems: [] },
-    });
-    expect(() => checkRuns([other, run("win32"), run("darwin")])).toThrow(/different builds/);
   });
 
   it("refuses a run whose restore check judged the restore on no target", () => {
@@ -132,7 +124,9 @@ describe("checkRuns", () => {
 
   it("refuses a judgement of another system or reference build", () => {
     const system = run("win32", { targets: [judgedAs("win32", { platform: "linux" })] });
-    expect(() => checkRuns([run("linux"), system, run("darwin")])).toThrow(/target-162\.0/);
+    expect(() => checkRuns([run("linux"), system, run("darwin")])).toThrow(
+      /162\.0 was judged twice on linux/,
+    );
     const reference = run("win32", { targets: [judgedAs("win32", { reference: "160.0" })] });
     expect(() => checkRuns([run("linux"), reference, run("darwin")])).toThrow(/target-162\.0/);
   });
@@ -140,6 +134,43 @@ describe("checkRuns", () => {
   it("refuses runs that judged different targets", () => {
     const other = run("darwin", { targets: [judgedAs("darwin", { buildId: "20261212000000" })] });
     expect(() => checkRuns([run("linux"), run("win32"), other])).toThrow(/different targets/);
+  });
+
+  it("takes a system's reports from several artifacts, as the workflow's jobs upload them", () => {
+    const split = (platform: Platform): FoundRun[] => [
+      run(platform, { name: `instrument-${platform}`, targets: [] }),
+      run(platform, { name: `restore-${platform}-162.0`, reference: undefined }),
+      run(platform, {
+        name: `restore-${platform}-163.0`,
+        reference: undefined,
+        targets: [
+          {
+            ...judgedAs(platform, { version: "163.0", channel: "beta", build: "163.0b3" }),
+            folder: "target-163.0",
+          },
+        ],
+      }),
+    ];
+    const release = checkRuns([...split("linux"), ...split("win32"), ...split("darwin")]);
+    expect(release.targets.map(({ version, channel, build }) => [version, channel, build])).toEqual(
+      [
+        ["162.0", "release", "162.0"],
+        ["163.0", "beta", "163.0b3"],
+      ],
+    );
+  });
+
+  it("refuses a target of an unknown channel or without its build's name", () => {
+    for (const overrides of [{ channel: "aurora" }, { build: undefined }]) {
+      const odd = run("win32", { targets: [judgedAs("win32", overrides)] });
+      expect(() => checkRuns([run("linux"), odd, run("darwin")])).toThrow(/target-162\.0/);
+    }
+  });
+
+  it("refuses an artifact that holds neither check's reports", () => {
+    expect(() =>
+      checkRuns([...all(), run("linux", { reference: undefined, targets: [] })]),
+    ).toThrow(/reference-linux: holds neither/);
   });
 
   it("offers every target that every system judged, each with its own restore", () => {
@@ -404,9 +435,50 @@ describe("checkRuns", () => {
   });
 
   it("refuses a summary that is not one", () => {
-    expect(() => checkRuns([run("linux", { restore: { platform: "linux" } })])).toThrow(
-      /reference-linux/,
+    expect(() => checkRuns([run("linux", { reference: { platform: "linux" } })])).toThrow(
+      /reference-linux: reference\/summary.json is missing or not a summary/,
     );
+  });
+});
+
+describe("checkTargets", () => {
+  const pinned = [
+    { version: "162.0", channel: "release" as const, build: "162.0" },
+    { version: "163.0", channel: "beta" as const, build: "163.0b3" },
+  ];
+  const judged = (...targets: { version: string; channel: string; build: string }[]) =>
+    checkRuns(
+      (["linux", "win32", "darwin"] as const).map((platform) =>
+        run(platform, {
+          targets: targets.map(({ version, ...rest }) => {
+            const found = target(platform, version);
+            const parts = (found.summary as { parts: unknown }).parts;
+            return { ...found, summary: judgement(platform, version, parts, rest) };
+          }),
+        }),
+      ),
+    );
+
+  it("passes a run that judged exactly the pinned targets, as their pins name them", () => {
+    expect(() => checkTargets(judged(...pinned), pinned)).not.toThrow();
+  });
+
+  it("refuses a pinned target left out, another judged, or one named otherwise than its pin", () => {
+    expect(() => checkTargets(judged(pinned[0] as never), pinned)).toThrow(
+      /163\.0 \(beta 163\.0b3\)/,
+    );
+    expect(() =>
+      checkTargets(
+        judged(...pinned, { version: "164.0a1", channel: "nightly", build: "164.0a1" }),
+        pinned,
+      ),
+    ).toThrow(/164\.0a1/);
+    expect(() =>
+      checkTargets(
+        judged(pinned[0] as never, { version: "163.0", channel: "beta", build: "163.0b2" }),
+        pinned,
+      ),
+    ).toThrow(/163\.0b2/);
   });
 });
 
@@ -423,7 +495,6 @@ describe("readRuns", () => {
     await mkdir(join(artifact, "reference"), { recursive: true });
     await mkdir(targetDir, { recursive: true });
     await writeFile(join(artifact, "reference", "summary.json"), JSON.stringify(found.reference));
-    await writeFile(join(artifact, "restore", "summary.json"), JSON.stringify(found.restore));
     for (const [file, data] of Object.entries(judged.files)) {
       await mkdir(join(targetDir, file, ".."), { recursive: true });
       await writeFile(join(targetDir, file), data);
@@ -441,7 +512,7 @@ describe("readRuns", () => {
       "reference-ubuntu-24.04",
       "reference-windows-2025",
     ]);
-    expect(runs[0]?.restore).toEqual(found.restore);
+    expect(runs[0]?.reference).toEqual(found.reference);
     expect(runs[0]?.targets).toEqual([
       { folder: "target-162.0", summary: judged.summary, files: judged.files },
       { folder: "target-163.0", files: {} },

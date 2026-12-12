@@ -147,13 +147,21 @@ describe("detectBrowser", () => {
 
 describe("recommend", () => {
   const systems = { linux: "Linux", windows: "Windows", macos: "macOS" };
+  /** Both releases, as before any beta or Nightly was offered. */
   const offered = ["162.0", "163.0"].flatMap((version) =>
     Object.keys(systems).map((system) => ({
       version,
+      release: true,
       name: `Firefox ${version.split(".")[0]}`,
       system,
     })),
   );
+  /** The release with a beta and a Nightly beside it. */
+  const channels = [
+    { version: "162.0", release: true, name: "Firefox 162" },
+    { version: "163.0", release: false, name: "Firefox 163 Beta and Developer Edition" },
+    { version: "164.0a1", release: false, name: "Firefox 164 Nightly" },
+  ].flatMap((each) => Object.keys(systems).map((system) => ({ ...each, system })));
   const firefox = (system: string | undefined, version: number | undefined) => ({
     system,
     firefox: version,
@@ -171,6 +179,23 @@ describe("recommend", () => {
     const { pick, notice } = recommend(offered, systems, firefox("linux", 170));
     expect(pick).toEqual({ version: "163.0", system: "linux" });
     expect(notice).toMatch(/Firefox 170.*made for Firefox 163\./);
+  });
+
+  it("offers a beta or Nightly to who runs it, and the release, never those, to any other", () => {
+    expect(recommend(channels, systems, firefox("linux", 163))).toEqual({
+      pick: { version: "163.0", system: "linux" },
+      notice: "",
+    });
+    expect(recommend(channels, systems, firefox("linux", 164)).pick).toEqual({
+      version: "164.0a1",
+      system: "linux",
+    });
+    for (const other of [161, 170, undefined]) {
+      expect(recommend(channels, systems, firefox("macos", other)).pick).toEqual({
+        version: "162.0",
+        system: "macos",
+      });
+    }
   });
 
   it("says so when the browser is not Firefox", () => {
